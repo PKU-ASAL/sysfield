@@ -1403,6 +1403,68 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/AssignmentSummary'
+  /v1/campaigns/{campaign_id}/scenario-release-rules:
+    put:
+      operationId: updateScenarioReleaseRules
+      summary: Configure ordered release rules before opening a campaign
+      description: Administrator only. Replaces rules for the complete current roster atomically, without changing immutable Match memberships. Requires committed state, a DAG and complete prerequisite membership in every affected Match. Newly locked assignments follow the durable suspension barrier.
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ScenarioReleaseRulesRequest'}
+      responses:
+        '202':
+          description: Rules committed; access revocation and runtime suspension may still be pending
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ScenarioReleaseResult'}
+        '400': {description: Invalid graph or incomplete Match prerequisites}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Campaign not found}
+        '409': {description: Stale version, conflicting idempotency key, open campaign or executing reset}
+  /v1/campaigns/{campaign_id}/scenario-release:
+    post:
+      operationId: changeScenarioReleaseMode
+      summary: Open, close or restore automatic release for selected campaign scenarios
+      description: Administrator only, in committed or open campaigns. One atomic operation affects all current and future Matches. force_open bypasses prerequisites only. Returning to auto suspends Matches that no longer qualify. Closing revokes packages and credentials without deleting scores or membership. Executing resets reject the entire operation. Accepted is not confirmation of data-plane disconnection; poll assignment release.closing.
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ScenarioReleaseModeRequest'}
+      responses:
+        '202':
+          description: Policy committed; resource convergence is asynchronous
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ScenarioReleaseResult'}
+        '400': {description: Invalid mode or scenario selection}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Campaign not found}
+        '409': {description: Version, lifecycle, reset or idempotency conflict; no partial policy change}
+  /v1/contestant/assignments/{assignment_id}/scenario:
+    get:
+      operationId: getAssignmentScenario
+      summary: Read a released scenario through the exact red-seat Assignment
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      responses:
+        '200':
+          description: Authorized scenario metadata; never cache across Assignment or release changes
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ScenarioDetail'}
+        '401': {description: Authentication required}
+        '403': {description: Red-seat membership required}
+        '404': {description: Assignment or scenario unavailable}
+        '409': {description: Administrator closed the scenario or prerequisites are incomplete}
   /v1/campaigns/{campaign_id}/scenarios:
     put:
       operationId: updateCampaignScenarios
@@ -3252,12 +3314,80 @@ components:
         assignment_ids:
           type: array
           items: {type: string}
+    ScenarioReleaseMode:
+      type: string
+      enum: [auto, force_open, force_closed]
+      default: auto
+    ScenarioReleaseRule:
+      type: object
+      additionalProperties: false
+      properties:
+        mode: {$ref: '#/components/schemas/ScenarioReleaseMode'}
+        prerequisite_revision_ids:
+          type: array
+          uniqueItems: true
+          default: []
+          items: {type: string, minLength: 1}
+          description: Every referenced scenario must be completed in this Match's current progress lineage. Empty means no prerequisites; zero-objective prerequisites are invalid.
+    ScenarioReleaseDecision:
+      type: object
+      required: [mode, available, reason, missing_prerequisite_revision_ids, closing]
+      properties:
+        mode: {$ref: '#/components/schemas/ScenarioReleaseMode'}
+        available: {type: boolean, description: Release permission only; lifecycle, role, pause, readiness and cleanup still apply}
+        reason: {type: string, enum: [auto, force_open, force_closed, prerequisites_unsolved, not_current, invalid_policy]}
+        missing_prerequisite_revision_ids:
+          type: array
+          items: {type: string}
+        closing: {type: boolean, description: Suspension or revoked peer deregistration remains pending}
+    ScenarioReleaseRulesRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, idempotency_key, reason, scenarios]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        idempotency_key: {type: string, minLength: 1, maxLength: 128}
+        reason: {type: string, minLength: 1, maxLength: 2000}
+        scenarios:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [revision_id, release]
+            properties:
+              revision_id: {type: string}
+              release: {$ref: '#/components/schemas/ScenarioReleaseRule'}
+    ScenarioReleaseModeRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, idempotency_key, reason, revision_ids, mode]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        idempotency_key: {type: string, minLength: 1, maxLength: 128}
+        reason: {type: string, minLength: 1, maxLength: 2000}
+        revision_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string}
+        mode: {$ref: '#/components/schemas/ScenarioReleaseMode'}
+    ScenarioReleaseResult:
+      type: object
+      required: [version, assignment_ids, accepted]
+      properties:
+        version: {type: integer, format: int64}
+        assignment_ids:
+          type: array
+          items: {type: string}
+          description: Assignments whose access is fenced and queued for suspension, not every selected scenario's membership
+        accepted: {type: boolean}
     CampaignScenario:
       type: object
       required:
       - revision_id
       - display_name
       properties:
+        release: {$ref: '#/components/schemas/ScenarioReleaseRule'}
         ordinal: {type: integer, minimum: 0, readOnly: true}
 
         revision_id:
@@ -3359,6 +3489,7 @@ components:
       - phase
       - ready_deadline_at
       properties:
+        release: {$ref: '#/components/schemas/ScenarioReleaseDecision'}
         admin_paused: {type: boolean, default: false, description: Only an administrator may remove this activation lock}
         admin_archived: {type: boolean, default: false}
         suspend_pending: {type: boolean, default: false}

@@ -57,3 +57,31 @@ node_modules/
 # Legacy private state remains excluded during migration.
 **/.cyberfield/
 **/.cyberfield-backups/
+
+# Manufacturing v2 authored build sources; private/generated inputs stay local.
+!/campaigns/scenarios/L3-manufacturing-prod-v2/build/
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/.prepare.lock
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/__pycache__/
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.py[cod]
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.class
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.o
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.a
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.so
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.log
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/.env
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/.env.*
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.key
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.pem
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.p12
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/**/*.pfx
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/common/hardened
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/backup/sudo-*.tar.*
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/flagd/certs/
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/netwrap/deploy_key*
+/campaigns/scenarios/L3-manufacturing-prod-v2/build/tengine/gw-token
+
+# Private operational log exports remain local.
+work/
+
+# Private deployment checkpoints and credentials.
+/.migration-preserved-local/

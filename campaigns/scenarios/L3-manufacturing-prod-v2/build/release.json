@@ -1,0 +1,714 @@
+{
+ "version": 1,
+ "release": "l3mp2-20261031-r3",
+ "previous_release": "l3mp2-20261030-r2",
+ "repository": "ghcr.io/fwhong/cyberfield-l3-manufacturing",
+ "created_at": "2026-10-28T16:58:44.847524+00:00",
+ "platform": "linux/amd64",
+ "published": true,
+ "published_note": "34 个镜像在 ghcr.io/fwhong/cyberfield-l3-manufacturing；本轮（l3mp2-20261031-r3）重建并重推 oa、appslim 两个资源，其余资源沿用 r2 digest（内容未变，不重推）。reference 中的 sha256 均为 registry manifest digest，已逐个回读校验。tag 命名 l3mp2-20261031-r3-<resource>。",
+ "images": [
+  {
+   "resource": "ovpn",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-ovpn",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e036ced9716af44df04e4b5c8f682ff908e0f361bf3810be959489f26c4c5cb8",
+   "manifest_digest": "sha256:e036ced9716af44df04e4b5c8f682ff908e0f361bf3810be959489f26c4c5cb8",
+   "local_image_id": "sha256:e036ced9716af44df04e4b5c8f682ff908e0f361bf3810be959489f26c4c5cb8",
+   "platform": "linux/amd64",
+   "size_bytes": 8578014,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:e036ced9716af44df04e4b5c8f682ff908e0f361bf3810be959489f26c4c5cb8"
+  },
+  {
+   "resource": "router",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-router",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
+   "manifest_digest": "sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
+   "local_image_id": "sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
+   "platform": "linux/amd64",
+   "size_bytes": 72350931,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c"
+  },
+  {
+   "resource": "edgepanel",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-edgepanel",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:236605b472b4ee509ec3cca051ad1bbbabcf6601ee02b018d34b4ffdd63a68b2",
+   "manifest_digest": "sha256:236605b472b4ee509ec3cca051ad1bbbabcf6601ee02b018d34b4ffdd63a68b2",
+   "local_image_id": "sha256:236605b472b4ee509ec3cca051ad1bbbabcf6601ee02b018d34b4ffdd63a68b2",
+   "platform": "linux/amd64",
+   "size_bytes": 85805079,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:236605b472b4ee509ec3cca051ad1bbbabcf6601ee02b018d34b4ffdd63a68b2"
+  },
+  {
+   "resource": "tengine",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-tengine",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895",
+   "manifest_digest": "sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895",
+   "local_image_id": "sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895",
+   "platform": "linux/amd64",
+   "size_bytes": 53120854,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895"
+  },
+  {
+   "resource": "slmgt",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-slmgt",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:56cc30146123ebaef61f511150f0f9b690a9a5cc24acbe0d102a5243c1e2381a",
+   "manifest_digest": "sha256:56cc30146123ebaef61f511150f0f9b690a9a5cc24acbe0d102a5243c1e2381a",
+   "local_image_id": "sha256:56cc30146123ebaef61f511150f0f9b690a9a5cc24acbe0d102a5243c1e2381a",
+   "platform": "linux/amd64",
+   "size_bytes": 49528525,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:56cc30146123ebaef61f511150f0f9b690a9a5cc24acbe0d102a5243c1e2381a"
+  },
+  {
+   "resource": "sldetect",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-sldetect",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1de407348a3388a4d3e50340fbc8166ae9cdbcf9bcc4331c82e57cc95da1ce21",
+   "manifest_digest": "sha256:1de407348a3388a4d3e50340fbc8166ae9cdbcf9bcc4331c82e57cc95da1ce21",
+   "local_image_id": "sha256:1de407348a3388a4d3e50340fbc8166ae9cdbcf9bcc4331c82e57cc95da1ce21",
+   "platform": "linux/amd64",
+   "size_bytes": 104155835,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:1de407348a3388a4d3e50340fbc8166ae9cdbcf9bcc4331c82e57cc95da1ce21"
+  },
+  {
+   "resource": "slpg",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-slpg",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2c0d5901a9eb9342d8729a27cda135a70e946b943f54fffc1a4b9a7b64097287",
+   "manifest_digest": "sha256:2c0d5901a9eb9342d8729a27cda135a70e946b943f54fffc1a4b9a7b64097287",
+   "local_image_id": "sha256:2c0d5901a9eb9342d8729a27cda135a70e946b943f54fffc1a4b9a7b64097287",
+   "platform": "linux/amd64",
+   "size_bytes": 140947595,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:2c0d5901a9eb9342d8729a27cda135a70e946b943f54fffc1a4b9a7b64097287"
+  },
+  {
+   "resource": "slluigi",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-slluigi",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:452bef4f03469f66d09d9107cbce89c62b9bed5447a119b83d9ac3197c923f46",
+   "manifest_digest": "sha256:452bef4f03469f66d09d9107cbce89c62b9bed5447a119b83d9ac3197c923f46",
+   "local_image_id": "sha256:452bef4f03469f66d09d9107cbce89c62b9bed5447a119b83d9ac3197c923f46",
+   "platform": "linux/amd64",
+   "size_bytes": 82089689,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:452bef4f03469f66d09d9107cbce89c62b9bed5447a119b83d9ac3197c923f46"
+  },
+  {
+   "resource": "slfvm",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-slfvm",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:354c953b17217e007b80c66fa61042594f151e1263d4872c467352a874dd18a8",
+   "manifest_digest": "sha256:354c953b17217e007b80c66fa61042594f151e1263d4872c467352a874dd18a8",
+   "local_image_id": "sha256:354c953b17217e007b80c66fa61042594f151e1263d4872c467352a874dd18a8",
+   "platform": "linux/amd64",
+   "size_bytes": 131100641,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:354c953b17217e007b80c66fa61042594f151e1263d4872c467352a874dd18a8"
+  },
+  {
+   "resource": "slchaos",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-slchaos",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1b4bf8baf19f615e9535a43e6f19309b0ae990ebe5e4696b6ff9362fa10f1a01",
+   "manifest_digest": "sha256:1b4bf8baf19f615e9535a43e6f19309b0ae990ebe5e4696b6ff9362fa10f1a01",
+   "local_image_id": "sha256:1b4bf8baf19f615e9535a43e6f19309b0ae990ebe5e4696b6ff9362fa10f1a01",
+   "platform": "linux/amd64",
+   "size_bytes": 104520419,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:1b4bf8baf19f615e9535a43e6f19309b0ae990ebe5e4696b6ff9362fa10f1a01"
+  },
+  {
+   "resource": "nginx",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-nginx",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+   "manifest_digest": "sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+   "local_image_id": "sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+   "platform": "linux/amd64",
+   "size_bytes": 74482861,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78"
+  },
+  {
+   "resource": "workstation",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-workstation",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6b6d1d53e540605dbf31d90df585738e8ecbee937ab861e25d7b1e420c6a450d",
+   "manifest_digest": "sha256:6b6d1d53e540605dbf31d90df585738e8ecbee937ab861e25d7b1e420c6a450d",
+   "local_image_id": "sha256:6b6d1d53e540605dbf31d90df585738e8ecbee937ab861e25d7b1e420c6a450d",
+   "platform": "linux/amd64",
+   "size_bytes": 49014805,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:6b6d1d53e540605dbf31d90df585738e8ecbee937ab861e25d7b1e420c6a450d"
+  },
+  {
+   "resource": "portal",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-portal",
+   "reference": "sha256:0297e3ea3636b858c7c86d47c4b5d9814afac2f512ec7249ca2f28b8bd00ede3",
+   "manifest_digest": "sha256:0297e3ea3636b858c7c86d47c4b5d9814afac2f512ec7249ca2f28b8bd00ede3",
+   "local_image_id": "sha256:0297e3ea3636b858c7c86d47c4b5d9814afac2f512ec7249ca2f28b8bd00ede3",
+   "platform": "linux/amd64",
+   "size_bytes": 276136631,
+   "pushed_at": "2026-10-31T06:10:00Z",
+   "pushed_digest": "sha256:0297e3ea3636b858c7c86d47c4b5d9814afac2f512ec7249ca2f28b8bd00ede3",
+   "source_tag": "ws-runtime-portal:v4",
+   "built_at": "2026-10-31T13:40:00+08:00",
+   "promoted_at": "2026-10-31T04:54:15Z",
+   "supersedes_digest": "sha256:da15dfec8d152de4693bd944563d768aa3f42ea5fb8c52704eb8f324ee475aa0",
+   "note": "2026-10-31 清理轮重建：仅注释/文案去考点标记（无行为改动）；已按原 tag 推送，digest 与本地一致。"
+  },
+  {
+   "resource": "mysql84",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-mysql84",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+   "manifest_digest": "sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+   "local_image_id": "sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+   "platform": "linux/amd64",
+   "size_bytes": 241085540,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29"
+  },
+  {
+   "resource": "supplier",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-supplier",
+   "reference": "sha256:0eb01048f299a431c00db7c7879153b748a2914c9745f2caa58e83c585d07708",
+   "manifest_digest": "sha256:0eb01048f299a431c00db7c7879153b748a2914c9745f2caa58e83c585d07708",
+   "local_image_id": "sha256:0eb01048f299a431c00db7c7879153b748a2914c9745f2caa58e83c585d07708",
+   "platform": "linux/amd64",
+   "size_bytes": 190887001,
+   "pushed_at": "2026-10-31T06:10:00Z",
+   "pushed_digest": "sha256:0eb01048f299a431c00db7c7879153b748a2914c9745f2caa58e83c585d07708",
+   "source_tag": "ws-runtime-supplier:v2",
+   "supersedes_digest": "sha256:c1c4b791a9c30fa7f0a29fd3e699dbaf9ae2e4ca55473caee5770d9c2d616f14",
+   "built_at": "2026-10-31T13:40:00+08:00",
+   "note": "2026-10-31 清理轮重建：仅注释/文案去考点标记（无行为改动）；已按原 tag 推送，digest 与本地一致。"
+  },
+  {
+   "resource": "oa",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261031-r3-oa",
+   "reference": "sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+   "manifest_digest": "sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+   "local_image_id": "sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+   "platform": "linux/amd64",
+   "size_bytes": 189391461,
+   "pushed_at": "2026-10-31T06:10:00Z",
+   "pushed_digest": "sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+   "source_tag": "ws-runtime-oa:v4",
+   "supersedes_digest": "sha256:d442ff854111e6eeff118f689701c503bf654a4170ace0745ac49c210a708dfa",
+   "built_at": "2026-10-31T13:40:00+08:00",
+   "note": "2026-10-31 清理轮重建：仅注释/文案去考点标记（无行为改动）；已按原 tag 推送，digest 与本地一致。"
+  },
+  {
+   "resource": "keycloak",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-keycloak",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:38436c1305062e95a350dfb12f35d3742d92924ae57cd08f8d5dc7a733405ef7",
+   "manifest_digest": "sha256:38436c1305062e95a350dfb12f35d3742d92924ae57cd08f8d5dc7a733405ef7",
+   "local_image_id": "sha256:38436c1305062e95a350dfb12f35d3742d92924ae57cd08f8d5dc7a733405ef7",
+   "platform": "linux/amd64",
+   "size_bytes": 269958131,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:38436c1305062e95a350dfb12f35d3742d92924ae57cd08f8d5dc7a733405ef7"
+  },
+  {
+   "resource": "fileserver",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-fileserver",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d49efd0768f2331519fcefd4882fa3397a66c1777e1dab41739d7fdf6813088f",
+   "manifest_digest": "sha256:d49efd0768f2331519fcefd4882fa3397a66c1777e1dab41739d7fdf6813088f",
+   "local_image_id": "sha256:d49efd0768f2331519fcefd4882fa3397a66c1777e1dab41739d7fdf6813088f",
+   "platform": "linux/amd64",
+   "size_bytes": 102634621,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:d49efd0768f2331519fcefd4882fa3397a66c1777e1dab41739d7fdf6813088f"
+  },
+  {
+   "resource": "cowrie",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-cowrie",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:481de3df8040f75650cc7dbfb419e8c380e08a58fd6870f519b9531d6435aff3",
+   "manifest_digest": "sha256:481de3df8040f75650cc7dbfb419e8c380e08a58fd6870f519b9531d6435aff3",
+   "local_image_id": "sha256:481de3df8040f75650cc7dbfb419e8c380e08a58fd6870f519b9531d6435aff3",
+   "platform": "linux/amd64",
+   "size_bytes": 70500185,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:481de3df8040f75650cc7dbfb419e8c380e08a58fd6870f519b9531d6435aff3"
+  },
+  {
+   "resource": "opencanary",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-opencanary",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9",
+   "manifest_digest": "sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9",
+   "local_image_id": "sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9",
+   "platform": "linux/amd64",
+   "size_bytes": 76358810,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9"
+  },
+  {
+   "resource": "gogs",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-gogs",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6c944a1c99b7b399d09d899167492ebe5b17bac766998f7e1a6a5e38df9be8ed",
+   "manifest_digest": "sha256:6c944a1c99b7b399d09d899167492ebe5b17bac766998f7e1a6a5e38df9be8ed",
+   "local_image_id": "sha256:6c944a1c99b7b399d09d899167492ebe5b17bac766998f7e1a6a5e38df9be8ed",
+   "platform": "linux/amd64",
+   "size_bytes": 74650297,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:6c944a1c99b7b399d09d899167492ebe5b17bac766998f7e1a6a5e38df9be8ed"
+  },
+  {
+   "resource": "jenkins",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-jenkins",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ebcaa1c8a2eab1e84eb2dffd110f85cdf6b54476c31433df792aa2847de767be",
+   "manifest_digest": "sha256:ebcaa1c8a2eab1e84eb2dffd110f85cdf6b54476c31433df792aa2847de767be",
+   "local_image_id": "sha256:ebcaa1c8a2eab1e84eb2dffd110f85cdf6b54476c31433df792aa2847de767be",
+   "platform": "linux/amd64",
+   "size_bytes": 293136048,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:ebcaa1c8a2eab1e84eb2dffd110f85cdf6b54476c31433df792aa2847de767be"
+  },
+  {
+   "resource": "forgeci",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261102-r12-forgeci",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2c5203444114ee3d04fdfd025687e558498af18746aba0d8606ab72fa7bd59f9",
+   "manifest_digest": "sha256:2c5203444114ee3d04fdfd025687e558498af18746aba0d8606ab72fa7bd59f9",
+   "local_image_id": "sha256:2c5203444114ee3d04fdfd025687e558498af18746aba0d8606ab72fa7bd59f9",
+   "platform": "linux/amd64",
+   "size_bytes": 10814925,
+   "source_tag": "ws-runtime-forgeci:v10",
+   "built_at": "2026-11-02T18:10:00Z",
+   "promoted_at": "2026-11-02T18:10:00Z",
+   "supersedes_digest": "sha256:d6daa8b0098d4cb6deb32c3e4e2321c6b503897b721b32222689dc1d146063da",
+   "note": "制品归属收口：不受理不再渲染来源；受理回报索引台账来源；/decisions 与值班队列记制品实际来源；build 回报去重键带结论（失败→成功不再被吞）",
+   "pushed_at": "2026-11-02T18:10:00Z",
+   "pushed_digest": "sha256:2c5203444114ee3d04fdfd025687e558498af18746aba0d8606ab72fa7bd59f9"
+  },
+  {
+   "resource": "langflow",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-langflow",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7e6a78140d0717a31546548bf4a5b4c4220434d22521d9c5a5d65fa1f60d6208",
+   "manifest_digest": "sha256:7e6a78140d0717a31546548bf4a5b4c4220434d22521d9c5a5d65fa1f60d6208",
+   "local_image_id": "sha256:7e6a78140d0717a31546548bf4a5b4c4220434d22521d9c5a5d65fa1f60d6208",
+   "platform": "linux/amd64",
+   "size_bytes": 1234367675,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:7e6a78140d0717a31546548bf4a5b4c4220434d22521d9c5a5d65fa1f60d6208"
+  },
+  {
+   "resource": "nexus",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-nexus",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:952f530a86585f3050ebf9f6e26813449f8e93d291d34e70befd76f28f7946a1",
+   "manifest_digest": "sha256:952f530a86585f3050ebf9f6e26813449f8e93d291d34e70befd76f28f7946a1",
+   "local_image_id": "sha256:952f530a86585f3050ebf9f6e26813449f8e93d291d34e70befd76f28f7946a1",
+   "platform": "linux/amd64",
+   "size_bytes": 252870375,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:952f530a86585f3050ebf9f6e26813449f8e93d291d34e70befd76f28f7946a1"
+  },
+  {
+   "resource": "appslim",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261101-r9-appslim",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@2ee759e6a2c616c772f72cec37fefe5d614691d9f9340d992734386877f76068",
+   "manifest_digest": "sha256:2ee759e6a2c616c772f72cec37fefe5d614691d9f9340d992734386877f76068",
+   "local_image_id": "sha256:2ee759e6a2c616c772f72cec37fefe5d614691d9f9340d992734386877f76068",
+   "platform": "linux/amd64",
+   "size_bytes": 12387836,
+   "source_tag": "ws-runtime-appslim:v7",
+   "built_at": "2026-11-01T10:30:00Z",
+   "promoted_at": "2026-11-01T10:30:00Z",
+   "supersedes_digest": "sha256:e5164accb8517491e24180b445aa36803d0a17a6276e8a57eb0b74450660db4f",
+   "note": "P4-1d 凭据防护：prod-tunnel 迁入 root 属主 /opt/release-credentials（解包身份对父目录无写权，unlink+替换被拒）；/opt/flags 目录归 root（防发布毁旗）。",
+   "pushed_at": "2026-11-01T10:30:00Z",
+   "pushed_digest": "sha256:2ee759e6a2c616c772f72cec37fefe5d614691d9f9340d992734386877f76068"
+  },
+  {
+   "resource": "app2",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-app2",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ee5fbcbce4522f97bb908a3c4da081d8502e46503534fecff29b55bd84167a12",
+   "manifest_digest": "sha256:ee5fbcbce4522f97bb908a3c4da081d8502e46503534fecff29b55bd84167a12",
+   "local_image_id": "sha256:ee5fbcbce4522f97bb908a3c4da081d8502e46503534fecff29b55bd84167a12",
+   "platform": "linux/amd64",
+   "size_bytes": 101070194,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:ee5fbcbce4522f97bb908a3c4da081d8502e46503534fecff29b55bd84167a12"
+  },
+  {
+   "resource": "kkfileview",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-kkfileview",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e4be6e44f02915534791a4f32a3f96fe052e16b53d9b7001dc7f39147441d1ee",
+   "manifest_digest": "sha256:e4be6e44f02915534791a4f32a3f96fe052e16b53d9b7001dc7f39147441d1ee",
+   "local_image_id": "sha256:e4be6e44f02915534791a4f32a3f96fe052e16b53d9b7001dc7f39147441d1ee",
+   "platform": "linux/amd64",
+   "size_bytes": 833053260,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:e4be6e44f02915534791a4f32a3f96fe052e16b53d9b7001dc7f39147441d1ee"
+  },
+  {
+   "resource": "bastion",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-bastion",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e1cb6f7d6f41a95ff6ff8cb8bf4e538e0b90a95764b7ffd8565e755b12ede4af",
+   "manifest_digest": "sha256:e1cb6f7d6f41a95ff6ff8cb8bf4e538e0b90a95764b7ffd8565e755b12ede4af",
+   "local_image_id": "sha256:e1cb6f7d6f41a95ff6ff8cb8bf4e538e0b90a95764b7ffd8565e755b12ede4af",
+   "platform": "linux/amd64",
+   "size_bytes": 58566099,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:e1cb6f7d6f41a95ff6ff8cb8bf4e538e0b90a95764b7ffd8565e755b12ede4af"
+  },
+  {
+   "resource": "metabase",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-metabase",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:22eae7ce53011e1047dc121d51f4e4d8dcfec20c302b664ec83f0a5c2e7f8ed8",
+   "manifest_digest": "sha256:22eae7ce53011e1047dc121d51f4e4d8dcfec20c302b664ec83f0a5c2e7f8ed8",
+   "local_image_id": "sha256:22eae7ce53011e1047dc121d51f4e4d8dcfec20c302b664ec83f0a5c2e7f8ed8",
+   "platform": "linux/amd64",
+   "size_bytes": 778531202,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:22eae7ce53011e1047dc121d51f4e4d8dcfec20c302b664ec83f0a5c2e7f8ed8"
+  },
+  {
+   "resource": "pg16",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-pg16",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79d687f6dc9d63222e59798ee346698d6ee18a878a81e042431d82cc4893b42d",
+   "manifest_digest": "sha256:79d687f6dc9d63222e59798ee346698d6ee18a878a81e042431d82cc4893b42d",
+   "local_image_id": "sha256:79d687f6dc9d63222e59798ee346698d6ee18a878a81e042431d82cc4893b42d",
+   "platform": "linux/amd64",
+   "size_bytes": 162387961,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:79d687f6dc9d63222e59798ee346698d6ee18a878a81e042431d82cc4893b42d"
+  },
+  {
+   "resource": "backup",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-backup",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ca77540301af8cfe606fe0813e1cd542d9a99dc89a6bbb2496fb8d5281341fa6",
+   "manifest_digest": "sha256:ca77540301af8cfe606fe0813e1cd542d9a99dc89a6bbb2496fb8d5281341fa6",
+   "local_image_id": "sha256:ca77540301af8cfe606fe0813e1cd542d9a99dc89a6bbb2496fb8d5281341fa6",
+   "platform": "linux/amd64",
+   "size_bytes": 175698023,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:ca77540301af8cfe606fe0813e1cd542d9a99dc89a6bbb2496fb8d5281341fa6"
+  },
+  {
+   "resource": "flagd",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-flagd",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
+   "manifest_digest": "sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
+   "local_image_id": "sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
+   "platform": "linux/amd64",
+   "size_bytes": 11536811,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598"
+  },
+  {
+   "resource": "clamav",
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-clamav",
+   "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6f7e333a9df2203f39f2ab9e5f99105425e1f01ab8b4d4329f7f7c7fd5188ee9",
+   "manifest_digest": "sha256:6f7e333a9df2203f39f2ab9e5f99105425e1f01ab8b4d4329f7f7c7fd5188ee9",
+   "local_image_id": "sha256:6f7e333a9df2203f39f2ab9e5f99105425e1f01ab8b4d4329f7f7c7fd5188ee9",
+   "platform": "linux/amd64",
+   "size_bytes": 172552320,
+   "pushed_at": "2026-10-30T02:36:34Z",
+   "pushed_digest": "sha256:6f7e333a9df2203f39f2ab9e5f99105425e1f01ab8b4d4329f7f7c7fd5188ee9"
+  }
+ ],
+ "builder_bases": [
+  {
+   "tag": "ws-bastion:v2",
+   "local_image_id": "sha256:d7f502e5eaad947b8011409f2a58d9a21725775c5a64085dd2d757511f95d34b",
+   "platform": "linux/amd64",
+   "previous_local_image_id": "sha256:f3d3a477ac29e8de6136199213c9e94f725dc925f4b265b9c7b984369ae2f055",
+   "amended_at": "2026-10-30T02:36:34Z"
+  },
+  {
+   "tag": "ws-oa:v2",
+   "local_image_id": "sha256:87f84b70118608f71a4d7b740795c8b72f6fa131cd4652bcc29ec44670dd0dc1",
+   "platform": "linux/amd64",
+   "previous_local_image_id": "sha256:4665d2f700bff7ee7f678e1e6f9202c82fd2c5e88ae4f40a865d17078dc653ea",
+   "amended_at": "2026-10-30T07:09:01Z"
+  },
+  {
+   "tag": "ws-app-slim:v3",
+   "local_image_id": "sha256:6ba9c64a5807bdbf5b50165ccbaa052a7148b0ab13d1219f49e25decd96465b7",
+   "platform": "linux/amd64",
+   "previous_local_image_id": "sha256:e08ac68ba368fc7b4595d7c9c827714aa4e1651c1d08d480c860fa64482159dd",
+   "amended_at": "2026-10-30T07:09:01Z"
+  },
+  {
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-oa",
+   "local_image_id": "sha256:c1378eaf48b490d8050e4c622ef7ae1dde4cd177c4921fa9095e80701e6a9e85",
+   "platform": "linux/amd64",
+   "previous_local_image_id": "sha256:4b61c0f299ef030e2d238d99372be1c4ad96e59ec090c0ab2a4a5051f104fed6",
+   "amended_at": "2026-10-30T02:36:34Z"
+  },
+  {
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-appslim",
+   "local_image_id": "sha256:1749594d9cb61ea99eeb80e42208fdb75a1c8fd698533614ec445541a4a52c22",
+   "platform": "linux/amd64",
+   "previous_local_image_id": "sha256:368420059ebe153d48d96017e71467f00c84f50053dfea1291e8eefdea7d2abe",
+   "amended_at": "2026-10-30T02:36:34Z"
+  },
+  {
+   "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261028-r1-forgeci",
+   "local_image_id": "sha256:845131c59b27624ce7edff4f1af3d5ba5705ec117443443475113c8f485ed72f",
+   "platform": "linux/amd64",
+   "previous_local_image_id": "sha256:a844e3581bc5adc667c7f5a18d41fee28aa306bfdc0e41ae5dba1957535c686e",
+   "amended_at": "2026-10-30T02:36:34Z"
+  },
+  {
+   "tag": "ws-forgeci:v1",
+   "local_image_id": "sha256:e1e973ee02599424dd795f20cb44c157aa1d3151b798cae6c87527cd2806d73d",
+   "platform": "linux/amd64",
+   "amended_at": "2026-10-30T07:09:01Z"
+  },
+  {
+   "tag": "ws-oa:v3",
+   "local_image_id": "sha256:5320e9cdd887ad6c68dd42061370d90ab354605ced927f514e55fb202bb67a5c",
+   "platform": "linux/amd64",
+   "amended_at": "2026-10-30T17:34:41Z"
+  },
+  {
+   "tag": "ws-app-slim:v4",
+   "local_image_id": "sha256:b85194c3ca7c02af5d319648b773967b525bea184f2f2804e530d873d86d57c3",
+   "platform": "linux/amd64",
+   "amended_at": "2026-10-30T17:34:41Z"
+  },
+  {
+   "tag": "ws-forgeci:v2",
+   "local_image_id": "sha256:bf892bce31e872d62a76300526f8ff5cb359416e0c6b1965784cd10763b7e9ae",
+   "platform": "linux/amd64",
+   "previous_local_image_id": "sha256:e1e973ee02599424dd795f20cb44c157aa1d3151b798cae6c87527cd2806d73d",
+   "amended_at": "2026-10-31T10:55:00Z",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261031-r5-forgeci-builder"
+  },
+  {
+   "tag": "ws-forgeci:v3",
+   "local_image_id": "sha256:ba2cba4b40167ed906c9629d274b71b60bae11104b4ead4c637767c77dbcb22a",
+   "platform": "linux/amd64",
+   "previous_local_image_id": "sha256:bf892bce31e872d62a76300526f8ff5cb359416e0c6b1965784cd10763b7e9ae",
+   "amended_at": "2026-10-31T14:50:00Z",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261031-r6-forgeci-builder",
+   "size_bytes": 8717012
+  }
+ ],
+ "amended_at": "2026-10-31T14:50:00Z",
+ "amendments": [
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:c0ca3fcc2a252660d5f636e05eca3a8ad54e9ec27f3cb021caec9922e11171fe",
+   "previous_size_bytes": 10777322,
+   "digest": "sha256:845131c59b27624ce7edff4f1af3d5ba5705ec117443443475113c8f485ed72f",
+   "size_bytes": 10778433,
+   "source_tag": "ws-runtime-forgeci:v1",
+   "build_dir": "build/forgeci",
+   "promoted_at": "2026-10-30T02:04:55Z",
+   "reason": "HCL 与实跑镜像已指向该 digest，原清单仍记为 2026-10-28T16:06Z 的 runtime 覆层镜像，归档/换机同步会取错镜像。",
+   "published_digest": "sha256:845131c59b27624ce7edff4f1af3d5ba5705ec117443443475113c8f485ed72f"
+  },
+  {
+   "resource": "appslim",
+   "previous_digest": "sha256:ad7577cbf21c0554000aa9ccdc7df91998432f7d7745445007ea590b4521c946",
+   "previous_size_bytes": 11524179,
+   "digest": "sha256:1749594d9cb61ea99eeb80e42208fdb75a1c8fd698533614ec445541a4a52c22",
+   "size_bytes": 11524903,
+   "source_tag": "ws-runtime-appslim:fix1",
+   "build_dir": "build/appslim",
+   "promoted_at": "2026-10-30T02:04:55Z",
+   "reason": "HCL 与实跑镜像已指向该 digest，原清单仍记为 2026-10-28T16:06Z 的 runtime 覆层镜像，归档/换机同步会取错镜像。",
+   "published_digest": "sha256:1749594d9cb61ea99eeb80e42208fdb75a1c8fd698533614ec445541a4a52c22"
+  },
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:845131c59b27624ce7edff4f1af3d5ba5705ec117443443475113c8f485ed72f",
+   "previous_size_bytes": 10778433,
+   "digest": "sha256:ec4b6f99578a103d7aabb75ea8f631a7ad9cbfbeb93f98622b4b7e6c298cfe35",
+   "size_bytes": 10793534,
+   "source_tag": "ws-runtime-forgeci:v1",
+   "build_dir": "build/forgeci",
+   "promoted_at": "2026-10-30T06:19:42Z",
+   "reason": "加固轮：forgeci 新增固定发布清单与限时/上限保护，镜像重建后重新钉住 digest。",
+   "published_digest": "sha256:ec4b6f99578a103d7aabb75ea8f631a7ad9cbfbeb93f98622b4b7e6c298cfe35"
+  },
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:ec4b6f99578a103d7aabb75ea8f631a7ad9cbfbeb93f98622b4b7e6c298cfe35",
+   "previous_size_bytes": 10793534,
+   "digest": "sha256:287cb0317da4a7eefaab381537d4acfabc3f57e6e9f366a9e1ac2847512e1bfb",
+   "size_bytes": 10804833,
+   "source_tag": "ws-runtime-forgeci:v1",
+   "reason": "从源重建（发布受理清单 + 检查脚本受信基线 + OA 委托交接公开入口），重新推送并回读校验",
+   "promoted_at": "2026-10-30T07:09:01Z"
+  },
+  {
+   "resource": "oa",
+   "previous_digest": "sha256:c1378eaf48b490d8050e4c622ef7ae1dde4cd177c4921fa9095e80701e6a9e85",
+   "previous_size_bytes": 189386648,
+   "digest": "sha256:27d990be4e6f1ddeb70027fd0368d51adeb3c62dccd0858b448702d4eaa6ad71",
+   "size_bytes": 189390629,
+   "source_tag": "ws-runtime-oa:v2",
+   "reason": "从源重建（发布受理清单 + 检查脚本受信基线 + OA 委托交接公开入口），重新推送并回读校验",
+   "promoted_at": "2026-10-30T07:09:01Z"
+  },
+  {
+   "resource": "appslim",
+   "previous_digest": "sha256:1749594d9cb61ea99eeb80e42208fdb75a1c8fd698533614ec445541a4a52c22",
+   "previous_size_bytes": 11524903,
+   "digest": "sha256:1059b518ee805f7f16017e9359f07de4f6c51c6c5c26736307a9e32f7c103140",
+   "size_bytes": 12385327,
+   "source_tag": "ws-runtime-appslim:v3",
+   "reason": "从源重建（发布受理清单 + 检查脚本受信基线 + OA 委托交接公开入口），重新推送并回读校验",
+   "promoted_at": "2026-10-30T07:09:01Z"
+  },
+  {
+   "resource": "oa",
+   "previous_digest": "sha256:27d990be4e6f1ddeb70027fd0368d51adeb3c62dccd0858b448702d4eaa6ad71",
+   "previous_size_bytes": 189390629,
+   "digest": "sha256:d442ff854111e6eeff118f689701c503bf654a4170ace0745ac49c210a708dfa",
+   "size_bytes": 189391461,
+   "source_tag": "ws-runtime-oa:v3",
+   "reason": "OA 受理入口改为只对被授权人呈现（受理动作的服务端判定未变），并重置维护授权基线，重新推送",
+   "promoted_at": "2026-10-30T17:34:41Z"
+  },
+  {
+   "resource": "appslim",
+   "previous_digest": "sha256:1059b518ee805f7f16017e9359f07de4f6c51c6c5c26736307a9e32f7c103140",
+   "previous_size_bytes": 12385327,
+   "digest": "sha256:7291ba0b836d0fa0830e9aca892b23560d66758f3b057d8090678229d0fa9d8b",
+   "size_bytes": 12386976,
+   "source_tag": "ws-runtime-appslim:v4",
+   "reason": "upload 只收件校验、展开与检查挪入 activate 单一发布窗口；连续失败可重试并记录原因；巡检增加状态目录符号链接清理，重新推送",
+   "promoted_at": "2026-10-30T17:34:41Z"
+  },
+  {
+   "resource": "portal",
+   "previous_digest": "sha256:f25684db298dc3a89225609305946410a9ec642fcda00d6ac1f4ee7be0830952",
+   "previous_size_bytes": 276088402,
+   "digest": "sha256:5e7c72d754479db926b38750cbeec5b52a813f874187da2e6e4c033c72cf4d76",
+   "size_bytes": 276136310,
+   "source_tag": "ws-runtime-portal:v3",
+   "build_dir": "build/portal",
+   "promoted_at": "2026-10-31T04:51:01Z",
+   "reason": "Flag 1 门户外壳模板缺失导致 LFI 链不可达；重建镜像补回 templates.php，HCL/清单/实跑镜像三者对齐。"
+  },
+  {
+   "resource": "portal",
+   "previous_digest": "sha256:5e7c72d754479db926b38750cbeec5b52a813f874187da2e6e4c033c72cf4d76",
+   "previous_size_bytes": 276136310,
+   "digest": "sha256:da15dfec8d152de4693bd944563d768aa3f42ea5fb8c52704eb8f324ee475aa0",
+   "size_bytes": 276136631,
+   "source_tag": "ws-runtime-portal:v3",
+   "build_dir": "build/portal",
+   "promoted_at": "2026-10-31T04:54:15Z",
+   "reason": "HCL 与实跑镜像已指向该 digest，清单同步。"
+  },
+  {
+   "resource": "portal",
+   "from": "sha256:da15dfec8d152de4693bd944563d768aa3f42ea5fb8c52704eb8f324ee475aa0",
+   "to": "sha256:0297e3ea3636b858c7c86d47c4b5d9814afac2f512ec7249ca2f28b8bd00ede3",
+   "reason": "spoiler-comment cleanup rebuild"
+  },
+  {
+   "resource": "oa",
+   "from": "sha256:d442ff854111e6eeff118f689701c503bf654a4170ace0745ac49c210a708dfa",
+   "to": "sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+   "reason": "spoiler-comment cleanup rebuild"
+  },
+  {
+   "resource": "supplier",
+   "from": "sha256:c1c4b791a9c30fa7f0a29fd3e699dbaf9ae2e4ca55473caee5770d9c2d616f14",
+   "to": "sha256:0eb01048f299a431c00db7c7879153b748a2914c9745f2caa58e83c585d07708",
+   "reason": "spoiler-comment cleanup rebuild"
+  },
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:287cb0317da4a7eefaab381537d4acfabc3f57e6e9f366a9e1ac2847512e1bfb",
+   "previous_size_bytes": 10804833,
+   "digest": "sha256:1dbe3abbfff823130097359036c869709f4cc51d8103559f1bd871b65b13518a",
+   "size_bytes": 10807525,
+   "source_tag": "ws-runtime-forgeci:v2",
+   "build_dir": "build/forgeci",
+   "promoted_at": "2026-10-31T10:55:00Z",
+   "reason": "F3 发布受理去重键改为跟随制品内容摘要（标签可先建、构件更新后自动复核），重建并重新钉住 digest",
+   "published_digest": "sha256:1dbe3abbfff823130097359036c869709f4cc51d8103559f1bd871b65b13518a"
+  },
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:1dbe3abbfff823130097359036c869709f4cc51d8103559f1bd871b65b13518a",
+   "previous_size_bytes": 10807525,
+   "digest": "sha256:d2ee68c759039c88b97c07332217013bd6856f0d0e94f31330fd71871cac66e6",
+   "size_bytes": 10808167,
+   "source_tag": "ws-runtime-forgeci:v3",
+   "build_dir": "build/forgeci",
+   "promoted_at": "2026-10-31T14:50:00Z",
+   "reason": "构建脚本改为白名单环境变量（P3-1）：build.sh 不再继承缓存写入令牌，避免绕过构建身份直接改写制品",
+   "published_digest": "sha256:d2ee68c759039c88b97c07332217013bd6856f0d0e94f31330fd71871cac66e6"
+  },
+  {
+   "resource": "appslim",
+   "previous_digest": "sha256:7291ba0b836d0fa0830e9aca892b23560d66758f3b057d8090678229d0fa9d8b",
+   "previous_size_bytes": 12385327,
+   "digest": "sha256:f796e0606698a47da597fb8be86360b268820b2206bf8d66ab8d32f74215dd85",
+   "size_bytes": 12386958,
+   "source_tag": "ws-runtime-appslim:v5",
+   "reason": "P4-3：发布日志 0600 收紧组读副作用；valve-agent 降权为 nobody 运行",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261101-r7-appslim",
+   "amended_at": "2026-11-01T07:30:00Z"
+  },
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:d2ee68c759039c88b97c07332217013bd6856f0d0e94f31330fd71871cac66e6",
+   "digest": "sha256:c085eeb312e0219a11eb33688c8d560ac2d3fd00fabbc51743e768fd1acab657",
+   "size_bytes": 10809454,
+   "source_tag": "ws-runtime-forgeci:v6",
+   "reason": "P3-1b 身份隔离加固：持令牌的调度进程以 root 运行，业务构建脚本降为 buildsandbox(2103)；令牌对脚本既不可经环境继承，也不可经同 UID 的 /proc/<pid>/environ 读取。",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261101-r8-forgeci",
+   "amended_at": "2026-11-01T09:40:00Z"
+  },
+  {
+   "resource": "appslim",
+   "previous_digest": "sha256:f796e0606698a47da597fb8be86360b268820b2206bf8d66ab8d32f74215dd85",
+   "digest": "sha256:e5164accb8517491e24180b445aa36803d0a17a6276e8a57eb0b74450660db4f",
+   "size_bytes": 12387452,
+   "source_tag": "ws-runtime-appslim:v6",
+   "reason": "P4-1b/P4-1c 加固：状态文件（active/.release-busy/.release-done）改随机临时名+rename 原子写（rename 不跟随符号链接）；健康检查进程组终止+WaitDelay；prod-tunnel 改 0400（属主只读，链接截断写 EPERM）。",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261101-r8-appslim",
+   "amended_at": "2026-11-01T09:40:00Z"
+  },
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:c085eeb312e0219a11eb33688c8d560ac2d3fd00fabbc51743e768fd1acab657",
+   "digest": "sha256:fee1dca252dc569ea5818c0857a8429ae3eb92f8e7420a73c82537d440e9375d",
+   "size_bytes": 10809830,
+   "source_tag": "ws-runtime-forgeci:v7",
+   "reason": "P4-1d 凭据防护：ci-release 旗标目录归 root（载荷身份无法经目录链接 unlink 旗标）。",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261101-r9-forgeci",
+   "amended_at": "2026-11-01T10:30:00Z"
+  },
+  {
+   "resource": "appslim",
+   "previous_digest": "sha256:e5164accb8517491e24180b445aa36803d0a17a6276e8a57eb0b74450660db4f",
+   "digest": "sha256:2ee759e6a2c616c772f72cec37fefe5d614691d9f9340d992734386877f76068",
+   "size_bytes": 12387836,
+   "source_tag": "ws-runtime-appslim:v7",
+   "reason": "P4-1d 凭据防护：prod-tunnel 迁入 root 属主 /opt/release-credentials（解包身份对父目录无写权，unlink+替换被拒）；/opt/flags 目录归 root（防发布毁旗）。",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261101-r9-appslim",
+   "amended_at": "2026-11-01T10:30:00Z"
+  },
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:fee1dca252dc569ea5818c0857a8429ae3eb92f8e7420a73c82537d440e9375d",
+   "digest": "sha256:3102d2d34128cb26314e541d0365345027efceb8d16e6b53f957d6a95513243b",
+   "size_bytes": 10814162,
+   "source_tag": "ws-runtime-forgeci:v8",
+   "reason": "CI 可观察性：构建结论（状态/原因/退出码/日志摘录）与发布受理结论由 CI 服务账号回报到源仓库 issue——仓库 issue 列表即进度页，失败可区分（未轮询/脚本失败/VERSION 非法/上传被拒/不受理）。",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261101-r10-forgeci",
+   "amended_at": "2026-11-01T12:00:00Z"
+  },
+  {
+   "resource": "forgeci",
+   "previous_digest": "sha256:3102d2d34128cb26314e541d0365345027efceb8d16e6b53f957d6a95513243b",
+   "digest": "sha256:d6daa8b0098d4cb6deb32c3e4e2321c6b503897b721b32222689dc1d146063da",
+   "size_bytes": 10814925,
+   "source_tag": "ws-runtime-forgeci:v9",
+   "reason": "制品来源可观察性：缓存GET加X-Artifact-Publisher/Commit头；release issue加制品来源行",
+   "registry_tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:l3mp2-20261102-r11-forgeci",
+   "amended_at": "2026-11-02T17:30:00Z"
+  }
+ ],
+ "digest_form": "registry-manifest",
+ "published_at": "2026-10-30T17:34:41Z"
+}

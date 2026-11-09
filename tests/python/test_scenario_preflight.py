@@ -236,3 +236,20 @@ def test_manifest_digest_does_not_bypass_architecture_check(monkeypatch):
         'Architecture': 'arm64', 'Id': digest, 'RepoDigests': ['registry/image@' + digest]}])
     with pytest.raises(ValueError, match='architecture'):
         preflight.check_image({'source': 'registry/image:latest', 'architecture': 'amd64', 'sha256': digest})
+
+
+def test_inventory_pins_exact_immutable_hcl_image_sources():
+    import re
+    catalog = json.loads(preflight.CATALOG.read_text())
+    for name, plan in catalog.items():
+        sources = {}
+        for hcl in (Path('campaigns/scenarios') / name / 'sysbox').rglob('*.hcl'):
+            blocks = re.findall(r'^resource "sysbox_image" "([^"]+)" \{\n(.*?)^\}',
+                                hcl.read_text(), re.M | re.S)
+            for resource, body in blocks:
+                source = re.search(r'^\s*source\s*=\s*"([^"]+)"', body, re.M)
+                if source and '${' not in source[1]:
+                    sources[resource] = source[1]
+        for image in plan.get('images', []):
+            if image['resource'] in sources:
+                assert image['source'] == sources[image['resource']], (name, image['resource'])

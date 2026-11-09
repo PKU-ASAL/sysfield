@@ -38,3 +38,6 @@ __pycache__/
 # Legacy private state remains excluded during migration.
 **/.cyberfield/
 **/.cyberfield-backups/
+
+# Private deployment checkpoints and credentials.
+/.migration-preserved-local/

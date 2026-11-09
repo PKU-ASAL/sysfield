@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"mime"
 	"net/http"
 	"sort"
@@ -105,7 +106,7 @@ func (s *Server) activateInitialEnvironments(ctx context.Context, campaignID, te
 			activeCount++
 		}
 		// Explicit imports require a player selection, including on later logins.
-		if !a.Active && !a.Retired && !a.AdminPaused && a.RuntimeIdentity == "" && a.Outcome == nil {
+		if row.Release.Available && !a.SuspendPending && !a.Active && !a.Retired && !a.AdminPaused && a.RuntimeIdentity == "" && a.Outcome == nil {
 			candidates = append(candidates, candidate{a.ID, row.Ordinal})
 		}
 	}
@@ -115,10 +116,18 @@ func (s *Server) activateInitialEnvironments(ctx context.Context, campaignID, te
 		}
 		return candidates[i].ordinal < candidates[j].ordinal
 	})
-	for _, next := range candidates[:min(len(candidates), max(0, maxActive-activeCount))] {
+	for _, next := range candidates {
+		if activeCount >= maxActive {
+			break
+		}
 		if err := s.activator.Activate(ctx, principal, next.id); err != nil {
+			var locked *release.Locked
+			if errors.As(err, &locked) {
+				continue
+			}
 			return err
 		}
+		activeCount++
 	}
 	return nil
 }

@@ -134,7 +134,10 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
           { revision_id: "rev-1", name: "边界门户", difficulty: "L1" },
         ],
       };
-    else if (path.startsWith("/v1/scenarios/"))
+    else if (
+      path.startsWith("/v1/scenarios/") ||
+      /^\/v1\/contestant\/assignments\/[^/]+\/scenario$/.test(path)
+    )
       body = {
         revision_id: "rev-1",
         name: "边界门户",

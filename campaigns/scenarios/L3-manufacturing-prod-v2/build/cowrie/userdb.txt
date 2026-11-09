@@ -1,0 +1,3 @@
+# Scenario-only decoy accounts; never real infrastructure credentials.
+root:x:WinterOps!2025
+backup:x:BackupArchive!2025

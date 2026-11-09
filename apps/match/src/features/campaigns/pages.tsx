@@ -1,6 +1,6 @@
 import { ActionConfirmation } from "../../components/action-confirmation";
 import { useCallback, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Plus, MoreHorizontal, LoaderCircle } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
@@ -40,6 +40,7 @@ import {
 } from "@sysfield/ui/dropdown-menu";
 import { campaignUrl, useCampaign } from "./context";
 import { notify } from "../../lib/notify";
+import { ReleaseControl } from "./release-control";
 import { ScenarioRetireDialog } from "./scenario-retire-dialog";
 import { CampaignScenarioImportDialog } from "./scenario-import-dialog";
 import { ArchiveExportDialog } from "./archive-export-dialog";
@@ -48,6 +49,8 @@ const archiveDescription =
   "归档后不能重新开赛，接入将撤销，运行资源异步清理。成绩、事件与观测历史保留；只有清理完成才表示资源已释放。";
 
 export function CampaignListPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showArchived = searchParams.get("show_archived") === "1";
   const [archiving, setArchiving] =
     useState<CampaignList["campaigns"][number]>();
   const [exportCampaignID, setExportCampaignID] = useState<string | null>(null);
@@ -56,6 +59,16 @@ export function CampaignListPage() {
     () => adminApi.get<CampaignList>("/v1/campaigns"),
     15000,
   );
+  const visibleCampaigns = useMemo(
+    () =>
+      (resource.data?.campaigns ?? []).filter(
+        (campaign) => showArchived || campaign.state !== "archived",
+      ),
+    [resource.data, showArchived],
+  );
+  const archivedCount =
+    resource.data?.campaigns.filter((campaign) => campaign.state === "archived")
+      .length ?? 0;
   const refresh = resource.refresh;
   const campaignAction = useCallback(
     async (id: string, action: "open" | "archive") => {
@@ -179,29 +192,48 @@ export function CampaignListPage() {
       title="比赛"
       description="从这里进入一场比赛，完成筹备、观察运行状态或回顾成绩。"
       actions={
-        <LinkButton to="/admin/campaigns/new">
-          <Plus data-icon="inline-start" />
-          新建比赛
-        </LinkButton>
+        <>
+          <Button
+            variant="outline"
+            aria-pressed={showArchived}
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              if (showArchived) next.delete("show_archived");
+              else next.set("show_archived", "1");
+              setSearchParams(next, { replace: true });
+            }}
+          >
+            {showArchived ? "隐藏已归档" : `显示已归档（${archivedCount}）`}
+          </Button>
+          <LinkButton to="/admin/campaigns/new">
+            <Plus data-icon="inline-start" />
+            新建比赛
+          </LinkButton>
+        </>
       }
     >
       <Refresh resource={resource} />
       <ResourceState resource={resource}>
+        <p className="mb-3 text-sm text-muted-foreground">
+          {showArchived
+            ? "已显示归档比赛，成绩、日志和历史记录均保留。"
+            : `已隐藏 ${archivedCount} 场已归档比赛，成绩、日志和历史记录均保留。`}
+        </p>
         <DataTable<CampaignList["campaigns"][number], unknown>
-          data={resource.data?.campaigns ?? []}
+          key={showArchived ? "all-campaigns" : "current-campaigns"}
+          data={visibleCampaigns}
           getRowId={(row) => row.id}
           filters={[
             { id: "name", label: "比赛", placeholder: "搜索比赛名称" },
             {
               id: "state",
               label: "状态",
-              options: Object.entries(CAMPAIGN_STATE).map(([value, s]) => ({
-                value,
-                label: s.label,
-              })),
+              options: Object.entries(CAMPAIGN_STATE)
+                .filter(([value]) => showArchived || value !== "archived")
+                .map(([value, s]) => ({ value, label: s.label })),
             },
           ]}
-          emptyTitle="暂无比赛"
+          emptyTitle={showArchived ? "暂无比赛" : "暂无未归档比赛"}
           columns={columns}
         />
       </ResourceState>
@@ -364,6 +396,7 @@ export function ChallengePage() {
         emptyTitle="暂无赛题"
         columns={columns}
       />
+      <ReleaseControl key={campaign.id} campaign={campaign} refresh={refresh} />
       {importOpen && (
         <CampaignScenarioImportDialog
           existing={campaign.scenarios}

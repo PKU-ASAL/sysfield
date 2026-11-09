@@ -3,6 +3,7 @@ package campaignquery
 
 import (
 	"context"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
@@ -14,6 +15,7 @@ type Team struct {
 }
 
 type Scenario struct {
+	Release      release.Rule
 	RevisionID   string
 	DisplayName  string
 	Retired      bool
