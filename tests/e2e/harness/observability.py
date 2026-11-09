@@ -24,8 +24,18 @@ def configured_policy_names():
 
 
 def policies_enabled(output, names):
-    rows = [line.lower().split() for line in output.splitlines()]
-    return bool(names) and all(any(name.lower() in row and 'enabled' in row for row in rows) for name in names)
+    try:
+        result = json.loads(output)
+    except (ValueError, TypeError):
+        return False
+    policies = result.get('policies') if isinstance(result, dict) else None
+    if not isinstance(policies, list) or not names:
+        return False
+    for name in names:
+        matches = [item for item in policies if isinstance(item, dict) and item.get('name') == name]
+        if len(matches) != 1 or matches[0].get('enabled') is not True or matches[0].get('error') not in (None, '', '<nil>'):
+            return False
+    return True
 
 
 
@@ -141,7 +151,7 @@ def wait_sensor(stack):
             status=docker('exec',cid,'timeout','5s','tetra','--timeout','3s','status',check=False)
             if status.returncode != 0:
                 return False
-            policy=docker('exec',cid,'timeout','5s','tetra','--timeout','3s','tracingpolicy','list',check=False)
+            policy=docker('exec',cid,'timeout','5s','tetra','--timeout','3s','tracingpolicy','list','-o','json',check=False)
         except subprocess.TimeoutExpired:
             return False
         return policy.returncode==0 and policies_enabled(policy.stdout, expected_policies)

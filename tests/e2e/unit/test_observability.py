@@ -101,7 +101,7 @@ def test_sensor_startup_timeout_is_retried_without_claiming_readiness(monkeypatc
                 raise subprocess.TimeoutExpired(['docker', 'exec'], 10)
             if attempt == 2:
                 return SimpleNamespace(returncode=124, stdout='')
-        return SimpleNamespace(returncode=0, stdout='configured-policy enabled')
+        return SimpleNamespace(returncode=0, stdout=json.dumps({'policies': [{'name': 'configured-policy', 'enabled': True}]}))
 
     def wait(description, predicate, **kwargs):
         if description.startswith('Tetragon'):
@@ -126,9 +126,9 @@ def test_policy_readiness_follows_manifest_not_mount_filename(tmp_path, monkeypa
     policy.write_text('kind: TracingPolicy\nmetadata: {name: current-policy}\nspec: {}\n')
     monkeypatch.setattr(obs, 'POLICY_FILE', policy)
     assert obs.configured_policy_names() == ['current-policy']
-    assert obs.policies_enabled('1 current-policy enabled', ['current-policy'])
-    assert not obs.policies_enabled('1 current-policy disabled\n2 other enabled', ['current-policy'])
-    assert not obs.policies_enabled('1 old-policy enabled', ['current-policy'])
+    assert obs.policies_enabled(json.dumps({'policies': [{'name': 'current-policy', 'enabled': True}]}), ['current-policy'])
+    assert not obs.policies_enabled(json.dumps({'policies': [{'name': 'current-policy', 'enabled': False}, {'name': 'other', 'enabled': True}]}), ['current-policy'])
+    assert not obs.policies_enabled(json.dumps({'policies': [{'name': 'old-policy', 'enabled': True}]}), ['current-policy'])
 
 
 def test_controlled_file_probe_uses_current_sensitive_scope(monkeypatch):
@@ -142,3 +142,14 @@ def test_controlled_file_probe_uses_current_sensitive_scope(monkeypatch):
     with pytest.raises(ValueError):
         obs.emit_probe('owned-node', 'untrusted;command')
     assert len(calls) == 1
+
+
+def test_policy_readiness_accepts_actual_pinned_tetra_json_only():
+    obs = helper()
+    actual = {"policies": [{"id": "1", "name": "sysfield-security-sensitive-v1", "enabled": True, "error": "<nil>"}]}
+    assert obs.policies_enabled(json.dumps(actual), ['sysfield-security-sensitive-v1'])
+    actual['policies'][0]['enabled'] = False
+    assert not obs.policies_enabled(json.dumps(actual), ['sysfield-security-sensitive-v1'])
+    actual['policies'][0]['enabled'] = 'true'
+    assert not obs.policies_enabled(json.dumps(actual), ['sysfield-security-sensitive-v1'])
+    assert not obs.policies_enabled('not JSON', ['sysfield-security-sensitive-v1'])
