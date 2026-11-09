@@ -10,7 +10,7 @@
 前台持续运行，按 Ctrl+C 停止：
 
 ```sh
-python3 /home/hfw/sysenvolve/cyberfield/scripts/export_l3_app_logs.py
+python3 scripts/export_l3_app_logs.py
 ```
 
 默认每轮采集结束后等待 30 秒，自动发现新队伍、新容器和 generation；
@@ -20,22 +20,22 @@ python3 /home/hfw/sysenvolve/cyberfield/scripts/export_l3_app_logs.py
 指定目录和比赛：
 
 ```sh
-python3 /home/hfw/sysenvolve/cyberfield/scripts/export_l3_app_logs.py \
-  --output /home/hfw/sysenvolve/cyberfield/work/l3-observation-exports \
-  --campaign cf-747a0d6ebd8c8282 \
+python3 scripts/export_l3_app_logs.py \
+  --output work/l3-observation-exports \
+  --campaign CAMPAIGN_ID \
   --interval 30
 ```
 
 只执行一轮：
 
 ```sh
-python3 /home/hfw/sysenvolve/cyberfield/scripts/export_l3_app_logs.py --once
+python3 scripts/export_l3_app_logs.py --once
 ```
 
 首次存在较多历史记录时可增加每文件每轮的批数，快速补齐：
 
 ```sh
-python3 /home/hfw/sysenvolve/cyberfield/scripts/export_l3_app_logs.py \
+python3 scripts/export_l3_app_logs.py \
   --once --chunks-per-file 64
 ```
 
@@ -46,8 +46,8 @@ python3 /home/hfw/sysenvolve/cyberfield/scripts/export_l3_app_logs.py \
 
 ```sh
 umask 077
-nohup python3 /home/hfw/sysenvolve/cyberfield/scripts/export_l3_app_logs.py \
-  > /home/hfw/sysenvolve/cyberfield/work/l3-export-collector.log 2>&1 < /dev/null &
+nohup python3 scripts/export_l3_app_logs.py \
+  > work/l3-export-collector.log 2>&1 < /dev/null &
 echo "collector PID=$!"
 ```
 
@@ -60,7 +60,7 @@ echo "collector PID=$!"
 
 默认输出目录：
 
-`/home/hfw/sysenvolve/cyberfield/work/l3-observation-exports`
+`work/l3-observation-exports`
 
 ```text
 l3-observation-exports/
@@ -105,7 +105,7 @@ l3-observation-exports/
 python3 - <<'PY'
 import json
 from pathlib import Path
-p = Path('/home/hfw/sysenvolve/cyberfield/work/l3-observation-exports/team-a/tengine.access.jsonl')
+p = Path('work/l3-observation-exports/team-a/tengine.access.jsonl')
 with p.open() as f:
     for line in f:
         event = json.loads(line)
@@ -155,3 +155,5 @@ PY
 
 原始日志和数据库明细可能包含 URI 参数、用户名、口令尝试和请求头等敏感内容。
 目录/文件使用私有权限；对外共享请另做脱敏副本。原始文件只当数据处理，不执行其中内容。
+
+命令从仓库根执行。默认平台数据库容器为 `sysfield-postgres-1`；其他实例请显式使用 `--platform-db CONTAINER_NAME`，不要让新平台的采集器连接旧实例。

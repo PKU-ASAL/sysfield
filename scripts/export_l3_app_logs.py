@@ -508,7 +508,7 @@ def cycle(store, args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1]/'work/l3-observation-exports')
-    ap.add_argument('--platform-db', default='cyberfield-postgres-1')
+    ap.add_argument('--platform-db', default=os.environ.get('COMPOSE_PROJECT_NAME', 'sysfield') + '-postgres-1')
     ap.add_argument('--campaign', help='optional exact campaign ID')
     ap.add_argument('--interval', type=float, default=30, help='seconds between completed collection cycles')
     ap.add_argument('--db-interval', type=float, default=300, help='seconds between full consistent WAF DB snapshots')

@@ -20,8 +20,28 @@ import xml.etree.ElementTree as ET
 CATALOG = Path(__file__).with_name('scenario-requirements.json')
 
 
-def requirements(bundle: Path) -> dict:
+def load_catalog() -> dict:
+    """Supplement public inventory with explicitly local-only scenario entries.
+
+    A private inventory may add absent scenarios but must never override a
+    reviewed public pin, including a byte-identical accidental duplicate.
+    """
     catalog = json.loads(CATALOG.read_text(encoding='utf-8'))
+    if not isinstance(catalog, dict):
+        raise ValueError('artifact inventory must be an object')
+    local = CATALOG.with_suffix('.local.json')
+    if local.exists():
+        extra = json.loads(local.read_text(encoding='utf-8'))
+        if not isinstance(extra, dict):
+            raise ValueError('local artifact inventory must be an object')
+        if set(extra) & set(catalog):
+            raise ValueError('local artifact inventory must not override public entries')
+        catalog.update(extra)
+    return catalog
+
+
+def requirements(bundle: Path) -> dict:
+    catalog = load_catalog()
     plan = catalog.get(bundle.name)
     if plan is None:
         raise ValueError(f'{bundle.name}: missing reviewed artifact inventory')

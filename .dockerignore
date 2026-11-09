@@ -41,3 +41,6 @@ __pycache__/
 
 # Private deployment checkpoints and credentials.
 /.migration-preserved-local/
+
+# Private supplemental artifact inventories.
+**/*.local.json

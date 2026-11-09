@@ -41,8 +41,13 @@ SCENARIOS = {
     "L2-windows-ad-pivot": "vm-test-L2-windows-ad-member-pivot",
     "L3-windows-ad-chain": "vm-test-L3-windows-ad-deploy-chain",
     "L3-office-intranet": "test-L3-office-intranet",
-    "L3-northwind-adcs": "test-L3-northwind-adcs",
+    "L3-manufacturing-prod-v2": "L3-manufacturing-prod-v2",
 }
+
+# This server-local bundle intentionally stays out of Git. Its convenience
+# alias must not break clean checkouts or --all when the bundle is absent.
+if (REPO_ROOT / 'campaigns/scenarios/test-L3-northwind-adcs').is_dir():
+    SCENARIOS['L3-northwind-adcs'] = 'test-L3-northwind-adcs'
 
 ARCHIVED_SCENARIOS = {
     "L3-five-tier": "archive-test-L3-five-tier",

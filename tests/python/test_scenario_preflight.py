@@ -15,7 +15,7 @@ import lib
 
 def test_manifest_tracks_every_nonarchive_bundle_and_topology_bytes():
     root = Path('campaigns/scenarios')
-    catalog = json.loads(preflight.CATALOG.read_text())
+    catalog = preflight.load_catalog()
     assert set(catalog) == {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith('archive-')}
     for name in catalog:
         plan = preflight.requirements(root / name)
@@ -194,7 +194,7 @@ def test_oci_explicit_sha256_matches_sysbox_image_id(monkeypatch):
 
 def test_reviewed_inventory_preserves_literal_oci_digest_constraints():
     import re
-    catalog = json.loads(preflight.CATALOG.read_text())
+    catalog = preflight.load_catalog()
     for name, plan in catalog.items():
         text = '\n'.join(p.read_text() for p in (Path('campaigns/scenarios') / name / 'sysbox').rglob('*.hcl'))
         images = {item['resource']: item for item in plan['images']}
@@ -240,7 +240,7 @@ def test_manifest_digest_does_not_bypass_architecture_check(monkeypatch):
 
 def test_inventory_pins_exact_immutable_hcl_image_sources():
     import re
-    catalog = json.loads(preflight.CATALOG.read_text())
+    catalog = preflight.load_catalog()
     for name, plan in catalog.items():
         sources = {}
         for hcl in (Path('campaigns/scenarios') / name / 'sysbox').rglob('*.hcl'):
@@ -253,3 +253,25 @@ def test_inventory_pins_exact_immutable_hcl_image_sources():
         for image in plan.get('images', []):
             if image['resource'] in sources:
                 assert image['source'] == sources[image['resource']], (name, image['resource'])
+
+
+def test_local_inventory_supplements_without_overriding_public(tmp_path, monkeypatch):
+    public = tmp_path / 'inventory.json'
+    public.write_text(json.dumps({'public': {'images': []}}))
+    monkeypatch.setattr(preflight, 'CATALOG', public)
+    assert set(preflight.load_catalog()) == {'public'}
+    local = public.with_suffix('.local.json')
+    local.write_text(json.dumps({'private': {'images': []}}))
+    assert set(preflight.load_catalog()) == {'public', 'private'}
+    local.write_text(json.dumps({'public': {'images': []}}))
+    with pytest.raises(ValueError, match='must not override'):
+        preflight.load_catalog()
+
+
+def test_local_inventory_rejects_nonobject(tmp_path, monkeypatch):
+    public = tmp_path / 'inventory.json'
+    public.write_text('{}')
+    monkeypatch.setattr(preflight, 'CATALOG', public)
+    public.with_suffix('.local.json').write_text('[]')
+    with pytest.raises(ValueError, match='must be an object'):
+        preflight.load_catalog()
