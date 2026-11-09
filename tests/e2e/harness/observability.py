@@ -115,10 +115,18 @@ def gateway_events(client,assignment,started,kind='process_exec',**extra):
 def wait_sensor(stack):
     cid=service_id(stack,'tetragon')
     def ready():
-        status=docker('exec',cid,'tetra','status',check=False)
-        policy=docker('exec',cid,'tetra','tracingpolicy','list',check=False)
-        return status.returncode==0 and policy.returncode==0 and 'sysfield-provenance' in policy.stdout and 'enabled' in policy.stdout.lower()
-    wait_until('Tetragon health and enabled tracing policy',ready)
+        # Cold BPF policy loading can precede gRPC availability. Bound the
+        # in-container CLI too: killing only docker's client can leave its
+        # exec process waiting indefinitely. A timeout is never readiness.
+        try:
+            status=docker('exec',cid,'timeout','5s','tetra','--timeout','3s','status',check=False)
+            if status.returncode != 0:
+                return False
+            policy=docker('exec',cid,'timeout','5s','tetra','--timeout','3s','tracingpolicy','list',check=False)
+        except subprocess.TimeoutExpired:
+            return False
+        return policy.returncode==0 and 'sysfield-provenance' in policy.stdout and 'enabled' in policy.stdout.lower()
+    wait_until('Tetragon health and enabled tracing policy',ready,timeout=300)
     wait_until('Loki ready',lambda:'ready' in get_text(f"http://127.0.0.1:{stack.ports['loki']}/ready"))
     wait_until('Prometheus ready',lambda:bool(get_text(f"http://127.0.0.1:{stack.ports['prometheus']}/-/ready")))
     wait_until('process exporter ready',lambda:bool(get_text(f"http://127.0.0.1:{stack.ports['process_exporter']}/metrics")))

@@ -81,3 +81,39 @@ def test_gateway_follows_cursor_without_reusing_time_range():
     assert len(payload['data']['result'])==2
     assert 'limit=200' in calls[0]
     assert 'cursor=signed' in calls[1] and 'start=' not in calls[1] and 'event_type=process_exec' in calls[1]
+
+
+def test_sensor_startup_timeout_is_retried_without_claiming_readiness(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+    obs = helper()
+    monkeypatch.setattr(obs, 'service_id', lambda *args: 'sensor')
+    calls = []
+    attempt = 0
+
+    def probe(*args, **kwargs):
+        nonlocal attempt
+        calls.append(args)
+        if 'status' in args:
+            attempt += 1
+            if attempt == 1:
+                raise subprocess.TimeoutExpired(['docker', 'exec'], 10)
+            if attempt == 2:
+                return SimpleNamespace(returncode=124, stdout='')
+        return SimpleNamespace(returncode=0, stdout='sysfield-provenance enabled')
+
+    def wait(description, predicate, **kwargs):
+        if description.startswith('Tetragon'):
+            assert not predicate()
+            assert not predicate()
+            assert predicate()
+            assert kwargs['timeout'] == 300
+        else:
+            assert predicate()
+
+    monkeypatch.setattr(obs, 'docker', probe)
+    monkeypatch.setattr(obs, 'wait_until', wait)
+    monkeypatch.setattr(obs, 'get_text', lambda *args: 'ready')
+    obs.wait_sensor(SimpleNamespace(ports={'loki': 1, 'prometheus': 2, 'process_exporter': 3}))
+    assert len([args for args in calls if 'tracingpolicy' in args]) == 1
+    assert all('timeout' in args and '--timeout' in args for args in calls)
