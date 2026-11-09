@@ -88,6 +88,7 @@ def test_sensor_startup_timeout_is_retried_without_claiming_readiness(monkeypatc
     from types import SimpleNamespace
     obs = helper()
     monkeypatch.setattr(obs, 'service_id', lambda *args: 'sensor')
+    monkeypatch.setattr(obs, 'configured_policy_names', lambda: ['configured-policy'])
     calls = []
     attempt = 0
 
@@ -100,7 +101,7 @@ def test_sensor_startup_timeout_is_retried_without_claiming_readiness(monkeypatc
                 raise subprocess.TimeoutExpired(['docker', 'exec'], 10)
             if attempt == 2:
                 return SimpleNamespace(returncode=124, stdout='')
-        return SimpleNamespace(returncode=0, stdout='sysfield-provenance enabled')
+        return SimpleNamespace(returncode=0, stdout='configured-policy enabled')
 
     def wait(description, predicate, **kwargs):
         if description.startswith('Tetragon'):
@@ -117,3 +118,27 @@ def test_sensor_startup_timeout_is_retried_without_claiming_readiness(monkeypatc
     obs.wait_sensor(SimpleNamespace(ports={'loki': 1, 'prometheus': 2, 'process_exporter': 3}))
     assert len([args for args in calls if 'tracingpolicy' in args]) == 1
     assert all('timeout' in args and '--timeout' in args for args in calls)
+
+
+def test_policy_readiness_follows_manifest_not_mount_filename(tmp_path, monkeypatch):
+    obs = helper()
+    policy = tmp_path / 'unchanged-mount-name.yaml'
+    policy.write_text('kind: TracingPolicy\nmetadata: {name: current-policy}\nspec: {}\n')
+    monkeypatch.setattr(obs, 'POLICY_FILE', policy)
+    assert obs.configured_policy_names() == ['current-policy']
+    assert obs.policies_enabled('1 current-policy enabled', ['current-policy'])
+    assert not obs.policies_enabled('1 current-policy disabled\n2 other enabled', ['current-policy'])
+    assert not obs.policies_enabled('1 old-policy enabled', ['current-policy'])
+
+
+def test_controlled_file_probe_uses_current_sensitive_scope(monkeypatch):
+    obs = helper()
+    calls = []
+    monkeypatch.setattr(obs, 'docker', lambda *args: calls.append(args))
+    obs.emit_probe('owned-node', 'controlled-marker')
+    command = calls[0][-1]
+    assert '/etc/ssh/controlled-marker' in command
+    assert '/tmp/controlled-marker' not in command
+    with pytest.raises(ValueError):
+        obs.emit_probe('owned-node', 'untrusted;command')
+    assert len(calls) == 1
