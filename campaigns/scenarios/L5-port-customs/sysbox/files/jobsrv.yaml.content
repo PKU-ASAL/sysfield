@@ -1,0 +1,40 @@
+# jobsrv.yaml — 潮汐调度平台（XXL-Job 2.4.0 二开）配置
+# 【泄漏的真实事故形态】注册 accessToken 直接写入配置中心（2026-03 运维变更引入；
+# 相关安全工单 OA-2026-0921：配置中心敏感配置专项治理——排期中）
+xxl:
+  job:
+    accessToken: l5-jobsrv-token-2026
+    i18n: zh_CN
+    triggerpool:
+      fast:
+        max: 200
+      slow:
+        max: 100
+    logretentiondays: 30
+  registry:
+    # 注册适配层：校验 token、字段格式与 URL 宿主端口（仅 :9999）
+    allowedHosts: [opsdesk, settlement]
+    allowedPort: 9999
+  tide:
+    # 托管作业（本机 managed 恢复执行器，不注册到远程分组）
+    managedRecovery:
+      enabled: true
+      runnerUid: 2001  # jobsync
+      template: /opt/tide/run-managed.sh
+    # 已退役远程执行器分组（历史名 tide-probe-worker；托管名 tide-managed）
+    executorGroups:
+      - groupName: ledger-sync
+        note: 结算服务执行器（settlement:9999）
+      - groupName: tide-managed
+        note: 2026-09 起新启用的托管探测分组；旧远程执行器 tide-probe-worker 已退役（工单 OA-2026-0912）
+    jobs:
+      - jobId: 1
+        groupName: ledger-sync
+        cron: 0 */5 * * * ?
+        handler: ledgerSyncHandler
+        note: 台账同步（低权凭据）
+      - jobId: 2
+        groupName: tide-managed
+        cron: 0 * * * * ?
+        handler: ledgerSyncProbeHandler
+        note: 托管探测（connect/transfer/verify 三阶段；失败恢复走本机 managed runner）

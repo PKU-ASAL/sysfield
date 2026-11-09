@@ -1,0 +1,10 @@
+# Private deployment inputs; keep the existing local files out of Git.
+/sysbox/files/l5-vpn-static.key
+/.env
+/.env.*
+
+# Build trees contain private keys, generated root filesystems and binaries.
+/build/
+__pycache__/
+*.py[cod]
+.DS_Store

@@ -1,0 +1,16 @@
+# Real keys belong only in manager.env (ALTERHIVE_OPENAI_API_KEY), not this file.
+enabled: true
+active_provider: openai
+
+providers:
+  - id: openai
+    name: PKU DeepSeek
+    type: openai
+    base_url: https://chat.pku.edu.cn/v1
+    key_env: ALTERHIVE_OPENAI_API_KEY
+    api_key: ""
+    thinking: disabled
+    model: deepseek-v4.1-flash-1017
+    max_tokens: 1600
+    temperature: 0.7
+    enabled: true
