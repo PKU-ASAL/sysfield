@@ -33,7 +33,7 @@ test("locked deep link never loads the scenario or credential controls", async (
     reads++;
     return route.fulfill({ json: { task_low: "must not load" } });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await expect(page.getByText("管理员已统一关闭此赛题")).toBeVisible();
   await expect(page.getByRole("button", { name: "创建凭据" })).toHaveCount(0);
   expect(reads).toBe(0);
@@ -55,7 +55,7 @@ test("admin batch release uses optimistic version, reason and stable retry key",
           },
     );
   });
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByLabel("选择发布 边界门户").check();
   await page.getByLabel("批量发布模式").selectOption("force_closed");
   await page.getByLabel("发布操作原因").fill("阶段切换");
@@ -101,7 +101,7 @@ test("build sends ordered rules atomically with roster", async ({ page }) => {
     }
     return r.fulfill({ json: { campaigns: [campaign] } });
   });
-  await page.goto("/match/admin/campaigns/new");
+  await page.goto("/admin/campaigns/new");
   await page.getByLabel("名称", { exact: true }).fill("解锁测试");
   await page.getByRole("checkbox", { name: /^A 后端未声明/ }).check();
   await page.getByRole("checkbox", { name: /^B 后端未声明/ }).check();
@@ -126,7 +126,7 @@ test("prestart rule editor sends only contract fields", async ({ page }) => {
       json: { accepted: true, version: 2, assignment_ids: [] },
     });
   });
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "编辑顺序与前置关系" }).click();
   await page.getByLabel("订单服务 依赖 边界门户").check();
   await page.getByLabel("发布操作原因").fill("设置第二阶段");
@@ -172,7 +172,7 @@ test("flag submission refreshes prerequisite availability without a page reload"
     solved = true;
     return r.fulfill({ json: { status: "correct", awarded_score: 100 } });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await page.getByLabel("Flag", { exact: true }).fill("last-objective");
   await page.getByRole("button", { name: "提交 Flag", exact: true }).click();
   await expect.poll(() => refreshed).toBe(true);
@@ -202,7 +202,7 @@ test("closing while the task is mounted removes cached task content on polling",
       json: { name: "scoped task", task_low: "sensitive task body" },
     }),
   );
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await expect(page.getByText("sensitive task body")).toBeVisible();
   isClosed = true;
   await page.clock.fastForward(31000);
@@ -221,7 +221,7 @@ test("a reset conflict lists the blocking environments without reporting success
       json: { error: "部分环境正在重置，本次发布变更未生效", blockers: ["a1"] },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByLabel("选择发布 边界门户").check();
   await page.getByLabel("批量发布模式").selectOption("force_closed");
   await page.getByLabel("发布操作原因").fill("close phase");
@@ -230,7 +230,7 @@ test("a reset conflict lists the blocking environments without reporting success
     page
       .getByRole("list", { name: "阻塞发布的重置环境" })
       .getByRole("link", { name: "a1" }),
-  ).toHaveAttribute("href", "/match/admin/campaigns/l1/environments/a1");
+  ).toHaveAttribute("href", "/admin/campaigns/l1/environments/a1");
 });
 
 test("polling never silently rebases a stale full rule edit", async ({
@@ -242,7 +242,7 @@ test("polling never silently rebases a stale full rule edit", async ({
   await page.route("**/v1/campaigns/l1", (r) =>
     r.fulfill({ json: { ...campaign, state: "committed", version } }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "编辑顺序与前置关系" }).click();
   await page.getByLabel("发布操作原因").fill("draft rules");
   version = 2;

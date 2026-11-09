@@ -28,7 +28,7 @@ test("campaign list hides archived history without hiding closed campaigns", asy
       },
     }),
   );
-  await page.goto("/match/admin/campaigns");
+  await page.goto("/admin/campaigns");
   await expect(
     page.getByRole("link", { name: campaign.name, exact: true }),
   ).toBeVisible();
@@ -71,7 +71,7 @@ test("all-archived campaigns remain accessible from the empty current view", asy
       },
     }),
   );
-  await page.goto("/match/admin/campaigns");
+  await page.goto("/admin/campaigns");
   await expect(page.getByText("暂无未归档比赛", { exact: true })).toBeVisible();
   await page
     .getByRole("button", { name: "显示已归档（1）", exact: true })

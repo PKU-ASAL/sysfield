@@ -1,4 +1,4 @@
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import type { BuildScenario, ReleaseMode, ReleaseRule } from "../../types";
 export const releaseModes: { value: ReleaseMode; label: string }[] = [
   { value: "auto", label: "按前置条件开放" },

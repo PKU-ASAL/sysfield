@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button } from "@sysfield/ui/button";
-import { Input } from "@sysfield/ui/input";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { adminApi, ApiError } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../lib/notify";
