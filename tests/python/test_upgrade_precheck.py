@@ -390,7 +390,8 @@ def test_schema_read_is_read_only_and_uses_the_instance_boundary(tmp_path):
     precheck.read_schema(instance, runner=runner)
     argv = seen['argv']
     assert argv[:3] == ['docker', 'compose', '--project-name']
-    assert 'exec' in argv and 'postgres' in argv and 'psql' in argv
+    assert 'exec' in argv and 'postgres' in argv
+    assert '-U "$POSTGRES_USER" -d "$POSTGRES_DB"' in argv[-3]
     sql = argv[-1]
     assert sql.startswith('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;')
     assert 'schem' in sql and 'schema_migrations' in sql

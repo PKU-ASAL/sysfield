@@ -102,6 +102,9 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if targetOutcome != nil && *targetOutcome == "destroyed" {
 		return nil, activate.ErrUnavailable
 	}
+	if err = requireRelease(ctx, tx, id); err != nil {
+		return nil, err
+	}
 	if alreadyActive {
 		return nil, tx.Commit(ctx)
 	}

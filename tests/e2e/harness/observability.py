@@ -8,9 +8,35 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
+import yaml
 from .wait import wait_until
 
 OBSERVABILITY_PROFILES = ('access', 'observe')
+POLICY_FILE = Path(__file__).resolve().parents[3] / 'deploy/config/tetragon/tracingpolicy.yaml'
+
+
+def configured_policy_names():
+    names = [item.get('metadata', {}).get('name') for item in yaml.safe_load_all(POLICY_FILE.read_text())
+             if isinstance(item, dict) and item.get('kind') == 'TracingPolicy']
+    if not names or any(not isinstance(name, str) or not name for name in names) or len(set(names)) != len(names):
+        raise AssertionError('configured tracing policies require distinct names')
+    return names
+
+
+def policies_enabled(output, names):
+    try:
+        result = json.loads(output)
+    except (ValueError, TypeError):
+        return False
+    policies = result.get('policies') if isinstance(result, dict) else None
+    if not isinstance(policies, list) or not names:
+        return False
+    for name in names:
+        matches = [item for item in policies if isinstance(item, dict) and item.get('name') == name]
+        if len(matches) != 1 or matches[0].get('enabled') is not True or matches[0].get('error') not in (None, '', '<nil>'):
+            return False
+    return True
+
 
 
 def event_matches(event, marker, kind, function=None):
@@ -90,10 +116,12 @@ def topology_container(topology):
 
 def emit_probe(container, marker=None):
     marker=marker or 'cfobs-'+secrets.token_hex(8)
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', marker):
+        raise ValueError('invalid controlled observation marker')
     started=time.time_ns()
     # Controlled marker only, no flag access. curl's arguments carry the marker
     # into the tcp_connect event; cat's file argument identifies the file hook.
-    docker('exec',container,'sh','-c',f'printf probe > /tmp/{marker}; cat /tmp/{marker}; curl -fsS -o /dev/null http://127.0.0.1:8080/?{marker}')
+    docker('exec',container,'sh','-c',f'mkdir -p /etc/ssh; printf probe > /etc/ssh/{marker}; cat /etc/ssh/{marker}; rm -f /etc/ssh/{marker}; curl -fsS -o /dev/null http://127.0.0.1:8080/?{marker}')
     return marker,started
 
 
@@ -114,11 +142,20 @@ def gateway_events(client,assignment,started,kind='process_exec',**extra):
 
 def wait_sensor(stack):
     cid=service_id(stack,'tetragon')
+    expected_policies=configured_policy_names()
     def ready():
-        status=docker('exec',cid,'tetra','status',check=False)
-        policy=docker('exec',cid,'tetra','tracingpolicy','list',check=False)
-        return status.returncode==0 and policy.returncode==0 and 'sysfield-provenance' in policy.stdout and 'enabled' in policy.stdout.lower()
-    wait_until('Tetragon health and enabled tracing policy',ready)
+        # Cold BPF policy loading can precede gRPC availability. Bound the
+        # in-container CLI too: killing only docker's client can leave its
+        # exec process waiting indefinitely. A timeout is never readiness.
+        try:
+            status=docker('exec',cid,'timeout','5s','tetra','--timeout','3s','status',check=False)
+            if status.returncode != 0:
+                return False
+            policy=docker('exec',cid,'timeout','5s','tetra','--timeout','3s','tracingpolicy','list','-o','json',check=False)
+        except subprocess.TimeoutExpired:
+            return False
+        return policy.returncode==0 and policies_enabled(policy.stdout, expected_policies)
+    wait_until('Tetragon health and enabled tracing policy',ready,timeout=300)
     wait_until('Loki ready',lambda:'ready' in get_text(f"http://127.0.0.1:{stack.ports['loki']}/ready"))
     wait_until('Prometheus ready',lambda:bool(get_text(f"http://127.0.0.1:{stack.ports['prometheus']}/-/ready")))
     wait_until('process exporter ready',lambda:bool(get_text(f"http://127.0.0.1:{stack.ports['process_exporter']}/metrics")))

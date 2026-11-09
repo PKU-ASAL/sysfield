@@ -37,6 +37,7 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
+	scenarioRelease    releaseController
 	environmentControl environmentController
 	generations        generationquery.Reader
 	matches            matches.Reader
@@ -88,6 +89,7 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	ScenarioRelease       releaseController
 	EnvironmentControl    environmentController
 	Generations           generationquery.Reader
 	Matches               matches.Reader
@@ -127,6 +129,7 @@ type Dependencies struct {
 
 func New(d Dependencies) *Server {
 	srv := &Server{environmentControl: d.EnvironmentControl, observationHealth: d.ObservationHealth, observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
+	srv.scenarioRelease = d.ScenarioRelease
 	srv.matches = d.Matches
 	srv.generations = d.Generations
 	srv.inventory = d.Inventory
@@ -162,6 +165,9 @@ func New(d Dependencies) *Server {
 	public.HandleFunc("GET /v1/archive-exports/{export_id}/artifact", srv.handleDownloadArchivedExport)
 
 	mux.HandleFunc("POST /v1/verify-flag", srv.requireAdmin(srv.handleVerifyFlag))
+	mux.HandleFunc("PUT /v1/campaigns/{campaign_id}/scenario-release-rules", srv.requireAdmin(srv.handleReleaseRules))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/scenario-release", srv.requireAdmin(srv.handleReleaseMode))
+	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/scenario", srv.requireAssignment(authorization.EnvironmentRead, srv.handleAssignmentScenario))
 	mux.HandleFunc("POST /v1/scenarios", srv.requirePermission(authorization.ScenarioPublish, srv.handlePublishScenario))
 	mux.HandleFunc("DELETE /v1/scenarios", srv.requireAdmin(srv.handleRemoveScenarios))
 	mux.HandleFunc("GET /v1/scenarios", srv.requirePermission(authorization.ScenarioRead, srv.handleGetScenarioByShort))

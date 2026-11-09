@@ -65,6 +65,9 @@ func (s *PackageStore) SavePackage(ctx context.Context, id string, r provision.R
 	if err = lockAssignmentLifecycle(ctx, tx, id); err != nil {
 		return err
 	}
+	if err = requireRelease(ctx, tx, id); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `INSERT INTO provisioned_packages(assignment_id,assignment_version,expires_at,encrypted_payload)
 SELECT a.id,$2,$3,$4
 FROM assignments AS a

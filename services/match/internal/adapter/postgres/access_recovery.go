@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"github.com/jackc/pgx/v5"
 	"time"
 )
@@ -61,6 +62,13 @@ func (s *AccessStore) RecoverableLease(ctx context.Context, key string, now time
 		return l, false, nil
 	}
 	if err != nil {
+		return l, false, err
+	}
+	if err = requireRelease(ctx, s.pool, l.AssignmentID); err != nil {
+		var locked *release.Locked
+		if errors.As(err, &locked) {
+			return l, false, nil
+		}
 		return l, false, err
 	}
 	l.State = coreaccess.LeaseGranted

@@ -247,8 +247,9 @@ def read_compose_config(instance) -> dict:
 def read_schema(instance, *, runner=None) -> dict:
     runner = runner or bounded_command
     command = compose_argv(instance, args=(
-        'exec', '-T', 'postgres', 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1',
-        '-U', 'sysfield', '-d', 'sysfield', '-c', SCHEMA_QUERY))
+        'exec', '-T', 'postgres', 'sh', '-c',
+        'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"',
+        'sh', SCHEMA_QUERY))
     try:
         raw = json.loads(runner(command, env=instance.environment()))
     except (ValueError, TypeError, UnicodeError):

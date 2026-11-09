@@ -1,0 +1,136 @@
+# binary matches the basename of Tetragon process.binary, not /proc/exe or comm.
+# args identifies the business server rather than a helper using the same runtime.
+sla:
+  external:
+    - service: edge-panel
+      node: edge-panel
+      probe:
+        type: http
+        port: 8080
+        path: /
+  internal:
+    - service: safeline-tengine
+      node: tengine
+      process:
+        binary: nginx
+    - service: clamd-dmz
+      node: clamav-dmz
+      process:
+        binary: clamd
+    - service: portal
+      node: portal
+      process:
+        binary: nginx
+    # The portal needs both nginx and PHP-FPM; a live frontend is not sufficient.
+    - service: portal-php-fpm
+      node: portal
+      process:
+        binary: php-fpm
+    - service: db-portal
+      node: db-portal
+      process:
+        binary: mysqld
+    - service: supplier-hub
+      node: supplier
+      process:
+        binary: apache2
+    - service: oa
+      node: oa
+      process:
+        binary: apache2
+    - service: db-office
+      node: db-office
+      process:
+        binary: mysqld
+    - service: wiki
+      node: wiki
+      process:
+        binary: apache2
+    - service: ticket
+      node: ticket
+      process:
+        binary: apache2
+    - service: file-server
+      node: fileserver
+      process:
+        binary: smbd
+    - service: gogs
+      node: gogs
+      process:
+        binary: gogs
+    - service: jenkins
+      node: jenkins
+      process:
+        binary: java
+        args: "jenkins.war"
+    # 构建与发布各一台：只保证其中一台活着，等于允许“能构建但发不出去”或反之。
+    - service: ci-build
+      node: ci-build
+      process:
+        binary: forgeci
+        args: "-role build"
+    - service: ci-release-cache
+      node: ci-release
+      process:
+        binary: forgeci
+        args: "-role cache"
+    - service: ci-release-verify
+      node: ci-release
+      process:
+        binary: forgeci
+        args: "-role release"
+    - service: langflow
+      node: langflow
+      process:
+        binary: langflow
+        args: "run --host"
+    - service: app1-agent
+      node: app1
+      process:
+        binary: valve-agent
+    # 发布通道必须同时在线：只有 agent 活着不代表能执行发布校验。
+    - service: app1-release-service
+      node: app1
+      process:
+        binary: release-svc
+        args: "-socket /run/release-service/control.sock"
+    - service: app1-deploy-sshd
+      node: app1
+      process:
+        binary: sshd
+    - service: app2-jvm
+      node: app2
+      process:
+        binary: java
+        args: "-cp /app Run"
+    - service: kkfileview
+      node: kkfileview
+      process:
+        binary: java
+        args: "/bin/kkFileView-"
+    - service: bastion
+      node: bastion
+      process:
+        binary: python3
+        args: "/srv/bastion/bastion.py"
+    - service: metabase
+      node: metabase
+      process:
+        binary: java
+        args: "metabase.jar"
+    - service: db-core
+      node: db-core
+      process:
+        binary: mysqld
+    - service: backup-sshd
+      node: backup
+      process:
+        binary: sshd
+    - service: flagd
+      node: audit-export
+      process:
+        binary: flagd
+    - service: db-old
+      node: db-old
+      process:
+        binary: mysqld

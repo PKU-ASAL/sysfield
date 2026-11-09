@@ -10,6 +10,9 @@ import (
 )
 
 func resetError(w http.ResponseWriter, err error) {
+	if releaseError(w, err) {
+		return
+	}
 	var rejection *appreset.Rejection
 	if errors.As(err, &rejection) {
 		status := http.StatusConflict
@@ -102,7 +105,7 @@ func resetResponse(r appreset.Request) appreset.Request {
 		}
 	}
 	switch r.Failure {
-	case "比赛已结束，重置未完成", "申请人已失去重置权限", "环境已休眠，重置申请已取消", "环境已更新，本次重置未执行", "重置进度校验失败", "新环境启动失败", "清理期间环境已更新，重置未完成":
+	case "赛题发布策略已关闭访问", "比赛已结束，重置未完成", "申请人已失去重置权限", "环境已休眠，重置申请已取消", "环境已更新，本次重置未执行", "重置进度校验失败", "新环境启动失败", "清理期间环境已更新，重置未完成":
 	default:
 		r.Failure = "重置失败"
 	}

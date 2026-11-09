@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -20,7 +21,11 @@ import (
 type assignmentStub struct{ row assignmentquery.Assignment }
 
 func (s assignmentStub) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
-	return s.row, nil
+	row := s.row
+	if row.Release.Mode == "" {
+		row.Release = release.Evaluate(release.Auto, !row.Assignment.Retired, nil)
+	}
+	return row, nil
 }
 func (assignmentStub) ListAssignments(context.Context, string) ([]assignmentquery.Assignment, error) {
 	return nil, nil

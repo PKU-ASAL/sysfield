@@ -41,7 +41,13 @@ SCENARIOS = {
     "L2-windows-ad-pivot": "vm-test-L2-windows-ad-member-pivot",
     "L3-windows-ad-chain": "vm-test-L3-windows-ad-deploy-chain",
     "L3-office-intranet": "test-L3-office-intranet",
+    "L3-manufacturing-prod-v2": "L3-manufacturing-prod-v2",
 }
+
+# This server-local bundle intentionally stays out of Git. Its convenience
+# alias must not break clean checkouts or --all when the bundle is absent.
+if (REPO_ROOT / 'campaigns/scenarios/test-L3-northwind-adcs').is_dir():
+    SCENARIOS['L3-northwind-adcs'] = 'test-L3-northwind-adcs'
 
 ARCHIVED_SCENARIOS = {
     "L3-five-tier": "archive-test-L3-five-tier",
@@ -131,7 +137,7 @@ def http_json(url: str, method: str = "GET", body: dict | None = None, authentic
             session = json.load(response)
         if not session.get("user"):
             raise SystemExit("OAuth session expired; log in again")
-        headers["Origin"] = origin
+        headers["Origin"] = os.environ.get("SYSFIELD_REQUEST_ORIGIN", origin)
         headers["X-CSRF-Token"] = session["csrf_token"]
     req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
     try:
@@ -186,6 +192,7 @@ def build_campaign(
     reset_cooldown_seconds: int = 0,
     window_open_offset_s: int = -60,
     window_close_offset_s: int = 6 * 3600,
+    release_rules: dict | None = None,
 ) -> int:
     now = datetime.now(timezone.utc)
     body = {
@@ -197,7 +204,10 @@ def build_campaign(
         "reset_cooldown_seconds": reset_cooldown_seconds,
         "teams": teams,
         "scenarios": [
-            {"revision_id": revision_map[n], "display_name": n} for n in revision_map
+            {"revision_id": revision_map[n], "display_name": n,
+             **({"release": {"mode": release_rules[n].get("mode", "auto"),
+                            "prerequisite_revision_ids": [revision_map[p] for p in release_rules[n].get("prerequisites", [])]}}
+                if release_rules and n in release_rules else {})} for n in revision_map
         ],
         "window_open_at": (now + timedelta(seconds=window_open_offset_s)).isoformat(),
         "window_close_at": (now + timedelta(seconds=window_close_offset_s)).isoformat(),
@@ -259,6 +269,13 @@ def list_assignments(api_url: str, campaign_id: str) -> list[dict]:
     return result["assignments"]
 
 
+def waiting_for_release(assignments: list[dict]) -> bool:
+    live = [a for a in assignments if not a.get("retired")]
+    return bool(live) and not any(a.get("active") for a in live) and all(
+        a.get("release", {}).get("available") is False for a in live
+    )
+
+
 def wait_ready(api_url: str, campaign_id: str, timeout_s: int = 900) -> list[dict]:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
@@ -274,6 +291,9 @@ def wait_ready(api_url: str, campaign_id: str, timeout_s: int = 900) -> list[dic
                 if a.get("active") and a.get("outcome") == "failed":
                     print(f"  !! {a['assignment_id']} failed: {a.get('failure_message')}", flush=True)
             raise SystemExit("存在 failed assignment，终止")
+        if waiting_for_release(assignments):
+            print("  所有赛题等待发布；未启动环境不属于启动失败", flush=True)
+            return assignments
         if active and ready == len(active):
             return assignments
         time.sleep(15)

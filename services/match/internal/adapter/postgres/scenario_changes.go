@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
+	"reflect"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
@@ -104,13 +106,29 @@ func (s *CampaignRepository) ImportScenarios(ctx context.Context, in buildcampai
 	if replay {
 		return out, tx.Commit(ctx)
 	}
-	// Published immutable revisions cannot disappear while the roster references them.
+	// Lock available revisions in the same order as catalog removal.
+	ids := make([]string, 0, len(snapshots))
 	for _, sc := range snapshots {
-		var found string
-		if err = tx.QueryRow(ctx, `SELECT revision_id FROM scenarios WHERE revision_id=$1 FOR KEY SHARE`, sc.RevisionID).Scan(&found); errors.Is(err, pgx.ErrNoRows) {
-			return out, buildcampaign.ErrScenarioNotFound
-		} else if err != nil {
-			return out, err
+		ids = append(ids, sc.RevisionID)
+	}
+	found, err := queryRevisionIDs(ctx, tx, `SELECT revision_id FROM scenarios WHERE revision_id=ANY($1) ORDER BY revision_id FOR KEY SHARE`, ids)
+	if err != nil {
+		return out, err
+	}
+	if len(found) != len(ids) {
+		return out, buildcampaign.ErrScenarioNotFound
+	}
+	oldRules, e := loadReleaseRules(ctx, tx, in.CampaignID)
+	if e != nil {
+		return out, e
+	}
+	existing := map[string]release.Rule{}
+	for _, sc := range oldRules {
+		existing[sc.RevisionID] = sc.Rule.Normalized()
+	}
+	for _, sc := range snapshots {
+		if old, ok := existing[sc.RevisionID]; ok && sc.Release != nil && !reflect.DeepEqual(old, sc.Release.Normalized()) {
+			return out, &release.Invalid{Message: "导入不能修改已有题的发布规则，请使用规则编辑"}
 		}
 		var busy bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignments a LEFT JOIN assignment_cleanup ac ON ac.assignment_id=a.id WHERE a.campaign_id=$1 AND a.revision_id=$2 AND a.retired_at IS NOT NULL AND COALESCE(ac.state,'pending')<>'complete')`, in.CampaignID, sc.RevisionID).Scan(&busy)
@@ -123,6 +141,13 @@ func (s *CampaignRepository) ImportScenarios(ctx context.Context, in buildcampai
 		_, err = tx.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal) VALUES($1,$2,$3,(SELECT COALESCE(max(ordinal),-1)+1 FROM campaign_scenarios WHERE campaign_id=$1)) ON CONFLICT(campaign_id,revision_id) DO UPDATE SET retired_at=NULL`, in.CampaignID, sc.RevisionID, sc.DisplayName)
 		if err != nil {
 			return out, err
+		}
+	}
+	for _, sc := range snapshots {
+		if _, ok := existing[sc.RevisionID]; !ok && sc.Release != nil {
+			if err = saveReleaseRule(ctx, tx, in.CampaignID, sc.RevisionID, *sc.Release); err != nil {
+				return out, err
+			}
 		}
 	}
 	for _, env := range environments {
@@ -142,6 +167,11 @@ func (s *CampaignRepository) ImportScenarios(ctx context.Context, in buildcampai
 		}
 		if exists {
 			continue
+		}
+		if in.Policy == "fresh" {
+			if err = rejectDependentRemoval(ctx, tx, in.CampaignID, a.ScenarioRevisionID, env.MatchID); err != nil {
+				return out, err
+			}
 		}
 		root := a.ID
 		var previousRoot string
@@ -185,6 +215,9 @@ func (s *CampaignRepository) ImportScenarios(ctx context.Context, in buildcampai
 		}
 		out.AssignmentIDs = append(out.AssignmentIDs, a.ID)
 	}
+	if err = validateReleaseGraph(ctx, tx, in.CampaignID); err != nil {
+		return out, err
+	}
 	return out, finishScenarioChange(ctx, tx, in, "import", out)
 }
 func (s *CampaignRepository) RetireScenario(ctx context.Context, in buildcampaign.ScenarioChange) (buildcampaign.ScenarioChangeResult, error) {
@@ -200,6 +233,10 @@ func (s *CampaignRepository) RetireScenario(ctx context.Context, in buildcampaig
 	if replay {
 		return out, tx.Commit(ctx)
 	}
+	if err = rejectDependentRemoval(ctx, tx, in.CampaignID, in.RevisionID, ""); err != nil {
+		return out, err
+	}
+
 	var found bool
 	var count int
 	err = tx.QueryRow(ctx, `SELECT count(*),COALESCE(bool_or(revision_id=$2),false) FROM campaign_scenarios WHERE campaign_id=$1 AND retired_at IS NULL`, in.CampaignID, in.RevisionID).Scan(&count, &found)

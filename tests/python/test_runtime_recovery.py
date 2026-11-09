@@ -146,6 +146,7 @@ def test_database_commands_are_scoped_and_readonly(monkeypatch, tmp_path):
         assert argv[:5] == ['docker', 'compose', '--project-name', 'diagnostic-test', '--env-file']
         assert 'exec' in argv and 'postgres' in argv
         assert 'READ ONLY' in argv[-1] and 'LIMIT 2' in argv[-1]
+        assert '-U "$POSTGRES_USER" -d "$POSTGRES_DB"' in argv[-3]
         return json.dumps(dict(total=2, operations=[operation(), operation(id='op-2')]))
     monkeypatch.setattr(recovery, 'bounded_command', command)
     result = recovery.read_journal(context, 1, '')

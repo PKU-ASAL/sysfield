@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/serviceidentity"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
+	scenariorelease "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scenariorelease"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"log"
 	"net/http"
@@ -180,6 +181,7 @@ func run() error {
 	exportService := archivedexport.New(pool, os.Getenv("SYSFIELD_ARCHIVE_ROOT"), os.Getenv("SYSFIELD_EXPORT_ROOT"))
 
 	api := httpapi.New(httpapi.Dependencies{
+		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
 		Matches:               campaignStore,

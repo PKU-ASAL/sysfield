@@ -77,7 +77,8 @@ func (r *CampaignRepository) GetCampaignDetail(ctx context.Context, campaignID s
 	}
 
 	scenarioRows, err := r.pool.Query(ctx, `
-		SELECT revision_id, display_name, ordinal, retired_at IS NOT NULL, CASE WHEN EXISTS(SELECT 1 FROM assignments a LEFT JOIN assignment_cleanup ac ON ac.assignment_id=a.id WHERE a.campaign_id=cs.campaign_id AND a.revision_id=cs.revision_id AND a.retired_at IS NOT NULL AND COALESCE(ac.state,'pending')<>'complete') THEN 'pending' ELSE 'complete' END
+		SELECT revision_id, display_name, ordinal, retired_at IS NOT NULL, cs.release_mode,
+ ARRAY(SELECT prerequisite_revision_id FROM campaign_scenario_dependencies d WHERE d.campaign_id=cs.campaign_id AND d.revision_id=cs.revision_id ORDER BY prerequisite_revision_id), CASE WHEN EXISTS(SELECT 1 FROM assignments a LEFT JOIN assignment_cleanup ac ON ac.assignment_id=a.id WHERE a.campaign_id=cs.campaign_id AND a.revision_id=cs.revision_id AND a.retired_at IS NOT NULL AND COALESCE(ac.state,'pending')<>'complete') THEN 'pending' ELSE 'complete' END
 		FROM campaign_scenarios cs
 		WHERE campaign_id = $1
 		ORDER BY ordinal
@@ -88,7 +89,7 @@ func (r *CampaignRepository) GetCampaignDetail(ctx context.Context, campaignID s
 	defer scenarioRows.Close()
 	for scenarioRows.Next() {
 		var sc campaignquery.Scenario
-		if err := scenarioRows.Scan(&sc.RevisionID, &sc.DisplayName, &sc.Ordinal, &sc.Retired, &sc.CleanupState); err != nil {
+		if err := scenarioRows.Scan(&sc.RevisionID, &sc.DisplayName, &sc.Ordinal, &sc.Retired, &sc.Release.Mode, &sc.Release.Prerequisites, &sc.CleanupState); err != nil {
 			return campaignquery.Detail{}, fmt.Errorf("postgres: scan campaign scenario: %w", err)
 		}
 		if sc.Retired {

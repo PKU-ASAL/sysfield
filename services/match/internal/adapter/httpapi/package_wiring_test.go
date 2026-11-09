@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,7 +27,7 @@ type packageAssignments struct {
 }
 
 func (p packageAssignments) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
-	return assignmentquery.Assignment{Assignment: p.a, Version: 1}, nil
+	return assignmentquery.Assignment{Release: release.Evaluate(release.Auto, true, nil), Assignment: p.a, Version: 1}, nil
 }
 
 type packageAccessAssignments struct{ a campaign.Assignment }

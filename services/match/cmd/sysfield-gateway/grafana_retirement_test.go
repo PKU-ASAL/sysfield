@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -26,7 +27,7 @@ type retirementReader struct {
 }
 
 func (r *retirementReader) GetAssignment(_ context.Context, id string) (assignmentquery.Assignment, error) {
-	return assignmentquery.Assignment{Assignment: campaign.Assignment{ID: id, CampaignID: "campaign-1", RedTeamID: "red", BlueTeamID: "team-a", ScenarioRevisionID: "rev", Retired: id == "old" && r.retired}}, nil
+	return assignmentquery.Assignment{Release: release.Evaluate(release.Auto, true, nil), Assignment: campaign.Assignment{ID: id, CampaignID: "campaign-1", RedTeamID: "red", BlueTeamID: "team-a", ScenarioRevisionID: "rev", Retired: id == "old" && r.retired}}, nil
 }
 func (r *retirementReader) ListMatches(context.Context, string) ([]matches.Match, error) {
 	return []matches.Match{{ID: "match-1", CampaignID: "campaign-1", RedTeamID: "red", BlueTeamID: "team-a", Environments: []matches.Environment{{AssignmentID: "current"}, {AssignmentID: "old", Retired: r.membershipRetired}}}}, nil

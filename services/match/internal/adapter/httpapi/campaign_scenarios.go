@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"net/http"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
@@ -13,8 +14,9 @@ func (s *Server) handleUpdateCampaignScenarios(w http.ResponseWriter, r *http.Re
 	var input struct {
 		Expected  []string `json:"expected_revision_ids"`
 		Scenarios []struct {
-			RevisionID  string `json:"revision_id"`
-			DisplayName string `json:"display_name"`
+			RevisionID  string        `json:"revision_id"`
+			DisplayName string        `json:"display_name"`
+			Release     *release.Rule `json:"release,omitempty"`
 		} `json:"scenarios"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil || input.Expected == nil {
@@ -23,10 +25,13 @@ func (s *Server) handleUpdateCampaignScenarios(w http.ResponseWriter, r *http.Re
 	}
 	scenarios := make([]buildcampaign.ScenarioInput, 0, len(input.Scenarios))
 	for _, sc := range input.Scenarios {
-		scenarios = append(scenarios, buildcampaign.ScenarioInput{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
+		scenarios = append(scenarios, buildcampaign.ScenarioInput{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, Release: sc.Release})
 	}
 	err := s.builder.UpdateScenarios(r.Context(), r.PathValue("campaign_id"), input.Expected, scenarios)
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		status := http.StatusInternalServerError
 		switch {
 		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
@@ -70,6 +75,9 @@ func (s *Server) handleScenarioChange(w http.ResponseWriter, r *http.Request, im
 		result, err = mutator.RetireScenario(r.Context(), in)
 	}
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		var conflict *buildcampaign.ScenarioConflict
 		switch {
 		case errors.As(err, &conflict):

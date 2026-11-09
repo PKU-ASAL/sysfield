@@ -37,11 +37,14 @@ func (s *Server) handleBuildCampaign(w http.ResponseWriter, r *http.Request) {
 		WindowCloseAt: req.WindowCloseAt,
 	}
 	for _, sc := range req.Scenarios {
-		input.Scenarios = append(input.Scenarios, buildcampaign.ScenarioInput{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
+		input.Scenarios = append(input.Scenarios, buildcampaign.ScenarioInput{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, Release: sc.Release})
 	}
 
 	result, err := s.builder.Build(r.Context(), s.masterKey, input)
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
 			writeError(w, http.StatusBadRequest, err)

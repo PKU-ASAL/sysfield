@@ -26,7 +26,20 @@ export interface CampaignTeam {
   name: string;
 }
 
+export type ReleaseMode = "auto" | "force_open" | "force_closed";
+export interface ReleaseRule {
+  mode: ReleaseMode;
+  prerequisite_revision_ids: string[];
+}
+export interface ReleaseDecision {
+  closing?: boolean;
+  mode: ReleaseMode;
+  available: boolean;
+  reason: string;
+  missing_prerequisite_revision_ids: string[];
+}
 export interface CampaignScenario {
+  release?: ReleaseRule;
   ordinal?: number;
   revision_id: string;
   display_name: string;
@@ -51,6 +64,9 @@ export interface CampaignDetail {
 }
 
 export interface AssignmentSummary {
+  release?: ReleaseDecision;
+  ordinal?: number;
+  display_name?: string;
   retired?: boolean;
   admin_paused?: boolean;
   admin_archived?: boolean;
@@ -153,6 +169,7 @@ export interface ScenarioDetail {
 }
 
 export interface BuildScenario {
+  release?: ReleaseRule;
   revision_id: string;
   display_name: string;
 }

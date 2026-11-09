@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -68,7 +69,13 @@ func TestFirstLoginFillsConfiguredParallelSlots(t *testing.T) {
 }
 
 func (s joinAssignmentStub) ListAssignmentsForTeam(context.Context, string, string) ([]assignmentquery.Assignment, error) {
-	return s.rows, nil
+	rows := append([]assignmentquery.Assignment{}, s.rows...)
+	for i := range rows {
+		if rows[i].Release.Mode == "" {
+			rows[i].Release = release.Evaluate(release.Auto, !rows[i].Assignment.Retired, nil)
+		}
+	}
+	return rows, nil
 }
 
 func TestFirstRedTeamLoginActivatesFirstScenario(t *testing.T) {

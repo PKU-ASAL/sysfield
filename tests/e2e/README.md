@@ -24,6 +24,7 @@
 | `e2e-office-intranet-reset` | `test_office_intranet_reset.py` | `make test SUITE=e2e-office-intranet-reset` | gen0 解题 → 自助 reset → gen1 重建、旧 flag 判错、不重复计分 | 同 flow；手动 |
 | `e2e-resource-execution` | `test_resource_execution.py` | `make test SUITE=e2e-resource-execution` | 资源隔离 + 同一 receipt 的 API 重启恢复 | 至少 2 worker；手动 |
 | `e2e-capacity` | `test_capacity.py` | `make test SUITE=e2e-capacity` | 同一真实负载的 1/2/4 worker 采样 | 显式 `E2E_CAPACITY`；手动 |
+| `e2e-scenario-release` | `test_scenario_release.py` | `make test SUITE=e2e-scenario-release` | A+B→C、零分 objective、队间隔离、全锁登录、赛中关闭/开放、真实 peer/资源撤销及重启恢复 | 至少 2 worker；隔离宿主 |
 | `e2e-admin-environment-control` | `test_admin_environment_control.py` | `make test SUITE=e2e-admin-environment-control` | 管理员暂停/恢复/归档真实环境、撤销接入、保留成绩（2 用例） | 同 flow；手动 |
 | `e2e-observation-export` | `test_observation_export.py` | `make test SUITE=e2e-observation-export` | Loki 不可用时经鉴权代理读取并导出归档 | 观测层；手动 |
 | `e2e-live` | `test_live.py` | `make e2e-live` | 指定平台全流程 | `E2E_BASE_URL` + 预创建 `E2E_TOKEN_FILE` |
@@ -59,6 +60,7 @@ make test SUITE=e2e-recovery
 make test SUITE=e2e-offensive-full
 make test SUITE=e2e-adversarial
 make test SUITE=e2e-resource-execution E2E_RESOURCE_WORKERS=2
+make test SUITE=e2e-scenario-release E2E_RESOURCE_WORKERS=2
 make test SUITE=e2e-admin-environment-control
 make test SUITE=e2e-observation-export
 make test SUITE=e2e-live
@@ -173,3 +175,7 @@ e2e-clean 只删除严格匹配生成格式的 E2E Compose 项目标签资源，
 - 真实栈启动 2–4 分钟、每条路径 10–30 秒；是否值得进 PR 阻断需要单独的 runner 预算。
 - Playwright 与 pytest 的栈生命周期归属：两个进程都要 root/Docker，必须串行且不能
   和上述套件共用宿主。
+
+冷启动观测验收最多等待 300 秒加载 BPF 策略；每次容器内 `tetra` 探测有独立五秒上限。探测超时只重试，不表示 ready；最终仍必须同时核对传感器健康和已启用的当前配置策略（名称从实际挂载的策略清单读取，不以文件名推断）。
+
+文件探针仅在已归属的验收节点中读写带唯一标记的 `/etc/ssh/` 临时文件，以匹配当前敏感路径采集范围；不为测试扩大策略到所有 `/tmp` 读取。
