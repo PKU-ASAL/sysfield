@@ -339,3 +339,16 @@ def test_capture_diagnostics_snapshots_databases_and_observed_topologies(tmp_pat
     assert json.loads((diagnostics / "topologies.jsonl").read_text())["status"]["phase"] == "ready"
     assert any(args[:3] == ("exec", "-T", "postgres") for args in calls)
     assert any(args[:3] == ("exec", "-T", "sysbox-postgres") for args in calls)
+
+
+def test_generated_prometheus_config_readable_with_private_umask(tmp_path):
+    import os
+    import stat
+    mask = os.umask(0o077)
+    try:
+        stack = Stack.create(tmp_path / 'private-artifacts', profiles=('access', 'observe'))
+        target = stack.prepare_prometheus_config()
+    finally:
+        os.umask(mask)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+    assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700

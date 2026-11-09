@@ -260,6 +260,10 @@ class Stack:
         target = self.artifact_dir / 'prometheus.yml'
         target.write_text(source.read_text().replace('host.docker.internal:9115',
                           f"host.docker.internal:{self.ports['blackbox']}"))
+        # This generated routing-only configuration contains no credentials.
+        # Prometheus runs as nobody; preserve a private artifact directory but
+        # make this explicitly bind-mounted public config readable in its container.
+        target.chmod(0o644)
         return target
 
     def prepare_observation_storage(self) -> None:
