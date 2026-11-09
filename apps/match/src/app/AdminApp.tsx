@@ -1,7 +1,7 @@
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
 import { LocalPasswordDialog } from "../features/auth/local-password-dialog";
-import { Skeleton } from "@sysfield/ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
@@ -51,7 +51,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
-} from "@sysfield/ui/sidebar";
+} from "@/components/ui/sidebar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -60,7 +60,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@sysfield/ui/dropdown-menu";
+} from "@/components/ui/dropdown-menu";
 import { NotFound } from "../components/page";
 import { AdminManagementPage } from "../features/platform/admin-management-page";
 import { PlatformOverviewPage } from "../features/platform/overview-page";

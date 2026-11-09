@@ -118,8 +118,6 @@ export function checkRepositoryDocs() {
       "tests/e2e",
       "integrations",
       "apps",
-      "packages",
-      "tools",
       ".gitea",
     ].flatMap(walk),
   ];

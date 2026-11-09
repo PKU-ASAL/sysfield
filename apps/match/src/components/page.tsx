@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, RefreshCw, Copy } from "lucide-react";
-import { Button } from "@sysfield/ui/button";
-import { Alert, AlertTitle, AlertDescription } from "@sysfield/ui/alert";
-import { Skeleton } from "@sysfield/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Empty,
   EmptyHeader,
   EmptyTitle,
   EmptyDescription,
-} from "@sysfield/ui/empty";
+} from "@/components/ui/empty";
 import {
   Select,
   SelectContent,
@@ -17,7 +17,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@sysfield/ui/select";
+} from "@/components/ui/select";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -28,7 +28,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
   AlertDialogTrigger,
-} from "@sysfield/ui/alert-dialog";
+} from "@/components/ui/alert-dialog";
 import { notify } from "../lib/notify";
 import { errorMessage } from "../lib/errors";
 

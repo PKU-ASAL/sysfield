@@ -16,7 +16,7 @@ test("team page shows access details and copies link with code", async ({
     resets++;
     return r.fulfill({ json: {} });
   });
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   const access = page.getByRole("region", { name: "参赛准入" });
   const link = page.getByLabel("参赛链接", { exact: true });
   const code = page.getByLabel("比赛码", { exact: true });
@@ -88,7 +88,7 @@ test("environment shows real nodes and reverse chronological timeline", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await expect(page.getByText("web-node", { exact: true })).toBeVisible();
   await expect(page.getByText("database-node", { exact: true })).toBeVisible();
   const timeline = page.getByRole("list", { name: "生命周期时间线" });
@@ -141,7 +141,7 @@ test("environment detail leads with status and avoids repeated empty metrics", a
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   const status = page.getByText("当前状态", { exact: true });
   const reset = page.getByText("重置请求", { exact: true });
   await expect(status).toBeVisible();
@@ -168,7 +168,7 @@ test("environment table resolves and filters scenario names", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await expect(
     page.getByRole("columnheader", { name: "赛题名称" }),
   ).toBeVisible();
@@ -193,7 +193,7 @@ test("environment refresh sits with table filters and reloads assignments", asyn
     if (new URL(request.url()).pathname === "/v1/campaigns/l1/assignments")
       reads++;
   });
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const toolbar = page.locator('[data-slot="data-table-toolbar"]');
   await expect(toolbar.getByPlaceholder("筛选赛题名称")).toBeVisible();
   const refresh = toolbar.getByRole("button", { name: "刷新环境" });
@@ -217,7 +217,7 @@ test("environment more menu navigates and resets only after confirmation", async
       json: { id: "reset-1", status: "pending", old_generation: 0 },
     });
   });
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const trigger = page.getByRole("button", {
     name: "第一队 · 边界门户的更多操作",
   });
@@ -238,7 +238,7 @@ test("table menu trigger forwards its DOM ref and supports keyboard", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const trigger = page.getByRole("button", {
     name: "第一队 · 边界门户的更多操作",
   });
@@ -259,7 +259,7 @@ test("campaign menu has one trigger and opens archive action", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns");
+  await page.goto("/admin/campaigns");
   const trigger = page.getByRole("button", { name: "春季攻防演练的更多操作" });
   await expect(trigger).toHaveCount(1);
   await expect(trigger.locator("button")).toHaveCount(0);
@@ -273,7 +273,7 @@ test("environment list has compact SLA and resizable version column", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await expect(
     page.getByRole("columnheader", { name: "SLA · 24 小时" }),
   ).toBeVisible();
@@ -356,7 +356,7 @@ test("SLA stays attached to assignment across repeated sorting", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const rows = page.locator("tbody tr");
   async function check() {
     await expect(
@@ -396,9 +396,9 @@ test("campaign overview shows scores while challenges only shows scenarios", asy
   await page.route("**/v1/scoreboard", (r) =>
     r.fulfill({ json: { standings: [] } }),
   );
-  await page.goto("/match/admin/campaigns/l1");
+  await page.goto("/admin/campaigns/l1");
   await expect(page.getByText("得分趋势", { exact: true })).toBeVisible();
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await expect(
     page.getByRole("heading", { name: "赛题", exact: true }),
   ).toBeVisible();
@@ -407,7 +407,7 @@ test("campaign overview shows scores while challenges only shows scenarios", asy
 
 test("environment list displays and filters by team name", async ({ page }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const team = page.getByRole("cell", { name: "第一队", exact: true }).first();
   await expect(team).toBeVisible();
   await page.getByPlaceholder("筛选队伍", { exact: true }).fill("第一队");
@@ -428,7 +428,7 @@ test("environment list falls back to team ID when its name is unavailable", asyn
   await page.route("**/v1/campaigns/l1", (route) =>
     route.fulfill({ json: { ...campaign, teams: [] } }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await expect(
     page.getByRole("cell", { name: "team-a", exact: true }).first(),
   ).toBeVisible();

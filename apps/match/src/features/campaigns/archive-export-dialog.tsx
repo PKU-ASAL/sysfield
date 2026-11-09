@@ -3,13 +3,13 @@ import { useEffect, useState } from "react";
 import { Copy } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import { Failure } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@sysfield/ui/dialog";
+} from "@/components/ui/dialog";
 
 interface ExportJob {
   id: string;

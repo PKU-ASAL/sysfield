@@ -13,7 +13,7 @@ try:
     values = {
         'project': ctx.project,
         'profiles': ' '.join(ctx.profiles),
-        'web_url': ctx.settings.get('WEB_URL') or ctx.settings.get('SYSFIELD_PUBLIC_URL') or f"http://127.0.0.1:{ctx.settings.get('SYSFIELD_WEB_PORT') or '39888'}",
+        'web_url': ctx.settings.get('WEB_URL') or ctx.settings.get('SYSFIELD_AUTH_ORIGIN') or f"http://127.0.0.1:{ctx.settings.get('SYSFIELD_WEB_PORT') or '39888'}",
         'backup_root': str(ctx.backup_root),
     }
     print(values[args.field])

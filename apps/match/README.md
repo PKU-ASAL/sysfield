@@ -1,6 +1,6 @@
 # @sysfield/match
 
-需要认证的比赛与管理界面，React/Vite 构建，挂载于 `/match/`。
+需要认证的比赛与管理界面，React/Vite 构建，挂载于 `/`。
 
 - `src/app`：路由、认证门禁与布局。
 - `src/features`：业务页面与请求；平台管理位于 `features/platform`。
@@ -13,4 +13,4 @@ pnpm --filter @sysfield/match build
 pnpm --filter @sysfield/match test:browser
 ```
 
-复用 `@sysfield/ui` 原语和基础 design tokens，不导入 website 或 benchmark 的源码。浏览器测试不替代真实 Sysbox、WireGuard、Tetragon 验收。业务规则见 [比赛模型](../../docs/competition.md)，应用边界见 [架构](../../docs/architecture.md)。
+基础 UI 原语在 `src/components/ui` 本地维护，主题位于 `src/styles/tokens.css`，不导入 website 或 benchmark 的源码。浏览器测试不替代真实 Sysbox、WireGuard、Tetragon 验收。业务规则见 [比赛模型](../../docs/competition.md)，应用边界见 [架构](../../docs/architecture.md)。

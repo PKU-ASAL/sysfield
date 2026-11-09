@@ -40,6 +40,7 @@ func TestRuntimeAdmissionRequiresCapabilities(t *testing.T) {
 }
 func TestWorkerConfiguration(t *testing.T) {
 	t.Setenv("SYSFIELD_AUTH_MODE", "oidc")
+	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
 	t.Setenv("OAUTH_CLIENT_ID", "test-client")
 	t.Setenv("SYSFIELD_RECONCILE_WORKERS", "4")
 	c, err := loadConfig()
@@ -59,6 +60,7 @@ func TestStartupChecksCapabilitiesBeforeDatabase(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }))
 	defer server.Close()
 	t.Setenv("SYSFIELD_AUTH_MODE", "oidc")
+	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
 	t.Setenv("OAUTH_CLIENT_ID", "test-client")
 	t.Setenv("SYSFIELD_RECONCILE_WORKERS", "2")
 	t.Setenv("SYSFIELD_SYSBOX_URL", server.URL)
@@ -75,6 +77,7 @@ func TestDefaultStartupRequiresRuntimeCapabilities(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }))
 	defer server.Close()
 	t.Setenv("SYSFIELD_AUTH_MODE", "oidc")
+	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
 	t.Setenv("OAUTH_CLIENT_ID", "test-client")
 	t.Setenv("SYSFIELD_RESOURCE_EXECUTION", "")
 	t.Setenv("SYSFIELD_RECONCILE_WORKERS", "1")

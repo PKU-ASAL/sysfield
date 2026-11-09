@@ -2,7 +2,7 @@
 
 面向 Agent 的网络安全竞赛与评测平台。在多节点网络环境中组织比赛，管理环境、接入、目标计分和授权观测，并支持行为分析与历史取证。
 
-公开主站提供赛事、项目和评测入口；比赛平台 sysfield-match 使用 Go、PostgreSQL 与 React/Vite，依赖 Sysbox 编排环境、WireGuard 提供接入、Tetragon 采集规范观测。benchmark 已具备展示组件与离线发布工具，目前尚无公开评测结果。
+本仓库维护比赛平台 sysfield-match：Go、PostgreSQL 与 React/Vite，依赖 Sysbox 编排环境、WireGuard 提供接入、Tetragon 采集规范观测。公开网站与 Benchmark 已迁入独立的 `sysevolve-project-page` 仓库，统一以 sysevolve 品牌维护。
 
 ## 快速开始
 
@@ -24,22 +24,20 @@ make up
 make health
 ```
 
-默认访问 `http://127.0.0.1:39888`：主站位于 `/`，评测位于 `/benchmark/`，比赛与管理入口位于 `/match/`。远程访问时应配置实际域名、HTTPS 和匹配的认证 origin。
+默认访问 `http://127.0.0.1:39888`：比赛前端直接位于 `/`，比赛与管理入口均由比赛前端提供。远程访问时应配置实际域名、HTTPS 和匹配的认证 origin。
 
-### 仅开发或预览主站
+### 开发比赛前端
 
-需要 Node.js 22 和 pnpm 10.20.0，无需启动比赛后端：
+需要 Node.js 22 和 pnpm 10.20.0：
 
 ```sh
 corepack enable
 corepack prepare pnpm@10.20.0 --activate
 pnpm install --frozen-lockfile
-pnpm --filter @sysfield/website dev
+make dev-match
 ```
 
-独立开发可用 `make dev APPS="website benchmark match"`；生产可按应用组合部署，支持独立域名和统一域名分路径，见[应用部署](docs/app-deployment.md)。
-
-比赛 UI 和评测站分别使用 `@sysfield/match`、`@sysfield/benchmark`。完整开发与测试要求见[贡献指南](CONTRIBUTING.md)。
+比赛前端仍需认证后端。公开站开发请进入 `sysevolve-project-page`，不依赖本仓库或比赛会话。比赛 UI 组件与主题由 `apps/match/src` 直接维护，见[前端指南](docs/frontend.md)。
 
 ## 常见运行配置
 
@@ -51,7 +49,7 @@ Makefile 默认读取根目录 `.env`。完整参数和注释见 [`.env.example`
 | `SYSFIELD_DATA_DIR` | 实例持久数据的绝对路径 |
 | `SYSFIELD_WEB_PORT` | Web 入口端口，默认 `39888` |
 | `SYSFIELD_AUTH_MODE` | `local` 本地认证或 `oidc` 身份提供方登录 |
-| `SYSFIELD_AUTH_ORIGIN` | 浏览器实际访问的完整来源，local 模式必填 |
+| `SYSFIELD_AUTH_ORIGIN` | 唯一浏览器公开来源，两种认证模式均必填 |
 | `SYSBOX_IMAGE` | API/agent 共用的已验证镜像，部署时固定版本 |
 | `SYSFIELD_WG_ENDPOINT` | 参赛者可达的 WireGuard 地址和端口 |
 | `PROFILES` | 可选服务组，默认 `access observe` |
@@ -60,7 +58,7 @@ Makefile 默认读取根目录 `.env`。完整参数和注释见 [`.env.example`
 
 **本地认证：**设置 `SYSFIELD_AUTH_MODE=local`、匹配访问地址的 `SYSFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
 
-**OIDC 登录：**保留 `SYSFIELD_AUTH_MODE=oidc`，按实际身份提供方填写 `OAUTH_*`。client ID、issuer、回调地址和授权字段必须匹配部署，不能直接沿用示例域名。
+**OIDC 登录：**设置准确的 `SYSFIELD_AUTH_ORIGIN`，回调自动为该 origin 加 `/auth/oauth/callback`。保留 `SYSFIELD_AUTH_MODE=oidc`，按实际身份提供方填写 `OAUTH_*`。client ID、issuer、回调地址和授权字段必须匹配部署，不能直接沿用示例域名。
 
 **服务组：**`access` 启用接入与本地执行 agent；`observe` 启用观测源及消费者；`archive` 额外启用本地压缩。压缩保留原始证据，不自动释放源配额。无观测的开发环境可设 `PROFILES=access`，显式空值只启用基础服务；减少配置不会自动停止已运行的其他服务组。
 
@@ -98,6 +96,6 @@ make status ENV_FILE=/absolute/path/to/instance.env
 
 [部署与升级](deploy/README.md) · [比赛运行](docs/campaign.md) · [架构](docs/architecture.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
 
-仓库以 `apps/`、`services/match/`、`packages/` 分隔应用、后端与共享代码，详细布局见架构指南。文档以所在分支为准；未来能力、历史资料和[许可状态](CONTRIBUTING.md#许可与来源)分别说明，不等同当前实现。
+仓库以 `apps/match/`、`services/match/` 分隔比赛前端与后端，详细布局见架构指南。文档以所在分支为准；未来能力、历史资料和[许可状态](CONTRIBUTING.md#许可与来源)分别说明，不等同当前实现。
 
 赛题发布顺序、前置题 AND 解锁与赛中统一开放/关闭见[赛题发布与解锁](docs/scenario-release.md)。

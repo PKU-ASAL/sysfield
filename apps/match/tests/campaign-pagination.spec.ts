@@ -29,7 +29,7 @@ for (const refresh of ["poll", "button", "open"] as const) {
       opened = true;
       return route.fulfill({ json: { state: "open" } });
     });
-    await page.goto("/match/admin/campaigns");
+    await page.goto("/admin/campaigns");
     await page.getByRole("button", { name: "下一页", exact: true }).click();
     await expect(
       page.getByText("共 25 项 · 第 2 / 3 页", { exact: true }),
@@ -64,7 +64,7 @@ test("campaign filters reset pagination and shrinking results use the last valid
   await page.route("**/v1/campaigns", (route) =>
     route.fulfill({ json: { campaigns: campaigns.slice(0, count) } }),
   );
-  await page.goto("/match/admin/campaigns");
+  await page.goto("/admin/campaigns");
   await page.getByRole("button", { name: "下一页", exact: true }).click();
   await page.getByRole("button", { name: "下一页", exact: true }).click();
   await page.getByPlaceholder("搜索比赛名称").fill("演练25");

@@ -5,14 +5,14 @@ import { useParams } from "react-router-dom";
 import { ScoreboardView, SlaView } from "../../components/dashboard-views";
 import { Page } from "../../components/page";
 import { LinkButton } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@sysfield/ui/select";
+} from "@/components/ui/select";
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";

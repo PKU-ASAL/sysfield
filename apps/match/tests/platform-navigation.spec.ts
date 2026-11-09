@@ -30,7 +30,7 @@ test("platform navigation separates overview, campaigns and user management", as
       json: { cpu_percent: 25.5, memory_percent: null, sla_percent: 99.2 },
     }),
   );
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "平台概况" })).toBeVisible();
   await expect(page.getByText("25.5%", { exact: true })).toBeVisible();
   await expect(page.getByText("观测归档", { exact: true })).toBeVisible();
@@ -46,7 +46,7 @@ test("platform navigation separates overview, campaigns and user management", as
   await expect(page.getByRole("button", { name: "导入赛题" })).toHaveCount(0);
   expect(scenarioReads).toBe(0);
   await page.getByRole("link", { name: "赛题列表", exact: true }).click();
-  await expect(page).toHaveURL("/match/admin/scenarios");
+  await expect(page).toHaveURL("/admin/scenarios");
   await expect(
     page.getByRole("heading", { name: "赛题列表", exact: true, level: 1 }),
   ).toBeVisible();
@@ -74,7 +74,7 @@ test("campaign announcement entry is discoverable", async ({ page }) => {
   await page.route("**/announcements", (r) =>
     r.fulfill({ json: { announcements: [] } }),
   );
-  await page.goto("/match/admin/campaigns/l1");
+  await page.goto("/admin/campaigns/l1");
   await page.getByRole("link", { name: "公告", exact: true }).click();
   await expect(page.getByRole("heading", { name: "比赛公告" })).toBeVisible();
   await expect(
@@ -106,7 +106,7 @@ test("observation health exposes freshness, manual refresh and bounded capacity 
       },
     });
   });
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   await expect(page.getByText(/采集源检查时间/)).toBeVisible();
   await expect(page.getByText(/预计剩余 60 分钟/)).toBeVisible();
   const before = reads;
@@ -139,7 +139,7 @@ test("missing capacity estimate stays unknown and failed refresh is visible", as
           },
         });
   });
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   await expect(page.getByText("容量耗尽时间暂无可靠估算")).toBeVisible();
   await page.getByRole("button", { name: "刷新观测健康" }).click();
   await expect(page.getByText("观测健康不可用", { exact: true })).toBeVisible();

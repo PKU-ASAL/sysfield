@@ -5,7 +5,7 @@ test("admin deep links survive reload and browser history", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await expect(
     page.getByRole("heading", { name: "队伍", exact: true }),
   ).toBeVisible();
@@ -27,7 +27,7 @@ test("overview contains summary rather than import and whole environment table",
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1");
+  await page.goto("/admin/campaigns/l1");
   await expect(
     page.getByRole("heading", { name: "比赛概览", exact: true }),
   ).toBeVisible();
@@ -41,7 +41,7 @@ test("mismatched contestant identity never renders another campaign", async ({
   page,
 }) => {
   await mock(page, "contestant");
-  await page.goto("/match/campaigns/l2/challenges");
+  await page.goto("/campaigns/l2/challenges");
   await expect(
     page.getByText("春季攻防演练", {
       exact: true,
@@ -52,7 +52,7 @@ test("mismatched contestant identity never renders another campaign", async ({
 
 test("unknown routes show a recovery path", async ({ page }) => {
   await mock(page);
-  await page.goto("/match/admin/does-not-exist");
+  await page.goto("/admin/does-not-exist");
   await expect(page.getByText("找不到这个页面", { exact: true })).toBeVisible();
 });
 
@@ -60,7 +60,7 @@ for (const width of [375, 768, 1440]) {
   test(`contestant layout fits ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await mock(page, "contestant");
-    await page.goto("/match/campaigns/l1/challenges/a1");
+    await page.goto("/campaigns/l1/challenges/a1");
     await expect(
       page.getByRole("button", { name: "下载 WireGuard 配置" }),
     ).toBeVisible();
@@ -80,7 +80,7 @@ for (const width of [375, 1440]) {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
     await mock(page);
-    await page.goto("/match/admin/campaigns/l1/participants");
+    await page.goto("/admin/campaigns/l1/participants");
     if (width < 768)
       await page
         .locator('[data-slot="sidebar-inset"]')
@@ -92,7 +92,7 @@ for (const width of [375, 1440]) {
       page.getByRole("menuitem", { name: /夏季演练/ }),
     ).toBeVisible();
     await page.getByRole("menuitem", { name: /夏季演练/ }).click();
-    await expect(page).toHaveURL("/match/admin/campaigns/l2/participants");
+    await expect(page).toHaveURL("/admin/campaigns/l2/participants");
     await expect(
       page.getByRole("heading", { name: "队伍", exact: true }),
     ).toBeVisible();
@@ -102,7 +102,7 @@ for (const width of [375, 1440]) {
         .getByRole("button", { name: "Toggle Sidebar" })
         .click();
     await page.getByRole("link", { name: "返回整体管理", exact: true }).click();
-    await expect(page).toHaveURL("/match/admin");
+    await expect(page).toHaveURL("/admin");
     if (width < 768)
       await page
         .locator('[data-slot="sidebar-inset"]')
@@ -120,7 +120,7 @@ test("switcher supports keyboard selection and escape restores focus", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   const trigger = page.getByRole("button", { name: /春季攻防演练.*比赛/ });
   await trigger.focus();
   await page.keyboard.press("Enter");
@@ -130,7 +130,7 @@ test("switcher supports keyboard selection and escape restores focus", async ({
   await page.keyboard.press("Enter");
   await page.getByRole("menuitem", { name: /夏季演练/ }).focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL("/match/admin/campaigns/l2/participants");
+  await expect(page).toHaveURL("/admin/campaigns/l2/participants");
 });
 
 test("contestant dashboards use contestant credentials and endpoints", async ({
@@ -160,7 +160,7 @@ test("contestant dashboards use contestant credentials and endpoints", async ({
       },
     });
   });
-  await page.goto("/match/campaigns/l1/scoreboard");
+  await page.goto("/campaigns/l1/scoreboard");
   await expect(
     page.getByRole("cell", { name: "第一队", exact: true }),
   ).toBeVisible();

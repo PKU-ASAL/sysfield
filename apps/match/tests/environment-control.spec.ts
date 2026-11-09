@@ -34,7 +34,7 @@ test("admin pauses only the selected assignment and sees the lock", async ({
       json: { accepted: true, operation: "pause", assignment_id: "a1" },
     });
   });
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await page
     .getByRole("button", { name: "第一队 · 边界门户的更多操作" })
     .click();
@@ -84,7 +84,7 @@ test("archive remains visible, distinguishes admission from cleanup, and never r
     archived = true;
     await r.fulfill({ status: 202, json: { accepted: true } });
   });
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await page
     .getByRole("button", { name: "第一队 · 边界门户的更多操作" })
     .click();
@@ -119,7 +119,7 @@ test("paused contestant cannot see activation action", async ({ page }) => {
       },
     }),
   );
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await expect(
     page.getByText("环境已被管理员暂停，必须由管理员恢复。"),
   ).toBeVisible();
@@ -159,7 +159,7 @@ test("admin can resume a completed pause; stale confirmation stays an error", as
       await r.fulfill({ status: 202, json: { accepted: true } });
     }
   });
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await page
     .getByRole("button", { name: "第一队 · 边界门户的更多操作" })
     .click();
@@ -223,7 +223,7 @@ for (const operation of [
       submitted = true;
       await route.fulfill({ status: 202, json: { accepted: true } });
     });
-    await page.goto("/match/admin/campaigns/l1/environments");
+    await page.goto("/admin/campaigns/l1/environments");
     await page
       .getByRole("button", { name: "第一队 · 边界门户的更多操作" })
       .click();

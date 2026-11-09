@@ -11,8 +11,8 @@ import { useCampaign } from "./context";
 import { AdversarialScenarioImportDialog } from "./adversarial-scenario-dialog";
 import { useScenarioChange } from "./scenario-change";
 import { ResourceState } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
-import { Alert, AlertTitle, AlertDescription } from "@sysfield/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
   DialogContent,
@@ -20,7 +20,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from "@sysfield/ui/dialog";
+} from "@/components/ui/dialog";
 
 type ImportDialogProps = {
   existing: CampaignScenario[];

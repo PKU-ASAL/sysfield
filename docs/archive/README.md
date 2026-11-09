@@ -14,12 +14,12 @@
 
 查找历史问题时先确定文档记录的代码基线和日期，再对照现行 [架构](../architecture.md) 与 [运行指南](../operations.md)。
 
-## 保留在原路径的历史入口
+## 已整理的历史入口
 
-为避免旧链接失效，部分早期记录仍就地保留：
+历史资料统一放在本目录下，避免与当前指南混排：
 
-- [实施计划](../superpowers/README.md)与[评审索引](../reviews/README.md)。
-- [赛事材料](../doc/README.md)及其历史版本，不是平台实现契约。
-- [固定版本架构工作台](../sysbox-cyberfield/README.md)，保留原品牌名和源码基线。
+- [实施计划](plans/README.md)与[评审索引](reviews/README.md)。
+- [赛事材料](design/event-materials/README.md)及其历史版本，不是平台实现契约。
+- [固定版本架构工作台](legacy/sysbox-cyberfield/README.md)，保留原品牌名和源码基线。
 
 当前整理移入的记录：[观测阶段验收](acceptance/2026-10-16-observation-progress.md)、[存储进度计划](plans/2026-10-16-storage-model-progress.md)、[已交付参与模型](design/2026-10-16-participation-model.md)。

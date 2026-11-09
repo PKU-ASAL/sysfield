@@ -6,9 +6,9 @@ import { adminApi as api } from "../../lib/api";
 import type { PublishScenarioResult, ScenarioList } from "../../types";
 import { shortRev } from "../../lib/format";
 import { cn } from "../../lib/utils";
-import { Button, buttonVariants } from "@sysfield/ui/button";
-import { Input } from "@sysfield/ui/input";
-import { Field, FieldLabel } from "@sysfield/ui/field";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
 import {
   Dialog,
   DialogContent,
@@ -16,8 +16,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@sysfield/ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "@sysfield/ui/alert";
+} from "@/components/ui/dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export function ScenarioRemoveDialog({
   open,

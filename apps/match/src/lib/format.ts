@@ -1,4 +1,4 @@
-import type { BadgeVariant } from "@sysfield/ui/badge";
+import type { BadgeVariant } from "@/components/ui/badge";
 import type {
   CampaignDetail,
   CampaignState,

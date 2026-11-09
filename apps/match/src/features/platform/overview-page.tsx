@@ -1,10 +1,10 @@
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import { fmtTime } from "../../lib/format";
 import EnvironmentResources from "../environments/resources";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import type { CampaignList } from "../../types";
-import { Badge } from "@sysfield/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { Page, ResourceState } from "../../components/page";
 import {
   Card,
@@ -12,7 +12,7 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-} from "@sysfield/ui/card";
+} from "@/components/ui/card";
 
 interface ObservationHealth {
   source_ready: boolean;

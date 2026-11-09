@@ -12,7 +12,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@sysfield/ui/card";
+} from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -20,7 +20,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@sysfield/ui/table";
+} from "@/components/ui/table";
 import { ScoreTrend } from "../../components/score-trend";
 import { Blank, Choice, Refresh, ResourceState } from "../../components/page";
 import { useResource } from "../../hooks/use-resource";

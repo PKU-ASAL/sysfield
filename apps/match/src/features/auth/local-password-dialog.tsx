@@ -2,15 +2,15 @@ import { validateNewPassword } from "./password-validation";
 import { useState, type FormEvent } from "react";
 import { KeyRound } from "lucide-react";
 import { api } from "../../lib/api";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@sysfield/ui/dialog";
-import { Input } from "@sysfield/ui/input";
-import { Field, FieldLabel } from "@sysfield/ui/field";
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Failure } from "../../components/page";
 
 export function LocalPasswordDialog() {
@@ -32,7 +32,7 @@ export function LocalPasswordDialog() {
       });
       setCurrentPassword("");
       setNewPassword("");
-      window.location.assign("/match/auth/continue");
+      window.location.assign("/auth/continue");
     } catch (cause) {
       setError(cause instanceof Error ? cause : new Error(String(cause)));
       setPending(false);

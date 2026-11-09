@@ -20,15 +20,15 @@ import type {
 import { toISO, toLocalInputValue } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { notify } from "../../lib/notify";
-import { Button } from "@sysfield/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@sysfield/ui/card";
-import { Input } from "@sysfield/ui/input";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
   Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
-} from "@sysfield/ui/field";
+} from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -36,15 +36,15 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@sysfield/ui/select";
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@sysfield/ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "@sysfield/ui/alert";
+} from "@/components/ui/dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export default function BuildView({
   onDone,

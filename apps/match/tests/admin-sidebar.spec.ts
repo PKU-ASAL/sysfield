@@ -5,7 +5,7 @@ test("admin sidebar groups related pages without a breadcrumb bar", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await expect(page.getByRole("navigation", { name: "面包屑" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "赛题与环境" })).toBeVisible();
   await expect(page.getByRole("button", { name: "队伍与对局" })).toBeVisible();
@@ -28,7 +28,7 @@ test("admin sidebar groups related pages without a breadcrumb bar", async ({
 
 test("team additions share one command entry", async ({ page }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await expect(page.getByRole("link", { name: "批量导入" })).toHaveCount(0);
   await page.getByRole("button", { name: "添加队伍" }).click();
   await expect(page.getByRole("menuitem", { name: "新建队伍" })).toBeVisible();
@@ -41,7 +41,7 @@ test("team additions share one command entry", async ({ page }) => {
 
 test("collapsed sidebar keeps group navigation available", async ({ page }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.getByRole("button", { name: "Toggle Sidebar" }).click();
   await expect(
     page.locator('[data-slot="sidebar"][data-state="collapsed"]'),
@@ -61,7 +61,7 @@ test("collapsed sidebar keeps group navigation available", async ({ page }) => {
 
 test("sidebar toggle shares the campaign switcher row", async ({ page }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   const header = page.locator('[data-slot="sidebar-header"]');
   const toggle = header.getByRole("button", { name: "Toggle Sidebar" });
   const switcher = header.getByRole("button", { name: /春季攻防演练.*比赛/ });

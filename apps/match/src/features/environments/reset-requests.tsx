@@ -1,17 +1,17 @@
 import { errorMessage } from "../../lib/errors";
-import { Textarea } from "@sysfield/ui/textarea";
+import { Textarea } from "@/components/ui/textarea";
 import { useState, useRef, useId } from "react";
 import { api as adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
 import { ResourceState, Failure } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardHeader,
   CardTitle,
   CardContent,
   CardDescription,
-} from "@sysfield/ui/card";
+} from "@/components/ui/card";
 type ResetRequest = {
   id: string;
   status: string;

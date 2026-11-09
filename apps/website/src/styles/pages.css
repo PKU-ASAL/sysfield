@@ -1,6 +1,0 @@
-/* Craft informed by unslop, Damir Sokolovsky (@heydamir), CC BY 4.0. */
-/* Explicit composition order; edit component rules in the adjacent directory. */
-@import "./pages/home.css";
-@import "./pages/project.css";
-@import "./pages/shared.css";
-@import "./pages/about.css";

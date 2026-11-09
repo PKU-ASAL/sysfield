@@ -58,7 +58,7 @@ def cmd_script(args: argparse.Namespace) -> None:
         return
     ctx = resolve_instance(project=args.project, env_file=args.env_file,
                            caller_cwd=Path.cwd(), environ=os.environ)
-    endpoint = args.api_url or ctx.settings.get('SYSFIELD_API_URL') or ctx.settings.get('SYSFIELD_AUTH_ORIGIN') or ctx.settings.get('SYSFIELD_PUBLIC_URL') or f"http://127.0.0.1:{ctx.settings.get('SYSFIELD_WEB_PORT') or '39888'}"
+    endpoint = args.api_url or ctx.settings.get('SYSFIELD_API_URL') or ctx.settings.get('SYSFIELD_AUTH_ORIGIN') or f"http://127.0.0.1:{ctx.settings.get('SYSFIELD_WEB_PORT') or '39888'}"
     command += [args.action, args.name if args.cmd == 'scenario' else args.file]
     if args.cmd == 'scenario' and args.action == 'up':
         command += ['--timeout', str(args.timeout)]

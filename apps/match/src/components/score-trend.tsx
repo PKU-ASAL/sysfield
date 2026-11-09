@@ -8,13 +8,13 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
-} from "@sysfield/ui/chart";
+} from "@/components/ui/chart";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
-} from "@sysfield/ui/empty";
+} from "@/components/ui/empty";
 
 const tickFormat = new Intl.DateTimeFormat("zh-CN", {
   hour: "2-digit",

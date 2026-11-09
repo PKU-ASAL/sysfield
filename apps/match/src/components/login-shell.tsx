@@ -6,7 +6,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@sysfield/ui/card";
+} from "@/components/ui/card";
 
 // 登录外壳：全屏垂直居中，背景两团极淡色晕 + 上方品牌标识 + 下方登录卡片。
 // 管理端与选手端共用，保证两个登录页视觉一致。

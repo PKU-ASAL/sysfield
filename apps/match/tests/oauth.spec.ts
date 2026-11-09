@@ -26,7 +26,7 @@ test("local administrator signs in without an OIDC link", async ({ page }) => {
     });
     await route.fulfill({ status: 401, json: { error: "用户名或密码无效" } });
   });
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await expect(
     page.getByRole("link", { name: "重新统一认证登录" }),
   ).toHaveCount(0);
@@ -54,13 +54,13 @@ test("local administrator login enters dashboard", async ({ page }) => {
   );
   await page.route("**/auth/local/login", async (route) => {
     signedIn = true;
-    await route.fulfill({ json: { redirect: "/match/admin" } });
+    await route.fulfill({ json: { redirect: "/admin" } });
   });
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("correct-password");
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page).toHaveURL("/match/admin");
+  await expect(page).toHaveURL("/admin");
   await expect(
     page.getByRole("heading", { name: "平台概况", exact: true }),
   ).toBeVisible();
@@ -93,7 +93,7 @@ test("local administrator changes password and leaves the old session", async ({
     changed = true;
     await route.fulfill({ status: 204 });
   });
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   await page.getByRole("button", { name: "修改密码" }).click();
   await page.getByLabel("当前密码").fill("old-password");
   await page.getByLabel("新密码").fill("replacement-password");
@@ -130,7 +130,7 @@ test("late session response cannot replace the current CSRF token", async ({
     await route.fulfill({ status: 204 });
   });
 
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   await expect.poll(() => requests).toBe(1);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("heading", { name: "平台概况" })).toBeVisible();
@@ -146,7 +146,7 @@ test("login exposes UAAA link and keeps deep link", async ({ page }) => {
   await page.route("**/auth/session", (route) =>
     route.fulfill({ json: { enabled: true, user: null } }),
   );
-  await page.goto("/match/?campaign=l1");
+  await page.goto("/?campaign=l1");
   await expect(
     page.getByRole("link", { name: "重新统一认证登录" }),
   ).toHaveAttribute("href", "/auth/oauth/login?return_to=%2F%3Fcampaign%3Dl1");
@@ -155,7 +155,7 @@ test("OAuth failure has explicit retry", async ({ page }) => {
   await page.route("**/auth/session", (route) =>
     route.fulfill({ json: { enabled: true, user: null } }),
   );
-  await page.goto("/match/auth/continue?error=expired");
+  await page.goto("/auth/continue?error=expired");
   await expect(
     page.getByText("登录请求已过期或已被使用，请重新登录。"),
   ).toBeVisible();
@@ -206,7 +206,7 @@ test("multiple memberships offer selection and send CSRF before first action", a
       },
     }),
   );
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await page
     .getByText("夏季比赛")
     .locator("..")
@@ -234,7 +234,7 @@ test("single membership automatic selection includes CSRF token", async ({
     selected = true;
     await route.fulfill({ status: 403, json: { error: "没有访问权限" } });
   });
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await expect.poll(() => selected).toBe(true);
   await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
 });
@@ -276,7 +276,7 @@ test("approved user sees available campaign and receives inline join error", asy
       json: { error: "比赛已满" },
     });
   });
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await expect(
     page.getByRole("button", { name: "加入", exact: true }),
   ).toBeDisabled();
@@ -308,8 +308,8 @@ test("OAuth administrator enters dashboard without legacy token", async ({
   await page.route("**/v1/campaigns", (route) =>
     route.fulfill({ json: { campaigns: [] } }),
   );
-  await page.goto("/match/auth/continue");
-  await expect(page).toHaveURL("/match/admin");
+  await page.goto("/auth/continue");
+  await expect(page).toHaveURL("/admin");
   await expect(
     page.getByRole("heading", { name: "平台概况", exact: true }),
   ).toBeVisible();
@@ -342,7 +342,7 @@ test("expired OAuth session can logout without reloading", async ({ page }) => {
       json: { error: "登录已过期，请重新登录" },
     });
   });
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   await page.getByRole("button", { name: "退出登录", exact: true }).click();
   await expect(
     page.getByRole("link", { name: "重新统一认证登录" }),
@@ -384,7 +384,7 @@ test("existing OAuth session sees another available campaign", async ({
       },
     }),
   );
-  await page.goto("/match/?campaign=l2");
+  await page.goto("/?campaign=l2");
   await expect(page).toHaveURL(/\/auth\/continue\?/);
   await expect(page.getByText("夏季比赛")).toBeVisible();
   await expect(
@@ -432,7 +432,7 @@ test("automatic membership selection does not repeat on session refresh and rema
       },
     }),
   );
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
   expect(selections).toBe(1);
 
@@ -484,7 +484,7 @@ test("explicit membership chooser suppresses automatic selection for a single me
       },
     }),
   );
-  await page.goto("/match/auth/continue?choose=1");
+  await page.goto("/auth/continue?choose=1");
   const enter = page.getByRole("button", { name: "进入", exact: true });
   await expect(enter).toBeEnabled();
   expect(selections).toBe(0);
@@ -508,7 +508,7 @@ test("password registration distinguishes platform invitation from campaign code
     });
     await route.fulfill({ status: 201, json: { status: "approved" } });
   });
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await page.getByRole("button", { name: "注册新账号", exact: true }).click();
   await page.getByLabel("用户名", { exact: true }).fill("player");
   await page.getByLabel("密码", { exact: true }).fill("long-test-password-123");
@@ -576,7 +576,7 @@ test("adversarial participant waits without automatic environment selection", as
       },
     }),
   );
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await expect(
     page.getByRole("button", { name: "等待配对", exact: true }),
   ).toBeDisabled();

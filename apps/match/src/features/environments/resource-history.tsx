@@ -13,15 +13,15 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-} from "@sysfield/ui/chart";
+} from "@/components/ui/chart";
 import {
   Card,
   CardHeader,
   CardTitle,
   CardDescription,
   CardContent,
-} from "@sysfield/ui/card";
-import { Input } from "@sysfield/ui/input";
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Choice, ResourceState, Blank } from "../../components/page";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";

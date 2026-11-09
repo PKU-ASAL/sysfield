@@ -1,12 +1,12 @@
 import type { SlaEnvironment } from "../types";
-import { Badge } from "@sysfield/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@sysfield/ui/card";
+} from "@/components/ui/card";
 import { KumaStatusGrid } from "./kuma-status-grid";
 
 export function SlaKumaDetail({

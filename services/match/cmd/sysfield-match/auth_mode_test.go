@@ -47,3 +47,20 @@ func TestLocalConfigRequiresOriginAndNoOIDCClient(t *testing.T) {
 		t.Fatal("local password login accepted non-loopback HTTP")
 	}
 }
+
+func TestOIDCCallbackUsesPublicOrigin(t *testing.T) {
+	t.Setenv("SYSFIELD_AUTH_MODE", "oidc")
+	t.Setenv("OAUTH_CLIENT_ID", "test-client")
+	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.oauth.RedirectURL != "https://field.example/auth/oauth/callback" {
+		t.Fatalf("unexpected callback: %s", cfg.oauth.RedirectURL)
+	}
+	t.Setenv("SYSFIELD_AUTH_ORIGIN", "")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("missing public origin accepted")
+	}
+}

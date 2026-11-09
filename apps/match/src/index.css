@@ -1,2 +1,1 @@
-@import "@sysfield/design-tokens/base.css";
-@source "../../../packages/ui/components/src";
+@import "./styles/tokens.css";

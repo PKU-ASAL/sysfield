@@ -1,96 +1,62 @@
-# 应用独立部署与组合部署
+# 比赛平台独立域名部署
 
-website、benchmark、match 支持独立构建和组合启动。公开应用部署不需要比赛数据库、Sysbox 或比赛密钥；match 的生产部署复用既有比赛实例，仍需完成[部署准备](../deploy/README.md)。
+本仓库只构建比赛产品。公开社区网站与 Benchmark 由 `sysevolve-project-page` 独立发布。比赛前端直接使用独立域名根路径，不提供旧 `/match` 地址或兼容跳转。
 
-## 开发与构建
+## 路由
 
-在仓库根目录执行，依赖要求见[贡献指南](../CONTRIBUTING.md)：
+| 路径 | 职责 |
+| --- | --- |
+| `/` | 比赛入口 |
+| `/admin`、`/admin/...` | 管理工作区 |
+| `/campaigns/...` | 参赛工作区 |
+| `/auth/continue` | 浏览器登录与比赛选择页面 |
+| `/auth/...` | 服务端认证协议 |
+| `/v1/...` | 比赛 API 与授权观测 |
+| `/grafana/...` | 管理员观测视图 |
+| `/assets/...` | 前端静态资源，缺失时返回 404 |
 
-```sh
-make dev-website
-make dev-benchmark
-make dev-match
-make dev APPS="website benchmark match"
-make build-apps APPS="website benchmark match"
-```
+nginx 只对当前应用路由提供 SPA 页面；其他路径返回 404。旧域名和路径书签需主动更新。
 
-`APPS` 默认是 `website`，也可选择任意非空组合。未知名称会在执行外部命令前报错。开发端口分别为 `4321`、`4322`、`5173`，可用 `WEBSITE_PORT`、`BENCHMARK_PORT`、`MATCH_PORT` 覆盖。默认监听 `127.0.0.1`；需要远程预览时显式设置 `DEV_HOST`。端口冲突直接报错，不自动改端口。组合开发中任一服务退出会停止本次启动的其他服务，Ctrl+C 同样清理本次进程。
+## 唯一公开 origin
 
-开发模式会生成对应本地端口的公共链接；未选择独立 benchmark 时，评测链接继续使用 website 的嵌入页面。未启动的比赛应用链接不会自动启动服务。可通过进程环境 `PUBLIC_WEBSITE_ORIGIN`、`PUBLIC_BENCHMARK_ORIGIN`、`PUBLIC_MATCH_ORIGIN` 覆盖链接地址。`DEV_HOST=0.0.0.0` 仅控制监听；远程访问时应显式提供浏览器可达的这三个 origin。
-
-`dev-match` 只启动比赛前端，其认证和 API 仍需已配置的后端。benchmark 开发入口是 `/benchmark/`，英文是 `/en/benchmark/`；原 `?lang=en` 预览方式仍可用。
-
-## 服务器 A：公开应用
-
-复制公开配置到仓库外的部署目录，编辑公开地址和监听端口：
-
-```sh
-cp deploy/public.env.example /absolute/config/public.env
-make deploy-apps APPS="website benchmark" PUBLIC_ENV=/absolute/config/public.env
-make status-apps APPS="website benchmark" PUBLIC_ENV=/absolute/config/public.env
-make logs-apps APPS="website benchmark" PUBLIC_ENV=/absolute/config/public.env
-```
-
-默认 Compose project 是 `sysfield-public`，用 `PUBLIC_PROJECT` 覆盖。每次操作须使用相同的 project 和配置文件。未设置 `PUBLIC_ENV` 时使用默认公开设置，不读取根 `.env`。环境变量仍可覆盖 Compose 配置。公开 project 必须与比赛 project 不同。
-
-两个独立镜像由 `deploy/images/apps.Dockerfile` 的 `website`、`benchmark` target 构建；默认分别监听本机 `8080`、`8081`，均使用 `/healthz` 静态健康检查。`deploy-apps` 构建后在后台启动并等待所选应用健康，容器使用 `unless-stopped` 重启策略。构建只执行对应前端的 build 脚本，工作区依赖安装仍使用统一锁文件。
-
-`website` 仍包含嵌入式 `/benchmark/` 页面，保证现有单站部署可用；选择独立 benchmark 后应由入口明确把评测路径交给该服务。独立 benchmark 拥有公共导航、语言与主题控件，展示组件仍复用 `packages/benchmark/view`。它不读取私有比赛数据。
-
-## 服务器 B：比赛平台
-
-先按现行部署指南配置 `.env`、持久目录、Sysbox 身份、网络与观测；新入口不代替这些准备：
-
-```sh
-make deploy-apps APPS="match" ENV_FILE=/absolute/config/match.env
-make status-apps APPS="match" ENV_FILE=/absolute/config/match.env
-make logs-apps APPS="match" ENV_FILE=/absolute/config/match.env
-```
-
-此处 `match` 表示完整比赛栈，部署沿用 `deploy/compose.yaml` 和原实例身份，再叠加 `deploy/match.compose.yaml`。只替换原 `web` 服务的镜像构建目标，保留网络、卷、端口、依赖和 `/ready` 检查，不另建控制器或数据库。`status-apps`、`logs-apps` 查看比赛 Web 入口；后端状态和日志继续使用原 `make status`、`make logs SERVICE=api`。
-
-同机也可选择 `APPS="website benchmark match"`，公开应用与比赛实例仍属不同 Compose project，端口应互不冲突。所有所选 Compose 配置先校验，再执行部署；跨 project 部署并非原子操作，后一步失败不回滚前一步。
-
-既有 `make up`、`make deploy` 和合并 `web` 镜像继续可用。切回旧入口会重新构建合并站点镜像，属于明确的部署切换，不应混用两套入口进行日常更新。
-
-## 独立域名
-
-在公开配置中设置完整 origin，不包含路径、查询参数或凭据：
+`SYSFIELD_AUTH_ORIGIN` 是浏览器实际访问的协议、域名与可选端口，两种认证模式均必填。不含路径、尾斜杠、查询或凭据。生产使用 HTTPS，本机开发允许 loopback HTTP。
 
 ```dotenv
-PUBLIC_WEBSITE_ORIGIN=https://www.example.com
-PUBLIC_BENCHMARK_ORIGIN=https://benchmark.example.com
-PUBLIC_MATCH_ORIGIN=https://match.example.com
+SYSFIELD_AUTH_ORIGIN=https://sysfield.pku.edu.cn
+SYSFIELD_WEB_HOST_ADDR=127.0.0.1
+SYSFIELD_WEB_PORT=39888
 ```
 
-主站为根路径；benchmark 域名根路径重定向到 `/benchmark/`，match 域名根路径重定向到 `/match/`。英文评测仍在 `/en/benchmark/`。公共地址在构建时注入，因此更改 origin 后需重新部署相关公开镜像；它们不是客户端 API 地址。
+示例域名必须替换为本实例实际域名。以下地址自动派生，不再单独配置：
 
-[独立域名入口示例](../deploy/nginx/ingress-domains.conf.example)可由部署者配置 TLS 证书、域名和服务器 B 的私网地址后使用，也可把比赛域名入口直接放在服务器 B。示例是反向代理配置，不自动申请证书或修改 DNS。
+- OIDC 回调：`https://sysfield.pku.edu.cn/auth/oauth/callback`。在身份提供方注册该地址；`OAUTH_CLIENT_ID` 使用实际注册值。
+- Grafana：`https://sysfield.pku.edu.cn/grafana/`。
+- `make health` 默认探测公开 origin；可显式指定 `WEB_URL` 进行本机诊断，此覆盖不改变认证来源。
 
-比赛平台的 `SYSFIELD_AUTH_ORIGIN`、`SYSFIELD_PUBLIC_URL` 和 OIDC 回调必须对应比赛的浏览器实际 origin。cookie 的 Secure 和 CSRF 校验由受信任的认证配置决定，不通过公共主站共享 session。
+删除旧部署文件中的 `SYSFIELD_PUBLIC_URL`、`OAUTH_REDIRECT_URL`、`GRAFANA_ROOT_URL`、`SYSFIELD_MATCH_WEB_IMAGE` 与 `PUBLIC_MATCH_ORIGIN`。它们不再参与配置。API 与网关共享 origin 校验；Grafana 上下文 cookie 的 Secure 属性和上游协议头由可信配置决定，不受客户端转发头影响。
 
-## 统一域名分路径
+## TLS 入口
 
-三个 `PUBLIC_*_ORIGIN` 留空，公共链接使用同源路径。使用[分路径入口示例](../deploy/nginx/ingress-paths.conf.example)，配置 TLS 与上游地址：
+[宿主 nginx 示例](../deploy/nginx/competition.conf.example) 将真实域名的 HTTPS 请求转发到本机 `127.0.0.1:39888`。配置实际证书后再启用，仓库不会自动申请证书或修改 DNS。示例保留原始请求路径、上传大小和流式读取超时，不记录认证与下载查询参数。
 
-| 路径 | 服务 |
-| --- | --- |
-| `/`、`/_astro/`、公开内容 | website |
-| `/benchmark/`、`/en/benchmark/`、`/benchmark/assets/` | benchmark |
-| `/match/`、`/auth/`、`/v1/`、`/grafana/`、旧比赛跳转 | match 入口 |
-| `/health`、`/ready` | match 入口 |
+容器内 nginx 的 `server_name _` 是内部入口，不需要写死公网域名。域名匹配和证书属于外层 TLS 入口。认证、API、观测与比赛 UI 始终同源，不新增跨域 cookie 或 CORS。
 
-入口保留原路径和查询参数。比赛前端、认证、API、观测网关始终同源；不能只转发 `/match/`，也不需要放宽 CORS 或跨域 cookie。上传限制和流式导出超时在示例中保留。外层入口不记录认证查询参数，比赛内部代理继续使用规范路由表。
+Web 默认仅监听回环地址。远程入口代理需要把 `SYSFIELD_WEB_HOST_ADDR` 设置为受控私网地址，并限制到可信代理的连接；不要为此公开内部 API、网关或数据库端口。
 
-配置中的内部端口只对入口代理可达；跨服务器流量使用可信私网或经认证的传输通道。TLS、证书与可信代理链由部署环境负责。现有比赛 nginx 向内部服务设置自身连接协议；认证与外部回调必须使用上述显式公开 origin，不能依靠任意客户端的转发头推断。
-
-## 停止和健康边界
+## 开发与发布
 
 ```sh
-make stop-apps APPS="website benchmark" PUBLIC_ENV=/absolute/config/public.env
-make stop-apps APPS="match" ENV_FILE=/absolute/config/match.env
+make dev
+make build-web
+make deploy SERVICE=web ENV_FILE=/absolute/config/match.env
+make status ENV_FILE=/absolute/config/match.env
+make logs SERVICE=web ENV_FILE=/absolute/config/match.env
 ```
 
-停止只作用于所选入口；match 只停止 `web`，数据库、控制器、运行环境与观测服务仍运行。停止不是比赛归档，也不删除数据或回收赛题资源。需要全栈停止时使用既有 `make down ENV_FILE=...`。
+开发默认使用 `127.0.0.1:5173`，可通过 `DEV_HOST` 和 `MATCH_PORT` 修改。开发前端仍需后端，认证 origin 必须与浏览器实际开发入口匹配。
 
-静态健康检查只证明静态入口可用。比赛 `/ready` 也不能代替真实环境、WireGuard 和 Tetragon 的完整验收。
+生产只有 `deploy/images/web.Dockerfile`、`SYSFIELD_WEB_IMAGE` 和主 Compose 入口。不再使用多应用 CLI、额外 match overlay 或另一套 Web 镜像变量。更新 Web 不改变实例 project、持久卷或数据库身份。完整实例准备见[部署指南](../deploy/README.md)。
+
+## 比赛 UI
+
+比赛镜像直接构建 `apps/match/src` 内的基础组件与主题，不依赖共享包制品或相邻仓库。组件修改需进行前端回归。详见[前端指南](frontend.md)。

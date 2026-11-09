@@ -21,7 +21,7 @@ test("multiple active red environments remain visible together", async ({
       },
     }),
   );
-  await page.goto("/match/campaigns/l1/challenges");
+  await page.goto("/campaigns/l1/challenges");
   await expect(page.getByRole("link", { name: /继续当前赛题/ })).toHaveCount(2);
 });
 
@@ -77,7 +77,7 @@ test("blue seat has an observation page without red actions", async ({
       },
     });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await expect(page).toHaveURL(/\/observations\/a1$/);
   await expect(page.getByRole("heading", { name: "观测工作区" })).toBeVisible();
   await expect(
@@ -104,7 +104,7 @@ test("red seat cannot open blue observation page", async ({ page }) => {
       },
     }),
   );
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await expect(page.getByRole("heading", { name: "观测工作区" })).toHaveCount(
     0,
   );
@@ -145,7 +145,7 @@ test("adversarial blue seat can request an approved reset without approval contr
   await page.route("**/v1/assignments/a1/reset-requests", (route) =>
     route.fulfill({ json: { requests } }),
   );
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await expect(page.getByRole("heading", { name: "观测工作区" })).toBeVisible();
   await page.getByLabel("重置原因").fill("服务状态异常");
   await page.getByRole("button", { name: "提交重置申请" }).click();
@@ -214,7 +214,7 @@ test("blue seat selects G0 and downloads a complete checkpointed export", async 
         : '{"type":"event","sequence":1,"offset":0,"event":{"process_exec":{}}}\n{"type":"checkpoint","count":1,"complete":false,"next_cursor":"next","snapshot":{"prefix_digest":"test"}}\n',
     });
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await page.getByRole("button", { name: "G0 · 历史" }).click();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出 G0" }).click();
@@ -251,7 +251,7 @@ for (const [view, title] of [
       )
         protectedRequests.push(path);
     });
-    await page.goto(`/match/campaigns/l1/${view}/unassigned`);
+    await page.goto(`/campaigns/l1/${view}/unassigned`);
     await expect(page.getByText(title, { exact: true })).toBeVisible();
     await expect(page.locator('[data-slot="empty"]')).toBeVisible();
     await expect(page.getByText("页面不存在", { exact: true })).toHaveCount(0);
@@ -277,7 +277,7 @@ test("empty observation directory explains uncertainty and disables export", asy
     reads++;
     return r.fulfill({ json: { generations: [] } });
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await expect(page.getByText(/尚无可选择的观测代次/)).toBeVisible();
   await expect(
     page.getByRole("button", { name: "暂无可导出的代次" }),
@@ -331,7 +331,7 @@ test("failed generation refresh disables stale export without claiming empty evi
     exports++;
     return r.fulfill({ status: 500 });
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await expect(
     page.getByRole("button", { name: "导出 G1", exact: true }),
   ).toBeEnabled();
@@ -396,7 +396,7 @@ test("generation refresh preserves expanded historical events", async ({
       },
     });
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await page
     .locator("details")
     .filter({ has: page.getByText("事件详情", { exact: true }) })
@@ -470,7 +470,7 @@ test("historical logs start at generation beginning and follow scoped cursor", a
       },
     });
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await expect.poll(() => queries.length).toBe(1);
   expect(queries[0].get("start")).toBe(
     String(BigInt(Date.parse("2026-10-01T00:00:00Z")) * 1000000n),
@@ -529,7 +529,7 @@ test("history preserves fractional boundaries and automatically advances empty m
       },
     });
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await expect.poll(() => queries.length).toBe(3);
   expect(queries[0].get("start")).toBe(
     String(BigInt(Date.parse("2026-10-01T00:00:00.123Z")) * 1000000n + 456000n),
@@ -580,7 +580,7 @@ test("blue reset history remains visible while its environment is inactive", asy
       },
     }),
   );
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await expect(page.getByText("待执行", { exact: true })).toBeVisible();
   active = false;
   status = "running";

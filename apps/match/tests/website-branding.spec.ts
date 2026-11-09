@@ -9,7 +9,7 @@ test("match migrates the old theme preference once without using old authenticat
     if (!localStorage.getItem("sysfield_match_theme"))
       localStorage.setItem("cyberfield_theme", "light");
   });
-  await page.goto("/match/admin/campaigns");
+  await page.goto("/admin/campaigns");
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   expect(
     await page.evaluate(() => localStorage.getItem("sysfield_match_theme")),

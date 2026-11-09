@@ -6,8 +6,8 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-} from "@sysfield/ui/card";
-import { Badge } from "@sysfield/ui/badge";
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 
 type Inventory = {
   assignment_id: string;

@@ -17,7 +17,7 @@
 | Go 模块 | 根 `git.pku.edu.cn/oslab/sysfield`，服务追加 `/services/match` |
 | 契约与构建 | `services/match/api/sysfield.v1.yaml`、`deploy/images/sysfield.Dockerfile` |
 
-前端 package 名称保持 `@sysfield/*`。公开 URL `/match/` 与内部 API 路由没有在这次更名中改变；校内/云端分离部署是独立工作。
+前端 package 名称保持 `@sysfield/*`。比赛前端现在直接部署于独立域名根路径；旧 `/match` 路径已移除，不提供兼容跳转。认证和 API 路径仍为 `/auth/`、`/v1/`。现行部署见[比赛应用部署](app-deployment.md)。
 
 ## 有意保留的历史兼容
 

@@ -125,11 +125,11 @@ test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository �
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
 	test_project="$(TEST_PROJECT_PREFIX)-$$$$"; \
-	compose() { SYSFIELD_DATA_DIR="/tmp/$$test_project-state" SYSFIELD_MASTER_KEY="test-only-master-key-0123456789abcdef" SYSFIELD_WG_CONTROL_TOKEN="test-only-control-token-0123456789" COMPOSE_PROFILES=test COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
+	compose() { SYSFIELD_AUTH_ORIGIN=http://127.0.0.1:39888 SYSFIELD_DATA_DIR="/tmp/$$test_project-state" SYSFIELD_MASTER_KEY="test-only-master-key-0123456789abcdef" SYSFIELD_WG_CONTROL_TOKEN="test-only-control-token-0123456789" COMPOSE_PROFILES=test COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
 		--env-file tests/e2e/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
 	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
 	trap cleanup EXIT INT TERM; \
-	SYSFIELD_MASTER_KEY=$${SYSFIELD_MASTER_KEY:-test-only-master-key-0123456789abcdef} \
+	SYSFIELD_AUTH_ORIGIN=http://127.0.0.1:39888 SYSFIELD_MASTER_KEY=$${SYSFIELD_MASTER_KEY:-test-only-master-key-0123456789abcdef} \
 	SYSFIELD_WG_CONTROL_TOKEN=$${SYSFIELD_WG_CONTROL_TOKEN:-test-only-control-token-0123456789} \
 	SYSFIELD_DATA_DIR="/tmp/$$test_project-state" SYSFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait postgres-test; \
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
@@ -283,43 +283,12 @@ e2e-capacity: ## 同一真实队伍负载的 1/2/4 worker 采样，须显式 SYS
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to the verified runtime image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_CAPACITY=1 $(PYTHON) -m pytest tests/e2e/test_capacity.py -v
 
-# Public apps never evaluate PROJECT/PROFILES or load the competition .env.
-APPS ?= website
-PUBLIC_ENV ?=
-PUBLIC_PROJECT ?= sysfield-public
+# Frontend development does not read instance credentials.
 DEV_HOST ?= 127.0.0.1
-WEBSITE_PORT ?= 4321
-BENCHMARK_PORT ?= 4322
 MATCH_PORT ?= 5173
-APP_RUNNER = python3 scripts/app_services.py
-APP_SELECTION = --apps $(call shell_quote,$(APPS))
-APP_DEPLOY_OPTIONS = --env-file $(call shell_quote,$(ENV_FILE)) --public-project $(call shell_quote,$(PUBLIC_PROJECT)) $(if $(strip $(PUBLIC_ENV)),--public-env $(call shell_quote,$(PUBLIC_ENV)))
+.PHONY: dev dev-match
 
-.PHONY: dev dev-website dev-benchmark dev-match build-apps deploy-apps stop-apps status-apps logs-apps
+dev: ## 启动根路径比赛前端开发服务
+	$(PNPM) --filter @sysfield/match dev --host $(call shell_quote,$(DEV_HOST)) --port $(MATCH_PORT) --strictPort
 
-dev: ## 启动选定前端开发服务：APPS="website benchmark match"
-	$(APP_RUNNER) dev $(APP_SELECTION) --pnpm $(call shell_quote,$(PNPM)) --host $(call shell_quote,$(DEV_HOST)) --website-port $(WEBSITE_PORT) --benchmark-port $(BENCHMARK_PORT) --match-port $(MATCH_PORT)
-
-dev-website: ## 单独开发主站
-	$(MAKE) dev APPS=website
-
-dev-benchmark: ## 单独开发评测站
-	$(MAKE) dev APPS=benchmark
-
-dev-match: ## 单独开发比赛前端（后端需另行运行）
-	$(MAKE) dev APPS=match
-
-build-apps: ## 构建选定前端产物：APPS="website benchmark match"
-	$(APP_RUNNER) build $(APP_SELECTION) --pnpm $(call shell_quote,$(PNPM))
-
-deploy-apps: ## 生产构建并启动选定应用；公开站配置用 PUBLIC_ENV
-	$(APP_RUNNER) deploy $(APP_SELECTION) $(APP_DEPLOY_OPTIONS)
-
-stop-apps: ## 只停止选定应用入口，保留依赖和数据
-	$(APP_RUNNER) stop $(APP_SELECTION) $(APP_DEPLOY_OPTIONS)
-
-status-apps: ## 查看选定应用状态
-	$(APP_RUNNER) status $(APP_SELECTION) $(APP_DEPLOY_OPTIONS)
-
-logs-apps: ## 跟踪选定应用日志
-	$(APP_RUNNER) logs $(APP_SELECTION) $(APP_DEPLOY_OPTIONS)
+dev-match: dev ## 单独开发比赛前端（后端需另行运行）

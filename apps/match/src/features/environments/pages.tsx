@@ -8,7 +8,7 @@ import type { SlaResult, SlaEnvironment } from "../../types";
 import { environmentControlLabel } from "./admin-control";
 import { EnvironmentActions } from "./actions";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Skeleton } from "@sysfield/ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
 import { useParams } from "react-router-dom";
 
@@ -30,10 +30,10 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-} from "@sysfield/ui/card";
-import { Badge } from "@sysfield/ui/badge";
-import { Checkbox } from "@sysfield/ui/checkbox";
-import { Alert, AlertDescription, AlertTitle } from "@sysfield/ui/alert";
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 

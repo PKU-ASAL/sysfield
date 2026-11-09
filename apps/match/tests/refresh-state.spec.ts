@@ -15,7 +15,7 @@ test("campaign refresh keeps the open menu attached to its campaign after reorde
       json: { campaigns: reordered ? [second, campaign] : [campaign, second] },
     });
   });
-  await page.goto("/match/admin/campaigns");
+  await page.goto("/admin/campaigns");
   await page.getByRole("button", { name: "春季攻防演练的更多操作" }).click();
   const before = reads;
   reordered = true;
@@ -35,7 +35,7 @@ test("environment reset confirmation survives assignment and SLA polling", async
 }) => {
   await page.clock.install();
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await page
     .getByRole("button", { name: "第一队 · 边界门户的更多操作" })
     .click();
@@ -53,7 +53,7 @@ test("team list retains keyboard focus after background refresh", async ({
 }) => {
   await page.clock.install();
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.clock.fastForward(200);
   const token = page
     .getByRole("button", { name: "生成 token", exact: true })
@@ -69,7 +69,7 @@ test("scenario list retains keyboard focus after background refresh", async ({
 }) => {
   await page.clock.install();
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.clock.fastForward(200);
   const preview = page
     .getByRole("button", { name: "预览题面", exact: true })
@@ -109,7 +109,7 @@ test("log analysis keeps its initial Match selection when refreshed order change
       json: { matches: reversed ? [...groups].reverse() : groups },
     });
   });
-  await page.goto("/match/admin/campaigns/l1/logs");
+  await page.goto("/admin/campaigns/l1/logs");
   const link = page.getByRole("link", { name: "打开 Grafana Explore" });
   await expect(link).toHaveAttribute("href", /match_id=group-a/);
   const before = reads;

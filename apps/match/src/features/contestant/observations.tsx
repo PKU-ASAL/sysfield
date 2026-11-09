@@ -5,7 +5,7 @@ import {
   supportsDiskExport,
   type ExportProgress,
 } from "./archive-download";
-import { Input } from "@sysfield/ui/input";
+import { Input } from "@/components/ui/input";
 import { fmtTime } from "../../lib/format";
 import { UserError } from "../../lib/errors";
 import { useEffect, useState } from "react";
@@ -20,15 +20,15 @@ import {
   Failure,
   Blank,
 } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardHeader,
   CardTitle,
   CardDescription,
   CardContent,
-} from "@sysfield/ui/card";
-import { Badge } from "@sysfield/ui/badge";
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import type { AssignmentSummary, ContestantMe } from "../../types";
 import type { CampaignDetail } from "../../types";
 import { ResetRequests } from "../environments/reset-requests";

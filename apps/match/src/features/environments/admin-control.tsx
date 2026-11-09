@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { adminApi } from "../../lib/api";
 import { notify } from "../../lib/notify";
 import { Failure } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -10,7 +10,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from "@sysfield/ui/dialog";
+} from "@/components/ui/dialog";
 import type { AssignmentSummary } from "../../types";
 
 export type Operation = "pause" | "resume" | "archive";

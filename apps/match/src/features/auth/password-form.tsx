@@ -2,9 +2,9 @@ import { validateNewPassword } from "./password-validation";
 import { matchLocation } from "../../lib/match-location";
 import { useState } from "react";
 import { api } from "../../lib/api";
-import { Button } from "@sysfield/ui/button";
-import { Input } from "@sysfield/ui/input";
-import { Field, FieldLabel } from "@sysfield/ui/field";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Failure } from "../../components/page";
 
 export function PasswordAccountForm() {

@@ -7,15 +7,15 @@ import { adminApi } from "../../lib/api";
 import { notify } from "../../lib/notify";
 import { shortRev, scenarioName, matchLabel } from "../../lib/format";
 import { Page, ResourceState, Blank, LinkButton } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
-import { Checkbox } from "@sysfield/ui/checkbox";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@sysfield/ui/select";
+} from "@/components/ui/select";
 import type {
   AssignmentList,
   MatchEnvironment,

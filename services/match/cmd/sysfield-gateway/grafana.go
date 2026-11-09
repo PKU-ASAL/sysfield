@@ -55,7 +55,7 @@ func (h *handler) handleGrafana(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{
 			Name: grafanaMatchCookie, Value: campaignID + "." + org,
 			Path: "/grafana/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
-			Secure: r.Header.Get("X-Forwarded-Proto") == "https",
+			Secure: strings.HasPrefix(h.auth.Origin, "https://"),
 		})
 	}
 	r.Header.Del("X-WEBAUTH-USER")
@@ -81,6 +81,11 @@ func (h *handler) handleGrafana(w http.ResponseWriter, r *http.Request) {
 	if query.Has("orgId") {
 		query.Set("orgId", trustedOrgID)
 		r.URL.RawQuery = query.Encode()
+	}
+	if strings.HasPrefix(h.auth.Origin, "https://") {
+		r.Header.Set("X-Forwarded-Proto", "https")
+	} else {
+		r.Header.Set("X-Forwarded-Proto", "http")
 	}
 	h.grafanaProxy.ServeHTTP(w, r)
 }

@@ -23,7 +23,7 @@ const scenarios = [
   { revision_id: "unknown-revision", name: "同名赛题" },
 ];
 
-for (const path of ["/match/admin/scenarios", "/match/admin/campaigns/new"]) {
+for (const path of ["/admin/scenarios", "/admin/campaigns/new"]) {
   test(`same-name revisions display backend and remain selectable at ${path}`, async ({
     page,
   }) => {
@@ -69,7 +69,7 @@ for (const mode of ["offensive", "adversarial"]) {
       body = r.request().postDataJSON();
       return r.fulfill({ json: { version: 2, assignment_ids: [] } });
     });
-    await page.goto("/match/admin/campaigns/l1/challenges");
+    await page.goto("/admin/campaigns/l1/challenges");
     await page.getByRole("button", { name: "导入赛题" }).click();
     const dialog = page.getByRole("dialog", { name: "导入赛题" });
     await dialog
@@ -114,7 +114,7 @@ test("Match addition reads backend from the published revision, not the display 
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: /红队：第一队/ }).click();
   await page.getByRole("button", { name: "添加赛题", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "添加赛题" });

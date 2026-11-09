@@ -1,28 +1,24 @@
 # 架构设计
 
-sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组成。sysfield-match 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
+本仓库维护比赛平台 sysfield-match；公开站与 benchmark 已迁至独立的 sysevolve-project-page 仓库。sysfield-match 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
 
-[固定版本架构工作台](sysbox-cyberfield/README.md)用于辅助讲解，保留历史名称与代码基线，不是现行目录索引。
+[固定版本架构工作台](archive/legacy/sysbox-cyberfield/README.md)用于辅助讲解，保留历史名称与代码基线，不是现行目录索引。
 
 正式协议见 [sysfield-match OpenAPI](../services/match/api/sysfield.v1.yaml) 和 [Sysbox 契约](../services/match/api/sysbox.v1.yaml)。
 
 ## 模块边界
 
-- `apps/website`：Astro 静态内容、中英文赛事页和首页交互演示，不依赖会话。
-- `apps/benchmark`：独立评测站，复用共享评测组件和公共外壳，可独立开发和生产部署。
-- `apps/match/src/app`：比赛 UI 路由、认证门禁和布局，挂载于 `/match/`。
+- `apps/match/src/app`：比赛 UI 路由、认证门禁和布局，挂载于 `/`。
 - `apps/match/src/features`：业务页面与请求。
 - `services/match/internal/core`：纯业务决策。
 - `services/match/internal/app`：用例编排和端口定义。
 - `services/match/internal/adapter`：HTTP、PostgreSQL 和外部协议实现。
 - `services/match/cmd`：配置和依赖装配。
 - `services/match/api`、`services/match/migrations`：API 契约与追加式数据库迁移。
-- `packages/ui/components`、`packages/ui/design-tokens`、`packages/ui/site-shell`：共享展示，不承载业务或跨应用源码依赖。
-- `packages/benchmark/schema`、`tools/benchmark-publisher`：公开评测格式与离线发布，不直接查询比赛数据库。
 
 根 Go 模块保存赛题构建输入与测试辅助；`go.work` 将其与比赛服务模块连接。测试后端须进入 `services/match` 或使用 Makefile，根目录 `go test ./...` 不覆盖比赛服务模块。
 
-默认合并部署中，website 托管公开页面及 `/benchmark/`、`/en/benchmark/`，评测交互由 `packages/benchmark/view` 提供。也可独立部署 benchmark，由入口将评测路径交给其服务；部署单元、公开链接和双域名模式见[应用部署](app-deployment.md)。match 仍独立挂载于 `/match/`。benchmark 组件不拥有导航、主题存储或路由；主站以 Astro React island 嵌入组件并传入语言，组件继承主站主题变量。主站赛事公告与比赛工作区有明确边界；公开演示不表示实时 Agent 状态。目录、主题、内容维护与跨应用测试见[前端指南](frontend.md)。
+比赛前端挂载于 `/`，根路径直接提供比赛入口；认证、API、观测代理仍与比赛浏览器同源。公开网站和 Benchmark 独立构建部署，不读取比赛会话或私有数据。比赛 UI 与基础主题直接在 `apps/match/src/components/ui` 和 `apps/match/src/styles/tokens.css` 维护，独立于公开站。见[应用部署](app-deployment.md)与[前端指南](frontend.md)。
 
 兼容 CLI、环境变量和持久身份不随品牌变化，统一见[命名与兼容性](compatibility.md)。
 

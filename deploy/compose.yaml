@@ -149,10 +149,9 @@ services:
       SYSFIELD_APPLY_TTL: ${SYSFIELD_APPLY_TTL:-5m}
       # 开赛和环境 reset 后的就绪窗口；实际 deadline 不会晚于比赛结束。
       SYSFIELD_READY_TTL: ${SYSFIELD_READY_TTL:-30m}
-      SYSFIELD_PUBLIC_URL: ${SYSFIELD_PUBLIC_URL:-http://host.docker.internal:39880}
       # 管理控制台登录凭据。
       SYSFIELD_AUTH_MODE: ${SYSFIELD_AUTH_MODE:-oidc}
-      SYSFIELD_AUTH_ORIGIN: ${SYSFIELD_AUTH_ORIGIN:-}
+      SYSFIELD_AUTH_ORIGIN: ${SYSFIELD_AUTH_ORIGIN:?set the public browser origin}
       LOCAL_ADMIN_USERNAME: ${LOCAL_ADMIN_USERNAME:-}
       LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
       OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
@@ -162,7 +161,6 @@ services:
       OAUTH_USERINFO_URL: ${OAUTH_USERINFO_URL:-}
       OAUTH_ISSUER: ${OAUTH_ISSUER:-}
       OAUTH_JWKS_URL: ${OAUTH_JWKS_URL:-}
-      OAUTH_REDIRECT_URL: ${OAUTH_REDIRECT_URL:-}
       OAUTH_SCOPE: ${OAUTH_SCOPE:-}
       OAUTH_STUDENT_ID_KEY: ${OAUTH_STUDENT_ID_KEY:-}
       OAUTH_NAME_KEY: ${OAUTH_NAME_KEY:-}
@@ -213,8 +211,7 @@ services:
       SYSFIELD_DATABASE_URL: postgres://${SYSFIELD_POSTGRES_USER:-sysfield}:${SYSFIELD_POSTGRES_PASSWORD:-sysfield}@postgres:5432/${SYSFIELD_POSTGRES_DB:-sysfield}?sslmode=disable
       SYSFIELD_MASTER_KEY: ${SYSFIELD_MASTER_KEY:?set SYSFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
       SYSFIELD_AUTH_MODE: ${SYSFIELD_AUTH_MODE:-oidc}
-      SYSFIELD_AUTH_ORIGIN: ${SYSFIELD_AUTH_ORIGIN:-}
-      SYSFIELD_PUBLIC_URL: ${SYSFIELD_PUBLIC_URL:-http://127.0.0.1:39888}
+      SYSFIELD_AUTH_ORIGIN: ${SYSFIELD_AUTH_ORIGIN:?set the public browser origin}
       SYSFIELD_GATEWAY_LISTEN_ADDR: 0.0.0.0:39882
       # 反代目标：同 compose 网络里 api 的 DNS 名。
       SYSFIELD_GATEWAY_SYSFIELD_URL: http://api:39880
@@ -541,7 +538,7 @@ services:
       - gateway
       - grafana
     ports:
-      - "${SYSFIELD_WEB_PORT:-39888}:8080"
+      - "${SYSFIELD_WEB_HOST_ADDR:-127.0.0.1}:${SYSFIELD_WEB_PORT:-39888}:8080"
     extra_hosts:
       - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     healthcheck:
@@ -570,7 +567,7 @@ services:
       GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
       GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN: "false"
       GF_AUTH_PROXY_WHITELIST: "172.16.0.0/12"
-      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://agentfield.pku.edu.cn/grafana/}
+      GF_SERVER_ROOT_URL: ${SYSFIELD_AUTH_ORIGIN:?set the public browser origin}/grafana/
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_SECURITY_ALLOW_EMBEDDING: "true"
     volumes:

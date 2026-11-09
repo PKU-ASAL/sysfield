@@ -2,7 +2,7 @@ package main
 
 import (
 	"errors"
-	"net/url"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"os"
 )
 
@@ -34,11 +34,10 @@ func loadConfig() (config, error) {
 		grafanaURL:     getenv("SYSFIELD_GATEWAY_GRAFANA_URL", "http://grafana:3000"),
 		archiveRoot:    getenv("SYSFIELD_GATEWAY_ARCHIVE_ROOT", "/var/lib/sysfield/campaigns"),
 		authMode:       authMode,
-		authOrigin:     getenv("SYSFIELD_AUTH_ORIGIN", getenv("SYSFIELD_PUBLIC_URL", "http://127.0.0.1:39888")),
+		authOrigin:     os.Getenv("SYSFIELD_AUTH_ORIGIN"),
 	}
-	origin, err := url.Parse(cfg.authOrigin)
-	if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") || origin.Host == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
-		return config{}, errors.New("SYSFIELD_AUTH_ORIGIN must be an http(s) origin without path or credentials")
+	if err := configenv.ValidateOrigin(cfg.authOrigin); err != nil {
+		return config{}, err
 	}
 	return cfg, nil
 }

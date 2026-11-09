@@ -31,7 +31,7 @@ test("offensive teams appear once with their ordered environments", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await expect(
     page.getByRole("heading", { name: "队伍", exact: true }),
   ).toBeVisible();
@@ -47,7 +47,7 @@ test("offensive teams appear once with their ordered environments", async ({
   await page.getByRole("button", { name: /第一队/ }).click();
   await expect(page.getByText("边界门户", { exact: true })).toBeVisible();
   await expect(page.getByText("订单服务", { exact: true })).toBeVisible();
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await expect(page.getByRole("region", { name: "参赛准入" })).toBeVisible();
 });
 
@@ -72,7 +72,7 @@ test("adversarial pairing requires a blue team and keeps long scenario names ins
     }),
   );
 
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await expect(
     page.getByRole("heading", { name: "对局", exact: true }),
   ).toBeVisible();
@@ -110,7 +110,7 @@ test("adversarial pairing submits its selected scenarios in one request", async 
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: "新建对局" }).click();
   const selects = page.locator('[data-slot="select-trigger"]');
   await selects.nth(0).click();
@@ -171,7 +171,7 @@ test("adversarial pairing excludes scenarios already assigned to the red team", 
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: "新建对局" }).click();
   await page.locator('[data-slot="select-trigger"]').first().click();
   await page.getByRole("option", { name: "第一队" }).click();
@@ -214,7 +214,7 @@ test("offensive observer binding is Match-scoped", async ({ page }) => {
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: /第一队/ }).click();
   await page.getByRole("button", { name: "配置蓝队" }).click();
   await page.locator('[data-slot="select-trigger"]').click();
@@ -259,7 +259,7 @@ test("Match environment status failure is not reported as missing", async ({
   await page.route("**/v1/campaigns/l1/assignments", (route) =>
     route.fulfill({ status: 503, json: { error: "unavailable" } }),
   );
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: /第一队/ }).click();
   await expect(page.getByText("状态不可用")).toBeVisible();
   await expect(page.getByText("环境状态加载失败")).toBeVisible();
@@ -280,14 +280,14 @@ test("empty offensive environment links to its Match inventory", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1");
+  await page.goto("/admin/campaigns/l1");
   await expect(page.getByRole("link", { name: "查看对局" })).toHaveAttribute(
     "href",
-    "/match/admin/campaigns/l1/matches",
+    "/admin/campaigns/l1/matches",
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await expect(page.getByRole("link", { name: "查看对局" })).toHaveAttribute(
     "href",
-    "/match/admin/campaigns/l1/matches",
+    "/admin/campaigns/l1/matches",
   );
 });

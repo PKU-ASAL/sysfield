@@ -2,7 +2,7 @@ import { LocalPasswordDialog } from "../features/auth/local-password-dialog";
 import { ContestantAnnouncements } from "../features/contestant/announcements";
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
-import { Skeleton } from "@sysfield/ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import {
   Link,
@@ -15,7 +15,7 @@ import {
 import { BookOpen, Trophy, Activity, Bell } from "lucide-react";
 import { Brand } from "../components/brand";
 import { ThemeToggle } from "../components/theme-toggle";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import { ResourceState, Page, LinkButton, NotFound } from "../components/page";
 import { useResource } from "../hooks/use-resource";
 import { api } from "../lib/api";

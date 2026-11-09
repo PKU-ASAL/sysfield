@@ -8,7 +8,7 @@ test("ready environment cannot download until administrator opens campaign", asy
   await page.route("**/v1/campaigns/l1", (route) =>
     route.fulfill({ json: { ...campaign, state: "committed" } }),
   );
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await expect(
     page.getByRole("button", { name: "全部打包 · ZIP", exact: true }),
   ).toBeDisabled();
@@ -46,7 +46,7 @@ for (const [label, filename] of [
         },
       }),
     );
-    await page.goto("/match/campaigns/l1/challenges/a1");
+    await page.goto("/campaigns/l1/challenges/a1");
     const downloaded = page.waitForEvent("download");
     await page.getByRole("button", { name: label, exact: true }).click();
     expect((await downloaded).suggestedFilename()).toBe(filename);
@@ -68,7 +68,7 @@ test("OAuth package download uses explicit provisioning then read-only GET", asy
     methods.push(route.request().method());
     return route.fulfill({ json: { agents_md: "# Task" } });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   const download = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "下载 AGENTS.md", exact: true })

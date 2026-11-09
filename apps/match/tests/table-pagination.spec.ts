@@ -13,7 +13,7 @@ test("filters and sorting reset pagination while shrinking data clamps it", asyn
   await page.route("**/v1/campaigns/l1", (r) =>
     r.fulfill({ json: { ...campaign, teams } }),
   );
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   const next = page.getByRole("button", { name: "下一页", exact: true });
   await next.click();
   await next.click();

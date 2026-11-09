@@ -8,8 +8,8 @@ import { errorMessage } from "../../lib/errors";
 import { matchLabel } from "../../lib/format";
 import { useResource } from "../../hooks/use-resource";
 import { ResourceState } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
-import { Alert, AlertTitle, AlertDescription } from "@sysfield/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
   DialogContent,
@@ -17,7 +17,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from "@sysfield/ui/dialog";
+} from "@/components/ui/dialog";
 import type {
   CampaignScenario,
   MatchSummary,

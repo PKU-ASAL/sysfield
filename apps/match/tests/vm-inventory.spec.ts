@@ -55,7 +55,7 @@ test("admin sees provider-neutral Firecracker and Docker identities", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   const table = page.getByRole("table", { name: "节点资源" });
   await expect(table.getByText("firecracker", { exact: true })).toBeVisible();
   await expect(table.getByText("docker", { exact: true })).toBeVisible();
@@ -87,7 +87,7 @@ test("node resource table stays readable on a narrow viewport", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   const table = page.getByRole("table", { name: "节点资源" });
   await expect(
     table.getByRole("columnheader", { name: "资源标识" }),
@@ -108,7 +108,7 @@ test("default disabled inventory does not alter the environment page", async ({
   await page.route("**/v1/assignments/a1/resources", (route) =>
     route.fulfill({ status: 404 }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await expect(page.getByText("当前状态", { exact: true })).toBeVisible();
   await expect(page.getByText("环境拓扑", { exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "节点资源" })).toHaveCount(0);
@@ -122,7 +122,7 @@ test("inventory read failure cannot be mistaken for an empty environment", async
   await page.route("**/v1/assignments/a1/resources", (route) =>
     route.fulfill({ status: 502, json: { error: "inventory unavailable" } }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await expect(page.getByText("资源清单暂不可用，请稍后重试。")).toBeVisible();
   await expect(page.getByText("当前没有节点资源。")).toHaveCount(0);
 });
@@ -138,7 +138,7 @@ test("empty inventory is distinct from a read failure", async ({ page }) => {
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await expect(
     page.getByText("当前没有节点资源。", { exact: true }),
   ).toBeVisible();
@@ -158,7 +158,7 @@ test("an assignment from another campaign never requests inventory", async ({
     )
       requests.push(request.url());
   });
-  await page.goto("/match/admin/campaigns/l2/environments/a1");
+  await page.goto("/admin/campaigns/l2/environments/a1");
   await expect(
     page.getByText("该环境不属于当前比赛", { exact: true }),
   ).toBeVisible();
@@ -189,7 +189,7 @@ test("inventory returned for another assignment is rejected", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await expect(page.getByText("资源清单暂不可用，请稍后重试。")).toBeVisible();
   await expect(page.getByText("other-team-id", { exact: true })).toHaveCount(0);
 });
@@ -260,15 +260,11 @@ test("a delayed inventory response cannot replace the newly selected assignment"
     }),
   );
   const oldRequest = page.waitForRequest("**/v1/assignments/a1/resources");
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await oldRequest;
   // Exercise React Router's identity change without a full document reload.
   await page.evaluate(() => {
-    window.history.pushState(
-      {},
-      "",
-      "/match/admin/campaigns/l1/environments/a2",
-    );
+    window.history.pushState({}, "", "/admin/campaigns/l1/environments/a2");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   await expect(

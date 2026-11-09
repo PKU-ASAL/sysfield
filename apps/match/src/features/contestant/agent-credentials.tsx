@@ -3,15 +3,15 @@ import { useState } from "react";
 import { Copy, KeyRound, Trash2 } from "lucide-react";
 import { adminApi as api } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
-import { Button } from "@sysfield/ui/button";
-import { Input } from "@sysfield/ui/input";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
-} from "@sysfield/ui/dialog";
+} from "@/components/ui/dialog";
 import { notify } from "../../lib/notify";
 
 type Credential = {

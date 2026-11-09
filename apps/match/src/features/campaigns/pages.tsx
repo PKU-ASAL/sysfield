@@ -18,8 +18,8 @@ import {
   Refresh,
   Confirm,
 } from "../../components/page";
-import { Badge } from "@sysfield/ui/badge";
-import { Button } from "@sysfield/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { DataTable } from "../../components/data-table";
 
 import type { ColumnDef } from "@tanstack/react-table";
@@ -30,14 +30,14 @@ import {
   SheetHeader,
   SheetTitle,
   SheetDescription,
-} from "@sysfield/ui/sheet";
+} from "@/components/ui/sheet";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@sysfield/ui/dropdown-menu";
+} from "@/components/ui/dropdown-menu";
 import { campaignUrl, useCampaign } from "./context";
 import { notify } from "../../lib/notify";
 import { ReleaseControl } from "./release-control";

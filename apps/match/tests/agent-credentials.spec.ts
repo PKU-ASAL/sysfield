@@ -46,7 +46,7 @@ test("Agent credential is displayed once and can be revoked", async ({
       },
     });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await page.getByRole("button", { name: "创建凭据" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(

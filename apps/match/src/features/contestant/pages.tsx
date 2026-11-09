@@ -40,9 +40,9 @@ import {
   CardContent,
   CardFooter,
   CardAction,
-} from "@sysfield/ui/card";
-import { Badge } from "@sysfield/ui/badge";
-import { Button } from "@sysfield/ui/button";
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { notify } from "../../lib/notify";
 
 export function seatPath(me: ContestantMe, assignment: AssignmentSummary) {

@@ -57,7 +57,7 @@ test("super administrator can invite and revoke an administrator", async ({
     status = "revoked";
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/match/admin/users");
+  await page.goto("/admin/users");
   await expect(page.getByText("暂无管理员邀请", { exact: true })).toBeVisible();
   await page
     .locator("form")
@@ -85,7 +85,7 @@ test("failed administrator invitation preserves input and allows retry", async (
       ? route.fulfill({ status: 500, json: { error: "服务暂不可用" } })
       : route.fulfill({ json: { admins: [] } }),
   );
-  await page.goto("/match/admin/users");
+  await page.goto("/admin/users");
   await page
     .locator("form")
     .getByLabel("学号", { exact: true })
@@ -109,7 +109,7 @@ test("local administrator cannot open the invitation workflow", async ({
     if (request.url().includes("/v1/platform/admins"))
       requests.push(request.url());
   });
-  await page.goto("/match/admin/users");
+  await page.goto("/admin/users");
   await expect(
     page.getByRole("button", { name: "生成注册邀请码", exact: true }),
   ).toBeVisible();
@@ -145,7 +145,7 @@ test("administrator approves a pending contestant", async ({ page }) => {
     status = "approved";
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/match/admin/users");
+  await page.goto("/admin/users");
   const row = page.getByRole("row").filter({ hasText: "测试用户" });
   await expect(row.getByText("待审批")).toBeVisible();
   await row.getByRole("button", { name: "批准" }).click();
@@ -188,7 +188,7 @@ test("registration invitation has copy and one-time guidance, suspension needs c
     mutations++;
     return r.fulfill({ json: {} });
   });
-  await page.goto("/match/admin/users");
+  await page.goto("/admin/users");
   await page.getByRole("button", { name: "生成注册邀请码" }).click();
   await expect(
     page.getByRole("button", { name: "复制注册邀请码" }),

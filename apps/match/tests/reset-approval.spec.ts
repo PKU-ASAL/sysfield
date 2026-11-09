@@ -40,7 +40,7 @@ test("administrator can discover, approve and follow a durable reset", async ({
     status = "running";
     return route.fulfill({ json: { id: "reset-1", status } });
   });
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await expect(page.getByText("题目服务崩溃", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "批准重置" }).click();
   await expect(page.getByText("撤销与清理中", { exact: true })).toBeVisible();
@@ -56,7 +56,7 @@ test("failed reset history read is not an empty history", async ({ page }) => {
       json: { error: "服务暂不可用" },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await expect(page.getByText("服务暂不可用", { exact: true })).toBeVisible();
   await expect(page.getByText("暂无重置请求")).toHaveCount(0);
 });
@@ -66,7 +66,7 @@ test("empty reset history is explicit and reasons accept multiple lines", async 
 }) => {
   await mock(page);
   await mockDetail(page);
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   await expect(page.getByText("暂无重置请求", { exact: true })).toBeVisible();
   const reason = page.getByLabel("重置原因", { exact: true });
   await expect(reason).toHaveJSProperty("tagName", "TEXTAREA");
@@ -87,7 +87,7 @@ test("long reset reasons preserve full multiline evidence behind expansion", asy
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/a1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
   const details = page
     .locator("details")
     .filter({ hasText: "查看完整重置原因" });

@@ -54,7 +54,7 @@ test("late scenario detail cannot replace a newer preview", async ({
     if (id === "rev-1") firstFinished = true;
   });
 
-  await page.goto("/match/admin/campaigns/new");
+  await page.goto("/admin/campaigns/new");
   await page.getByRole("button", { name: "查看题面" }).first().click();
   await page.getByRole("button", { name: "查看题面" }).nth(1).click();
   await expect(page.getByRole("dialog", { name: "第二题" })).toBeVisible();
@@ -98,7 +98,7 @@ test("admin imports a scenario bundle in the platform catalog", async ({
     });
   });
 
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   await expect(page.getByText("暂无已发布赛题。")).toBeVisible();
   await expect(page.getByText("先用脚本发布 scenario。")).toHaveCount(0);
 
@@ -139,7 +139,7 @@ test("invalid bundle is rejected before publishing", async ({
     await route.fulfill({ json: { scenarios: [] } });
   });
 
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, await makeBundle(testInfo, false));
 
@@ -166,7 +166,7 @@ test("publish failure keeps the selected bundle available for retry", async ({
     });
   });
 
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, await makeBundle(testInfo));
   await page.getByRole("button", { name: "确认导入" }).click();
@@ -199,7 +199,7 @@ test("admin atomically removes all checked scenario revisions", async ({
     return route.fulfill({ json: { scenarios: removed ? [] : scenarios } });
   });
 
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   const importButton = page.getByRole("button", { name: "导入赛题" });
   const removeButton = page.getByRole("button", { name: "移除赛题" });
   await expect(removeButton).toBeDisabled();
@@ -245,7 +245,7 @@ test("removal conflict preserves the checked scenarios", async ({ page }) => {
     });
   });
 
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "移除赛题" }).click();
   await page.getByRole("button", { name: "确认移除" }).click();
@@ -295,7 +295,7 @@ test("late initial list cannot overwrite a newly imported revision", async ({
       },
     });
   });
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   await initialRequested;
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, await makeBundle(testInfo));
@@ -348,7 +348,7 @@ test("refresh failure retries the list without republishing", async ({
       },
     });
   });
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   await expect(page.getByText("暂无已发布赛题。")).toBeVisible();
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, await makeBundle(testInfo));
@@ -384,7 +384,7 @@ for (const topology of [
     });
     await writeFile(path.join(directory, topology.path), topology.content);
     await writeFile(path.join(directory, "metadata.yaml"), metadata);
-    await page.goto("/match/admin/scenarios");
+    await page.goto("/admin/scenarios");
     await page.getByRole("button", { name: "导入赛题" }).click();
     await chooseBundle(page, directory);
     if (!topology.onSelect)
@@ -416,7 +416,7 @@ test("metadata field errors identify the field and allow selecting a corrected b
   });
   const directory = await makeBundle(testInfo);
   await writeFile(path.join(directory, "metadata.yaml"), "name: 123\n");
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, directory);
   await page.getByRole("button", { name: "确认导入" }).click();
@@ -449,7 +449,7 @@ test("imports a bundle without optional metadata", async ({
   const directory = testInfo.outputPath("without-metadata");
   await mkdir(path.join(directory, "sysbox"), { recursive: true });
   await writeFile(path.join(directory, "sysbox/main.hcl"), "topology {}");
-  await page.goto("/match/admin/scenarios");
+  await page.goto("/admin/scenarios");
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, directory);
   await page.getByRole("button", { name: "确认导入" }).click();

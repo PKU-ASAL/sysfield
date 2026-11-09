@@ -42,11 +42,11 @@ for (const mode of ["offensive", "adversarial"]) {
     const blueRole = mode === "offensive" ? "蓝队观测" : "蓝队";
     const firstLabel = `红队：第一队 · ${blueRole}：第二队`;
     const secondLabel = `红队：第二队 · ${blueRole}：第一队`;
-    await page.goto("/match/admin/campaigns/l1/matches");
+    await page.goto("/admin/campaigns/l1/matches");
     await expect(
       page.getByRole("button", { name: new RegExp(firstLabel) }),
     ).toBeVisible();
-    await page.goto("/match/admin/campaigns/l1/logs");
+    await page.goto("/admin/campaigns/l1/logs");
     const select = page.getByRole("combobox", { name: "对局", exact: true });
     await expect(select).toContainText(firstLabel);
     await select.click();
@@ -71,7 +71,7 @@ test("administrator can open Match logs across the campaign time window", async 
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/logs");
+  await page.goto("/admin/campaigns/l1/logs");
   await page.getByRole("checkbox", { name: /查询整个比赛时间窗/ }).check();
   const href = await page
     .getByRole("link", { name: "打开 Grafana Explore" })

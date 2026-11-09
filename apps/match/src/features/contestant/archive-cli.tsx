@@ -1,5 +1,5 @@
 import exportTool from "../../../../../scripts/observation_export.py?raw";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import { AgentCredentials } from "./agent-credentials";
 
 function shellQuote(value: string) {

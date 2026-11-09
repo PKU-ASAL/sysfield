@@ -17,7 +17,7 @@ for (const message of [
     await page.route("**/v1/scenarios", (route) =>
       route.fulfill({ status: 409, json: { error: message } }),
     );
-    await page.goto("/match/admin/campaigns/new");
+    await page.goto("/admin/campaigns/new");
     await expect(page.getByText(message, { exact: true })).toBeVisible();
   });
 }
@@ -33,7 +33,7 @@ for (const mode of ["network", "html"] as const) {
             body: "<h1>upstream failure</h1>",
           }),
     );
-    await page.goto("/match/admin/campaigns/new");
+    await page.goto("/admin/campaigns/new");
     await expect(
       page.getByText(mode === "network" ? "网络连接失败" : "服务暂不可用", {
         exact: true,
@@ -89,7 +89,7 @@ test("wrong current password keeps the dialog and session", async ({
   await page.route("**/auth/local/password", (route) =>
     route.fulfill({ status: 400, json: { error: "当前密码不正确" } }),
   );
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   await page.evaluate(() => {
     (window as unknown as { expired: number }).expired = 0;
     window.addEventListener(
@@ -164,7 +164,7 @@ test("campaign form notification shows the time constraint without API text", as
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/new");
+  await page.goto("/admin/campaigns/new");
   await page.getByLabel("名称", { exact: true }).fill("测试比赛");
   await page.getByLabel("开赛时间", { exact: true }).fill("2026-10-16T12:00");
   await page.getByLabel("结束时间", { exact: true }).fill("2026-10-15T12:00");
@@ -189,7 +189,7 @@ for (const mode of ["not-ready", "network"] as const) {
             json: { error: "环境尚未就绪，暂时无法下载" },
           }),
     );
-    await page.goto("/match/campaigns/l1/challenges/a1");
+    await page.goto("/campaigns/l1/challenges/a1");
     await page
       .getByRole("button", { name: "下载 AGENTS.md", exact: true })
       .click();

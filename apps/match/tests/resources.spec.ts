@@ -32,7 +32,7 @@ test("platform displays measured node usage and missing CPU explicitly", async (
       json: { cpu_percent: null, memory_percent: null, sla_percent: 99 },
     }),
   );
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   await expect(
     page.getByRole("cell", { name: "100.0 MiB", exact: true }),
   ).toBeVisible();
@@ -77,7 +77,7 @@ test("resource history switches metric tabs and shows peak attribution", async (
     r.fulfill({ json: { nodes: [] } }),
   );
   await page.route("**/v1/platform/resources", (r) => r.fulfill({ json: {} }));
-  await page.goto("/match/admin");
+  await page.goto("/admin");
   const expectedTimes = await page.evaluate(() =>
     [1800000000, 1800000030].map((timestamp) =>
       new Date(timestamp * 1000).toLocaleString("zh-CN"),

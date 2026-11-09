@@ -96,7 +96,7 @@ def test_every_required_parameter_is_documented_for_production() -> None:
 def test_the_e2e_parameter_file_supplies_what_it_must() -> None:
     required = set(REQUIRED_VAR.findall(COMPOSE.read_text(encoding="utf-8")))
     # harness 每次运行生成这两个（随机凭据），所以它们必须不在参数文件里。
-    generated = {"SYSFIELD_MASTER_KEY", "SYSFIELD_WG_CONTROL_TOKEN", "SYSFIELD_DATA_DIR"}
+    generated = {"SYSFIELD_MASTER_KEY", "SYSFIELD_WG_CONTROL_TOKEN", "SYSFIELD_DATA_DIR", "SYSFIELD_AUTH_ORIGIN"}
     supplied = env_keys(E2E_ENV)
     assert required - generated <= supplied, (
         f"这些必填参数既不在 tests/e2e/env/e2e.env 里，也不是 harness 生成的: "

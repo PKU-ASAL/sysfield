@@ -5,13 +5,13 @@ test("campaign entry resolves identity without requiring scoreboard", async ({
   page,
 }) => {
   await mock(page, "contestant");
-  await page.goto("/match/?campaign=l1");
-  await expect(page).toHaveURL("/match/campaigns/l1/challenges");
+  await page.goto("/?campaign=l1");
+  await expect(page).toHaveURL("/campaigns/l1/challenges");
   await expect(
     page.getByRole("heading", { name: "我的对局", exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: /继续当前赛题/ }).click();
-  await expect(page).toHaveURL("/match/campaigns/l1/challenges/a1");
+  await expect(page).toHaveURL("/campaigns/l1/challenges/a1");
   await expect(
     page.getByRole("button", { name: "下载 WireGuard 配置" }),
   ).toBeVisible();
@@ -57,7 +57,7 @@ test("campaign scoreboard excludes other campaigns and reports failed refresh", 
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l2/scoreboard");
+  await page.goto("/admin/campaigns/l2/scoreboard");
   await expect(
     page.getByRole("cell", { name: "本场队伍", exact: true }),
   ).toBeVisible();
@@ -97,7 +97,7 @@ test("availability uses route campaign and shows unknown samples", async ({
       },
     });
   });
-  await page.goto("/match/admin/campaigns/l2/availability");
+  await page.goto("/admin/campaigns/l2/availability");
   await expect(page.getByText("第二队", { exact: true })).toBeVisible();
   expect(requested.length).toBeGreaterThan(0);
   expect(new Set(requested)).toEqual(new Set(["l2"]));
@@ -179,7 +179,7 @@ for (const width of [375, 768, 1440]) {
         }),
       );
       for (const section of ["", "/scoreboard", "/availability"]) {
-        await page.goto(`/match/admin/campaigns/l1${section}`);
+        await page.goto(`/admin/campaigns/l1${section}`);
         if (section === "/availability") {
           await expect(
             page.getByRole("list", { name: "Web 门户 最近检查" }),
@@ -231,7 +231,7 @@ test("a team with only a final sample remains visible in a mixed chart", async (
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/scoreboard");
+  await page.goto("/admin/campaigns/l1/scoreboard");
   await expect(page.locator(".recharts-line-dot")).toBeVisible();
 });
 
@@ -267,7 +267,7 @@ test("late SLA response cannot replace a newer time window", async ({
     });
     if (slow) slowFinished = true;
   });
-  await page.goto("/match/admin/campaigns/l1/availability");
+  await page.goto("/admin/campaigns/l1/availability");
   await expect.poll(() => slowStarted).toBe(true);
   await page.getByRole("button", { name: "6 小时", exact: true }).click();
   await expect(page.getByText(/新窗口结果 · 最近 6 小时/)).toBeVisible();
@@ -310,7 +310,7 @@ test("global SLA shows all environments as a selectable matrix", async ({
       },
     });
   });
-  await page.goto("/match/admin/sla");
+  await page.goto("/admin/sla");
   await expect(page.getByText(/env-l1/)).toBeVisible();
   await expect(page.getByText(/所有环境可用性/)).toHaveCount(0);
   await expect(page.getByText(/春季攻防演练.*第一队/)).toBeVisible();
@@ -342,7 +342,7 @@ test("selected platform SLA does not depend on other campaigns", async ({
       },
     });
   });
-  await page.goto("/match/admin/sla?campaign=l1");
+  await page.goto("/admin/sla?campaign=l1");
   await expect(page.getByText("selected-environment")).toBeVisible();
   expect(new Set(requested)).toEqual(new Set(["l1"]));
 });
@@ -375,7 +375,7 @@ test("campaign SLA uses Kuma detail cards with service status", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/availability");
+  await page.goto("/admin/campaigns/l1/availability");
   await expect(page.getByText(/training-network · 最近 1 小时/)).toBeVisible();
   await expect(page.getByText("Web 门户", { exact: true })).toBeVisible();
   await expect(

@@ -8,7 +8,7 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-} from "@sysfield/ui/card";
+} from "@/components/ui/card";
 import { Choice, ResourceState, Refresh } from "../../components/page";
 import { DataTable } from "../../components/data-table";
 interface Usage {

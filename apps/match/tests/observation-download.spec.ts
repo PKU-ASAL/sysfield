@@ -99,7 +99,7 @@ test("disk export exceeds 64 MiB and 100 chunks without buffering the full archi
     bytes += Buffer.byteLength(body);
     return r.fulfill({ contentType: "application/x-ndjson", body });
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await page.getByRole("button", { name: "导出 G0", exact: true }).click();
   await expect(
     page.getByRole("status").filter({ hasText: "导出完成" }),
@@ -146,7 +146,7 @@ for (const failure of [
         body = frame(1, false).replace("cursor-2", "cursor-1");
       return r.fulfill({ contentType: "application/x-ndjson", body });
     });
-    await page.goto("/match/campaigns/l1/observations/a1");
+    await page.goto("/campaigns/l1/observations/a1");
     await page.getByRole("button", { name: "导出 G0", exact: true }).click();
     await expect(page.getByRole("alert")).toBeVisible();
     const state = await page.evaluate(() => Reflect.get(window, "exportTest"));
@@ -165,7 +165,7 @@ test("cancelling the file picker does not request an archive or show success", a
     requests++;
     return r.abort();
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await page.getByRole("button", { name: "导出 G0", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "导出 G0", exact: true }),

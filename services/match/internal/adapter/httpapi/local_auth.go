@@ -5,11 +5,11 @@ import (
 	"errors"
 	"mime"
 	"net/http"
-	"net/url"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 )
 
 // WithLocal uses the same browser-session and CSRF machinery as OIDC.
@@ -134,13 +134,7 @@ func (s *Server) handleLocalPasswordChange(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(204)
 }
 
-func ValidLocalOrigin(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
-		return errors.New("SYSFIELD_AUTH_ORIGIN must be an HTTPS origin or loopback HTTP origin")
-	}
-	return nil
-}
+func ValidLocalOrigin(raw string) error { return configenv.ValidateOrigin(raw) }
 
 // WithLocalAccounts enables ordinary password accounts alongside configured OIDC.
 func (s *Server) WithLocalAccounts(credentials browserauth.LocalCredentials) { s.local = credentials }

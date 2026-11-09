@@ -78,3 +78,32 @@ func (s grafanaAdminSessions) AuthenticateSession(ctx context.Context, kind, has
 	}
 	return s.fakeSessions.AuthenticateSession(ctx, kind, hash)
 }
+
+func TestGrafanaPublicSchemeUsesConfiguredOrigin(t *testing.T) {
+	for _, secure := range []bool{true, false} {
+		t.Run(map[bool]string{true: "https", false: "loopback-http"}[secure], func(t *testing.T) {
+			origin, expectedScheme, incomingScheme := "https://field.example", "https", "http"
+			if !secure {
+				origin, expectedScheme, incomingScheme = "http://127.0.0.1:39888", "http", "https"
+			}
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, expectedScheme, r.Header.Get("X-Forwarded-Proto"))
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer upstream.Close()
+			target, _ := url.Parse(upstream.URL)
+			reader := &retirementReader{}
+			h := &handler{auth: authentication.Authenticator{Sessions: grafanaAdminSessions{}, Origin: origin}, reader: reader, matches: reader, grafanaAdmin: &retirementProvisioner{}, grafanaProxy: httputil.NewSingleHostReverseProxy(target)}
+			request := httptest.NewRequest("GET", "/grafana/explore?campaign_id=campaign-1&match_id=match-1", nil)
+			request.AddCookie(&http.Cookie{Name: authentication.UserCookie, Value: "admin-session"})
+			request.Header.Set("X-Forwarded-Proto", incomingScheme)
+			recorder := httptest.NewRecorder()
+			h.handleGrafana(recorder, request)
+			require.Equal(t, http.StatusNoContent, recorder.Code)
+			cookies := recorder.Result().Cookies()
+			require.Len(t, cookies, 1)
+			require.Equal(t, grafanaMatchCookie, cookies[0].Name)
+			require.Equal(t, secure, cookies[0].Secure)
+		})
+	}
+}

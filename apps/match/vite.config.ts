@@ -12,7 +12,6 @@ import tailwindcss from "@tailwindcss/vite";
 // 具体规则要排在 /v1 前缀之前，否则会被前缀规则吃掉。
 // 两份路由表的一致性由 tests/python/test_web_proxy_routes.py 守着。
 export default defineConfig({
-  base: "/match/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

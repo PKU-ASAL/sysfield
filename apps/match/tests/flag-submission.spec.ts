@@ -49,7 +49,7 @@ test("batch flags keep independent results and retry only failed item", async ({
       },
     });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await expect(page.getByText("已完成 1 / 2 个计分点 · 100 分")).toBeVisible();
   await page.getByRole("button", { name: "批量提交", exact: true }).click();
   await page
@@ -73,7 +73,7 @@ test("single flag and batch limit", async ({ page }) => {
     count++;
     return r.fulfill({ json: { status: "correct", awarded_score: 50 } });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await page.getByLabel("Flag", { exact: true }).fill("one");
   await page.getByRole("button", { name: "提交 Flag", exact: true }).click();
   await expect(page.getByRole("list", { name: "Flag 提交结果" })).toContainText(
@@ -92,7 +92,7 @@ test("closed competition disables web submission", async ({ page }) => {
   await page.route("**/v1/campaigns/l1", (r) =>
     r.fulfill({ json: { ...campaign, state: "archived" } }),
   );
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await expect(
     page.getByRole("button", { name: "提交 Flag", exact: true }),
   ).toBeDisabled();
@@ -115,7 +115,7 @@ test("batch has at most two requests in flight and double click cannot duplicate
     active--;
     await route.fulfill({ json: { status: "incorrect" } });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await page.getByRole("button", { name: "批量提交", exact: true }).click();
   await page
     .getByLabel("Flags（每行一个，最多 20 个）")
@@ -152,7 +152,7 @@ test("leaving the assignment stops unsent batch items", async ({ page }) => {
     await new Promise<void>((resolve) => releases.push(resolve));
     await route.fulfill({ json: { status: "incorrect" } });
   });
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await page.getByRole("button", { name: "批量提交", exact: true }).click();
   await page
     .getByLabel("Flags（每行一个，最多 20 个）")

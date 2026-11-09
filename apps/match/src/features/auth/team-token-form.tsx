@@ -3,9 +3,9 @@ import { useState } from "react";
 import { api } from "../../lib/api";
 import type { ContestantMe } from "../../types";
 import { Failure } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
-import { Input } from "@sysfield/ui/input";
-import { Field, FieldLabel } from "@sysfield/ui/field";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
 
 // Only return to an assignment present in the authenticated team's projection.
 // Never use a supplied URL, campaign or requested role as an authorization grant.
@@ -23,7 +23,6 @@ export function teamLoginDestination(
   if (returnTo.startsWith("/") && !returnTo.startsWith("//")) {
     try {
       const target = new URL(returnTo, window.location.origin);
-      target.pathname = target.pathname.replace(/^\/match(?=\/)/, "");
       if (target.origin === window.location.origin) {
         const item = assignments.find(
           (item) =>

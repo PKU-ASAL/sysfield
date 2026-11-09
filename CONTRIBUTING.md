@@ -11,7 +11,7 @@
 | Go | 1.26.1，以 `go.work` 和两个模块文件为准 |
 | Python | 3.12 用于 CI；本地测试需要 `pytest`、`pyyaml` |
 | Playwright | 首次运行浏览器测试先安装 Chromium |
-| Docker / Compose | 数据库集成与完整部署需要；普通主站开发不需要 |
+| Docker / Compose | 数据库集成与完整部署需要 |
 
 ```sh
 corepack enable
@@ -25,14 +25,12 @@ pnpm exec playwright install chromium
 ## 启动与构建
 
 ```sh
-pnpm --filter @sysfield/website dev
 pnpm --filter @sysfield/match dev
-pnpm --filter @sysfield/benchmark dev
 ```
 
-也可使用 `make dev APPS="website benchmark match"` 组合启动，或 `make dev-website`、`make dev-benchmark`、`make dev-match` 单独启动。`make build-apps APPS="website benchmark"` 只构建所选应用。
+也可使用 `make dev` 或 `make dev-match`。本仓库不再提供多应用选择参数。公开网站和评测的开发、发布与浏览器测试由独立的 `sysevolve-project-page` 仓库负责。
 
-以上命令分别启动主站、比赛 UI、独立评测站。比赛 UI 仍需认证后端；开发服务不代表可参赛的完整服务。生产拆分与两种域名模式见[应用部署](docs/app-deployment.md)。`pnpm build` 后可用 `node scripts/preview-sites.mjs` 在 `127.0.0.1:4188` 检查静态路由，它不代理 API。
+比赛 UI 仍需认证后端；开发服务不代表可参赛的完整服务。部署见[应用部署](docs/app-deployment.md)。
 
 根 Go 模块保存赛题构建输入和测试辅助，服务模块位于 `services/match`。`go.work` 连接两个模块，但根目录 `go test ./...` 不会替代服务测试。
 
@@ -44,9 +42,7 @@ pnpm --filter @sysfield/benchmark dev
 | --- | --- |
 | 文档 | `pnpm check:docs` |
 | 任一前端或共享包 | `pnpm build`、`pnpm check`、`pnpm lint` |
-| 主站、评测、公共导航 | 构建后运行 `pnpm test:sites` |
 | 比赛 UI | `pnpm --filter @sysfield/match test:browser`、`pnpm --filter @sysfield/match format:check` |
-| 评测发布格式或工具 | `pnpm test:benchmark` |
 | Go 服务 | `make build-api`、`make test-unit`；并发修改增加 `go test -race` |
 | 数据库与迁移 | `make test-db`；它创建并回收一次性 PostgreSQL，不使用部署 `.env` |
 | Python / 测试编排 | `python3 -m pytest tests/python tests/e2e/unit -q` |
@@ -57,7 +53,7 @@ pnpm --filter @sysfield/benchmark dev
 
 ## 代码与 PR
 
-- 应用不互相导入源码；展示复用放在 `packages/ui`，评测复用放在 `packages/benchmark`。包名保持稳定。
+- 比赛基础 UI 位于 `apps/match/src/components/ui`，主题位于 `apps/match/src/styles/tokens.css`，通过 `@/components/ui/*` 引用。保持组件 API，不依赖公共站源码或制品。
 - Go 的 core 无 I/O，app 定义用例和端口，adapter 实现外部协议，cmd 只做装配。
 - API 改动同步 OpenAPI 与消费者测试。已发布 SQL 迁移和校验和只能追加，不能重写。
 - 不提交 `.env`、凭据、运行状态、私有遥测、生成缓存或测试产物。安全缺陷先联系维护者确认私密报告渠道，避免在公开 PR 中附敏感数据。

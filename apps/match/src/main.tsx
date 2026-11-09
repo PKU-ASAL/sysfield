@@ -12,9 +12,9 @@ import { AuthProvider, useAuthSession } from "./features/auth/session";
 import { AuthContinue } from "./features/auth/pages";
 const AdminApp = lazy(() => import("./app/AdminApp"));
 const ContestantApp = lazy(() => import("./app/ContestantApp"));
-import { Skeleton } from "@sysfield/ui/skeleton";
-import { Toaster } from "@sysfield/ui/toast";
-import { TooltipProvider } from "@sysfield/ui/tooltip";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Toaster } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { readMatchTheme } from "./lib/theme";
 if (readMatchTheme() !== "light")
   document.documentElement.classList.add("dark");
@@ -39,7 +39,7 @@ function MatchEntry() {
   return (
     <Navigate
       replace
-      to={`/auth/continue?return_to=${encodeURIComponent("/match/" + location.search)}`}
+      to={`/auth/continue?return_to=${encodeURIComponent("/" + location.search)}`}
     />
   );
 }
@@ -57,7 +57,7 @@ function NavigationFocus() {
 }
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter basename="/match">
+    <BrowserRouter>
       <AuthProvider>
         <Toaster>
           <TooltipProvider>

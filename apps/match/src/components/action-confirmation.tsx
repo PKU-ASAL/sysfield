@@ -9,7 +9,7 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
   AlertDialogAction,
-} from "@sysfield/ui/alert-dialog";
+} from "@/components/ui/alert-dialog";
 
 // Mount outside menus/tables so closing the trigger cannot unmount a request.
 export function ActionConfirmation({

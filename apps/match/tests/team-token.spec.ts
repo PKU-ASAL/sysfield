@@ -5,7 +5,7 @@ test("anonymous login exposes a masked team Token field", async ({ page }) => {
   await page.route("**/auth/session", (route) =>
     route.fulfill({ json: { enabled: true, mode: "local", user: null } }),
   );
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await expect(page.getByLabel("队伍 Token", { exact: true })).toBeVisible();
   await expect(page.getByLabel("队伍 Token", { exact: true })).toHaveAttribute(
     "type",
@@ -58,9 +58,9 @@ for (const role of ["red", "blue"] as const) {
         }),
       );
       // Request the opposite view; the server-projected seat determines the destination.
-      const requested = `/match/campaigns/l1/${role === "red" ? "observations" : "challenges"}/a1`;
+      const requested = `/campaigns/l1/${role === "red" ? "observations" : "challenges"}/a1`;
       await page.goto(
-        `/match/auth/continue?return_to=${encodeURIComponent(requested)}`,
+        `/auth/continue?return_to=${encodeURIComponent(requested)}`,
       );
       await page
         .getByLabel("队伍 Token", { exact: true })
@@ -69,7 +69,7 @@ for (const role of ["red", "blue"] as const) {
         .getByRole("button", { name: "使用队伍 Token 登录", exact: true })
         .click();
       await expect(page).toHaveURL(
-        `/match/campaigns/l1/${role === "red" ? "challenges" : "observations"}/a1`,
+        `/campaigns/l1/${role === "red" ? "challenges" : "observations"}/a1`,
       );
       if (role === "blue") {
         await expect(
@@ -90,10 +90,10 @@ for (const target of [
   "https://evil.example/",
   "//evil.example/",
   "/\\evil.example/",
-  "/match/admin",
-  "/match/campaigns/foreign/observations/a1",
-  "/match/campaigns/l1/observations/foreign",
-  "/match/campaigns/l1/observations/retired",
+  "/admin",
+  "/campaigns/foreign/observations/a1",
+  "/campaigns/l1/observations/foreign",
+  "/campaigns/l1/observations/retired",
   "%broken",
 ]) {
   test(`unsafe or unauthorized return target stays in own campaign: ${target}`, async ({
@@ -133,16 +133,14 @@ for (const target of [
         },
       }),
     );
-    await page.goto(
-      `/match/auth/continue?return_to=${encodeURIComponent(target)}`,
-    );
+    await page.goto(`/auth/continue?return_to=${encodeURIComponent(target)}`);
     await page
       .getByLabel("队伍 Token", { exact: true })
       .fill("cf_team_browser_fixture_123456789");
     await page
       .getByRole("button", { name: "使用队伍 Token 登录", exact: true })
       .click();
-    await expect(page).toHaveURL("/match/campaigns/l1/challenges");
+    await expect(page).toHaveURL("/campaigns/l1/challenges");
   });
 }
 
@@ -156,7 +154,7 @@ for (const status of [401, 403, 409, 503]) {
     await page.route("**/auth/team/join", (route) =>
       route.fulfill({ status, json: { error: `登录测试错误 ${status}` } }),
     );
-    await page.goto("/match/auth/continue");
+    await page.goto("/auth/continue");
     await page
       .getByLabel("队伍 Token", { exact: true })
       .fill("cf_team_browser_fixture_123456789");
@@ -166,7 +164,7 @@ for (const status of [401, 403, 409, 503]) {
     await expect(
       page.getByRole("button", { name: "使用队伍 Token 登录", exact: true }),
     ).toBeEnabled();
-    await expect(page).toHaveURL("/match/auth/continue");
+    await expect(page).toHaveURL("/auth/continue");
     await expect(page.getByRole("alert")).toBeVisible();
   });
 }
@@ -211,7 +209,7 @@ test("successful redemption retries assignment read without redeeming token twic
           },
     );
   });
-  await page.goto("/match/auth/continue");
+  await page.goto("/auth/continue");
   await page
     .getByLabel("队伍 Token", { exact: true })
     .fill("cf_team_browser_fixture_123456789");
@@ -222,7 +220,7 @@ test("successful redemption retries assignment read without redeeming token twic
     page.getByRole("button", { name: "重试进入比赛" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "重试进入比赛" }).click();
-  await expect(page).toHaveURL("/match/campaigns/l1/challenges");
+  await expect(page).toHaveURL("/campaigns/l1/challenges");
   expect(joins).toBe(1);
 });
 
@@ -261,7 +259,7 @@ for (const role of ["red", "blue"] as const) {
         },
       }),
     );
-    await page.goto("/match/auth/continue");
+    await page.goto("/auth/continue");
     await page
       .getByLabel("队伍 Token", { exact: true })
       .fill("cf_team_browser_fixture_123456789");
@@ -269,7 +267,7 @@ for (const role of ["red", "blue"] as const) {
       .getByRole("button", { name: "使用队伍 Token 登录", exact: true })
       .click();
     await expect(page).toHaveURL(
-      `/match/campaigns/l1/${role === "blue" ? "observations" : "challenges"}/a1`,
+      `/campaigns/l1/${role === "blue" ? "observations" : "challenges"}/a1`,
     );
   });
 }
@@ -292,7 +290,7 @@ test("existing team session can leave account chooser without enrolling again", 
       },
     }),
   );
-  await page.goto("/match/auth/continue?choose=1");
+  await page.goto("/auth/continue?choose=1");
   await page.getByRole("link", { name: "进入已登录队伍的比赛" }).click();
-  await expect(page).toHaveURL("/match/campaigns/l1/challenges");
+  await expect(page).toHaveURL("/campaigns/l1/challenges");
 });

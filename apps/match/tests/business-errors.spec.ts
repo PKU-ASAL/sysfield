@@ -29,7 +29,7 @@ for (const [code, message] of resetCases) {
         json: { error: message, code },
       }),
     );
-    await page.goto("/match/campaigns/l1/challenges/a1");
+    await page.goto("/campaigns/l1/challenges/a1");
     await page.getByLabel("重置原因", { exact: true }).fill("服务异常");
     await page
       .getByRole("button", { name: "提交重置申请", exact: true })

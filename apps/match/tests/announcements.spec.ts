@@ -15,7 +15,7 @@ test("admin can reach announcement form and publish", async ({ page }) => {
     }
     return r.fulfill({ json: { announcements: items } });
   });
-  await page.goto("/match/admin/campaigns/l1");
+  await page.goto("/admin/campaigns/l1");
   await page.getByRole("link", { name: "管理公告" }).click();
   await page.getByLabel("公告标题").fill("赛程安排");
   await page.getByLabel("公告内容").fill("明天开放新赛题");
@@ -29,7 +29,7 @@ test("contestant can read all announcements and sees empty state", async ({
   await page.route("**/announcements", (r) =>
     r.fulfill({ json: { announcements: [] } }),
   );
-  await page.goto("/match/campaigns/l1/challenges");
+  await page.goto("/campaigns/l1/challenges");
   await page.getByRole("link", { name: "公告", exact: true }).click();
   await expect(page.getByText("暂无公告", { exact: true })).toBeVisible();
   await page.route("**/announcements", (r) =>

@@ -4,6 +4,7 @@ import "testing"
 
 func TestGatewayUsesDeploymentAuthenticationMode(t *testing.T) {
 	t.Setenv("SYSFIELD_AUTH_MODE", "local")
+	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
 	cfg, err := loadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -19,6 +20,7 @@ func TestGatewayUsesDeploymentAuthenticationMode(t *testing.T) {
 
 func TestGatewayRequiresExactTrustedBrowserOrigin(t *testing.T) {
 	t.Setenv("SYSFIELD_AUTH_MODE", "local")
+	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
 	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example:8443")
 	cfg, err := loadConfig()
 	if err != nil || cfg.authOrigin != "https://field.example:8443" {
@@ -32,12 +34,10 @@ func TestGatewayRequiresExactTrustedBrowserOrigin(t *testing.T) {
 	}
 }
 
-func TestGrafanaOriginFallsBackToPublicURL(t *testing.T) {
+func TestGatewayRequiresPublicOrigin(t *testing.T) {
 	t.Setenv("SYSFIELD_AUTH_MODE", "oidc")
 	t.Setenv("SYSFIELD_AUTH_ORIGIN", "")
-	t.Setenv("SYSFIELD_PUBLIC_URL", "https://field.example:8443")
-	cfg, err := loadConfig()
-	if err != nil || cfg.authOrigin != "https://field.example:8443" {
-		t.Fatalf("public origin fallback unavailable: %v", err)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("missing public origin accepted")
 	}
 }

@@ -15,12 +15,12 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-} from "@sysfield/ui/card";
-import { Input } from "@sysfield/ui/input";
-import { Textarea } from "@sysfield/ui/textarea";
-import { Button } from "@sysfield/ui/button";
-import { Field, FieldLabel } from "@sysfield/ui/field";
-import { Badge } from "@sysfield/ui/badge";
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Badge } from "@/components/ui/badge";
 import { notify } from "../../lib/notify";
 
 export interface Announcement {

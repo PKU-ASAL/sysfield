@@ -5,7 +5,7 @@
 ## 部署前提
 
 - 明确目标 Linux 宿主、Compose project、绝对数据目录、数据库卷及服务身份。已有实例不能只改 project 名来“迁移”。
-- 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/host-supervisor/agent 镜像。两者必须使用同一已验证版本。
+- 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/host-supervisor/agent 镜像。三者必须使用同一已验证版本。
 - `access` 需要 WireGuard/TUN 与所需网络权限。宿主已有 VPN 或相同接口时先检查冲突；不要在共享主机上运行真实 E2E。
 - 默认启用 `observe`，必须准备固定版本 Tetragon 镜像、内核采集能力及[独立观测盘](../docs/observation-storage.md#观测磁盘安全门槛)。普通目录不能替代专用文件系统。
 - 网络、Docker socket、宿主 PID 和特权挂载见 Compose 的 `x-sysfield-host-access`；这些服务不是普通无特权 Web 容器。
@@ -19,7 +19,7 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-编辑 `.env`，至少核对：实例身份与数据根、HMAC 主密钥、两个数据库、Sysbox 地址及镜像、WireGuard 身份/控制凭据/公开端点、认证模式和管理员初始化参数、观测盘卷标及可观测服务密码。不要将填写后的文件提交到仓库。
+编辑 `.env`，至少核对：实例身份与数据根、HMAC 主密钥、两个数据库、Sysbox 地址及镜像、WireGuard 身份/控制凭据/公开端点、唯一公开 origin、认证模式和管理员初始化参数、观测盘卷标及可观测服务密码。不要将填写后的文件提交到仓库。
 
 | 设置 | 规则 |
 | --- | --- |
@@ -100,7 +100,7 @@ make health
 
 ## 生产入口与可选组件
 
-`images/web.Dockerfile` 构建 Astro website 与比赛 UI，nginx 托管 `/`、`/benchmark/`、`/en/benchmark/` 和 `/match/`，并代理 API。这是兼容的合并部署方式。也可分别部署 website、benchmark、match，公开站点不依赖比赛栈，详见[应用独立部署](../docs/app-deployment.md)。公网入口应使用可信反向代理/TLS 与实际外部 origin；不要将内部观测端口当作公开服务。
+`images/web.Dockerfile` 仅构建比赛 UI，nginx 托管 `/` 并代理认证、API 和观测。不提供旧路径兼容跳转。公开网站与 Benchmark 由 sysevolve-project-page 独立发布，见[应用部署](../docs/app-deployment.md)。公网入口应配置 HTTPS 与实际认证 origin，不改变已有实例身份或数据卷。
 
 - VM 支持默认关闭，启用前阅读 [VM overlay](vm/README.md)，逐项验证匹配的 provider、镜像和制品。
 - 观测压缩由 `archive` profile 显式启用，先阅读[存储维护](../docs/observation-storage.md#本地压缩维护进程)。

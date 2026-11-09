@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { ReactFlow, Background, Controls, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Badge } from "@sysfield/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import type { AssignmentDetail } from "../../types";
 
 export default function EnvironmentTopology({

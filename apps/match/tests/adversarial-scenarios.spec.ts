@@ -53,7 +53,7 @@ async function setup(page: Page, state = "open", cleanup = "complete") {
   );
 }
 async function openAdd(page: Page) {
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: /红队：第一队/ }).click();
   await page.getByRole("button", { name: "添加赛题", exact: true }).click();
   return page.getByRole("dialog", { name: "添加赛题" });
@@ -68,7 +68,7 @@ test("adversarial import only changes the campaign roster", async ({
     body = r.request().postDataJSON();
     await r.fulfill({ json: { version: 2, assignment_ids: [] } });
   });
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await expect(dialog.getByRole("checkbox", { name: /订单服务/ })).toHaveCount(
@@ -132,7 +132,7 @@ test("existing pairs lead to adding scenarios instead of duplicate creation", as
   page,
 }) => {
   await setup(page);
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: "新建对局" }).click();
   const form = page.getByRole("region", { name: "新建对局" });
   await form.getByRole("combobox").nth(0).click();
@@ -166,7 +166,7 @@ for (const state of ["closed", "archived"]) {
     page,
   }) => {
     await setup(page, state);
-    await page.goto("/match/admin/campaigns/l1/matches");
+    await page.goto("/admin/campaigns/l1/matches");
     await expect(page.getByRole("button", { name: "新建对局" })).toBeDisabled();
     await page.getByRole("button", { name: /红队：第一队/ }).click();
     await expect(
@@ -219,7 +219,7 @@ test("re-import changes progress only when the scenario is added back to its Mat
       json: { version, assignment_ids: body.match_ids.length ? ["new"] : [] },
     });
   });
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await expect(
     page.getByRole("button", { name: "从比赛移除", exact: true }),
   ).toHaveCount(1);
@@ -293,7 +293,7 @@ test("adversarial import shows roster-only impact and links to Match allocation"
   page,
 }) => {
   await setup(page);
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await dialog.getByRole("checkbox", { name: /新赛题/ }).check();
@@ -302,7 +302,7 @@ test("adversarial import shows roster-only impact and links to Match allocation"
   );
   await expect(
     dialog.getByRole("link", { name: "前往对局管理" }),
-  ).toHaveAttribute("href", "/match/admin/campaigns/l1/matches");
+  ).toHaveAttribute("href", "/admin/campaigns/l1/matches");
 });
 
 test("Match addition previews fresh progress impact without affecting other Matches", async ({

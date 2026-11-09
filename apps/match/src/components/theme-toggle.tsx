@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 
 import { saveMatchTheme } from "../lib/theme";
 

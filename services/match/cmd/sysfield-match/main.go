@@ -60,7 +60,6 @@ type config struct {
 	wireguardURL           string
 	wireguardControlToken  string
 	prometheusURL          string
-	sysfieldPublicURL      string
 	masterKey              []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL               time.Duration
 	readyTTL               time.Duration
@@ -334,6 +333,9 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, err
 	}
+	if err := configenv.ValidateOrigin(os.Getenv("SYSFIELD_AUTH_ORIGIN")); err != nil {
+		return config{}, err
+	}
 	if mode == "oidc" && os.Getenv("OAUTH_CLIENT_ID") == "" {
 		return config{}, errors.New("OAUTH_CLIENT_ID required in oidc mode")
 	}
@@ -343,9 +345,6 @@ func loadConfig() (config, error) {
 		}
 		if os.Getenv("LOCAL_ADMIN_USERNAME") == "" {
 			return config{}, errors.New("LOCAL_ADMIN_USERNAME required in local mode")
-		}
-		if err := httpapi.ValidLocalOrigin(os.Getenv("SYSFIELD_AUTH_ORIGIN")); err != nil {
-			return config{}, err
 		}
 	}
 	applyTTL, err := time.ParseDuration(getenv("SYSFIELD_APPLY_TTL", "12s"))
@@ -399,7 +398,7 @@ func loadConfig() (config, error) {
 			TokenURL:     getenv("OAUTH_TOKEN_URL", "https://unifiedauth.pku.edu.cn/oauth/token"),
 			UserInfoURL:  getenv("OAUTH_USERINFO_URL", "https://unifiedauth.pku.edu.cn/oauth/userinfo"),
 			JWKSURL:      getenv("OAUTH_JWKS_URL", "https://unifiedauth.pku.edu.cn/api/public/jwks"),
-			RedirectURL:  getenv("OAUTH_REDIRECT_URL", "http://localhost:39888/auth/oauth/callback"),
+			RedirectURL:  os.Getenv("SYSFIELD_AUTH_ORIGIN") + "/auth/oauth/callback",
 			Scope:        getenv("OAUTH_SCOPE", "openid profile email student_id"),
 			StudentIDKey: getenv("OAUTH_STUDENT_ID_KEY", "student_id"), NameKey: getenv("OAUTH_NAME_KEY", "name"), EmailKey: getenv("OAUTH_EMAIL_KEY", "email"), SuperAdminStudentID: os.Getenv("OAUTH_SUPER_ADMIN_STUDENT_ID"),
 			AllowInsecureHTTP: getenv("OAUTH_ALLOW_INSECURE_HTTP", "false") == "true",

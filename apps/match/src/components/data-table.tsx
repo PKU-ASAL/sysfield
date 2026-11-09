@@ -11,9 +11,9 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, X } from "lucide-react";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import { Choice } from "./page";
-import { Input } from "@sysfield/ui/input";
+import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -21,13 +21,13 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@sysfield/ui/table";
+} from "@/components/ui/table";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
-} from "@sysfield/ui/empty";
+} from "@/components/ui/empty";
 
 export type DataTableFilter = {
   id: string;

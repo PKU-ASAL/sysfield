@@ -7,10 +7,10 @@ import { LocalPasswordDialog } from "./local-password-dialog";
 import { PasswordAccountForm } from "./password-form";
 import { TeamTokenForm } from "./team-token-form";
 import { LoginShell } from "../../components/login-shell";
-import { Button } from "@sysfield/ui/button";
-import { Input } from "@sysfield/ui/input";
-import { Field, FieldLabel } from "@sysfield/ui/field";
-import { Skeleton } from "@sysfield/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Failure } from "../../components/page";
 import { useResource } from "../../hooks/use-resource";
 import { useAuthSession, type Membership } from "./session";
@@ -35,9 +35,7 @@ export function AuthContinue() {
     const targetURL = new URL(returnTo || "/", window.location.origin);
     const requested =
       targetURL.origin === window.location.origin
-        ? (targetURL.pathname
-            .replace(/^\/match(?=\/)/, "")
-            .match(/^\/campaigns\/([^/]+)/)?.[1] ??
+        ? (targetURL.pathname.match(/^\/campaigns\/([^/]+)/)?.[1] ??
           targetURL.searchParams.get("campaign"))
         : null;
     targetID = requested ? decodeURIComponent(requested) : null;
@@ -147,7 +145,7 @@ export function AuthContinue() {
                 role="link"
                 render={
                   <a
-                    href={`/auth/oauth/login?return_to=${encodeURIComponent(returnTo.replace(/^\/match(?=\/|$)/, "") || "/")}`}
+                    href={`/auth/oauth/login?return_to=${encodeURIComponent(returnTo || "/")}`}
                   />
                 }
               >
@@ -186,7 +184,7 @@ export function AuthContinue() {
               onClick={async () => {
                 try {
                   await auth.logout();
-                  window.location.assign("/match/");
+                  window.location.assign("/");
                 } catch (e) {
                   setError(e instanceof Error ? e : new Error(String(e)));
                 }
@@ -355,8 +353,8 @@ function CampaignChooser({
                       refresh();
                       window.location.assign(
                         item.mode === "adversarial"
-                          ? "/match/auth/continue?choose=1"
-                          : `/match/campaigns/${encodeURIComponent(item.id)}/challenges`,
+                          ? "/auth/continue?choose=1"
+                          : `/campaigns/${encodeURIComponent(item.id)}/challenges`,
                       );
                     } catch (cause) {
                       onError(

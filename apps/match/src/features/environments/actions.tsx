@@ -10,14 +10,14 @@ import { MoreHorizontal, RotateCcw, Eye } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import { notify } from "../../lib/notify";
 import { Failure } from "../../components/page";
-import { Button } from "@sysfield/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-} from "@sysfield/ui/dropdown-menu";
+} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -25,7 +25,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from "@sysfield/ui/dialog";
+} from "@/components/ui/dialog";
 
 export function EnvironmentActions({
   id,

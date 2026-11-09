@@ -34,7 +34,7 @@ test("copying Agent credentials keeps the notification above the open dialog", a
   await page.route("**/v1/credentials", (route) =>
     route.fulfill({ status: 201, json: { token: "test-agent-token" } }),
   );
-  await page.goto("/match/campaigns/l1/challenges/a1");
+  await page.goto("/campaigns/l1/challenges/a1");
   await page.getByRole("button", { name: "创建凭据" }).click();
   await page.getByRole("button", { name: "复制凭据" }).click();
   await expectToastAboveDialog(page, "已复制");
@@ -47,7 +47,7 @@ test("team creation notification stays clear when another dialog opens", async (
   await page.route("**/v1/campaigns/l1/teams", (route) =>
     route.fulfill({ json: { team_id: "new-team" } }),
   );
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   async function openDialog() {
     await page.getByRole("button", { name: "添加队伍" }).click();
     await page.getByRole("menuitem", { name: "新建队伍" }).click();

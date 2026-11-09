@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import type { CampaignList, SlaEnvironment, SlaResult } from "../../types";
-import { ToggleGroup, ToggleGroupItem } from "@sysfield/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Blank, Choice, Refresh, ResourceState } from "../../components/page";
 import { useResource } from "../../hooks/use-resource";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";

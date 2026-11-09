@@ -6,8 +6,6 @@
     "build": "pnpm -r --if-present build",
     "check": "pnpm -r --if-present check",
     "lint": "pnpm -r --if-present lint",
-    "test:sites": "playwright test --config playwright.sites.config.ts",
-    "test:benchmark": "node --test packages/benchmark/schema/src/index.test.mjs tools/benchmark-publisher/publish.test.mjs",
     "check:docs": "node --test scripts/check_docs_links.test.mjs && node scripts/check_docs_links.mjs"
   },
   "devDependencies": {

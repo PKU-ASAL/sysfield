@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Skeleton } from "@sysfield/ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const Scores = lazy(() => import("../features/dashboards/scoreboard"));
 const Availability = lazy(() => import("../features/dashboards/sla"));

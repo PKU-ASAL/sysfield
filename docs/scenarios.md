@@ -85,7 +85,7 @@ contestant_observation: assignment
 
 归档只重命名目录，不改 bundle 内部内容，不删除已发布 revision、比赛、成绩或观测。旧比赛的 status / down / clean 仍使用原比赛 ID；比赛内退休赛题须走独立的管理员操作与 cleanup 流程。7 个 VM 变体暂不随 Docker 版本自动退役，需逐项核验；恢复当前模板前须补齐制品 digest、准备步骤及 flag、接入、观测、清理验收。
 
-完整问题与优先级见 [2026-10-17 集成审查](reviews/2026-10-17-dev-integration.md)。
+完整问题与优先级见 [2026-10-17 集成审查](archive/reviews/2026-10-17-dev-integration.md)。
 
 
 ## 运行变体与历史版本选择

@@ -12,13 +12,13 @@
 | 部署服务 | [部署指南](../deploy/README.md) → [观测存储](observation-storage.md) → [运维](operations.md) |
 | 组织比赛 | [比赛模型](competition.md) → [比赛运行](campaign.md) |
 | 制作赛题 | [赛题贡献](scenarios.md) → 具体 bundle 的说明 |
-| 发布公开评测 | [组件说明](../packages/benchmark/view/README.md) → [离线发布工具](../tools/benchmark-publisher/README.md) |
+| 公开网站与评测 | 已迁至独立的 `sysevolve-project-page` 仓库 |
 | 升级或排障 | [命名兼容](compatibility.md) → [运维](operations.md) → [API 契约](../services/match/api/sysfield.v1.yaml) |
 
 ## 契约与专项指南
 
 - [比赛 API](../services/match/api/sysfield.v1.yaml)、[Sysbox 契约](../services/match/api/sysbox.v1.yaml)：请求、响应及错误边界。
-- [共享包](../packages/README.md)：目录与依赖方向。
+- [比赛 UI 组件](../apps/match/src/components/ui/README.md)：本地目录、引用与来源。
 - [观测源集成](../integrations/tetragon/README.md)、[采集策略](../deploy/config/tetragon/README.md)：固定版本源与覆盖范围。
 - [VM 部署](../deploy/vm/README.md)、[WireGuard VM 范围](../deploy/vm/README.wireguard.md)：可选部署，不能用默认镜像标签推断能力。
 - [E2E 验收](../tests/e2e/README.md)：与单元/浏览器预览测试不同的宿主要求。
@@ -30,8 +30,8 @@
 | --- | --- | --- |
 | 未来工作 | [roadmap](roadmap/README.md) | 仅记录尚缺能力与验收条件 |
 | 历史方案与证据 | [archive](archive/README.md) | 保留原基线，不直接执行旧命令 |
-| 早期实施记录 | [superpowers](superpowers/README.md)、[reviews](reviews/README.md) | 按原路径保留供追溯，不是现行指南 |
-| 赛事材料 | [doc](doc/README.md) | 宣发/拟议赛制，不等同自动计分实现 |
-| 固定版本讲解 | [架构工作台](sysbox-cyberfield/README.md) | 解释参考基线，不显示实时运行状态 |
+| 早期实施记录 | [归档计划](archive/plans/README.md)、[归档评审](archive/reviews/README.md) | 仅供追溯，不是现行指南 |
+| 赛事材料 | [归档赛事材料](archive/design/event-materials/README.md) | 宣发/拟议赛制，不等同自动计分实现 |
+| 固定版本讲解 | [归档架构工作台](archive/legacy/sysbox-cyberfield/README.md) | 解释参考基线，不显示实时运行状态 |
 
 文档的权威位置和更新规则见[贡献指南](../CONTRIBUTING.md#文档维护)。新增指南需登记到本页；重复内容优先改为链接。

@@ -7,8 +7,8 @@ import { useResource } from "../../hooks/use-resource";
 import type { CampaignScenario, MatchList } from "../../types";
 import { useCampaign } from "./context";
 import { useScenarioChange } from "./scenario-change";
-import { Button } from "@sysfield/ui/button";
-import { Alert, AlertTitle, AlertDescription } from "@sysfield/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +16,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from "@sysfield/ui/dialog";
+} from "@/components/ui/dialog";
 
 export function ScenarioRetireDialog({
   scenario,

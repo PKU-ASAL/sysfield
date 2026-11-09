@@ -77,7 +77,7 @@ test("blue archive CLI downloads canonical tool and minimal scoped token, suppor
         },
       });
   });
-  await page.goto("/match/campaigns/l1/observations/a1");
+  await page.goto("/campaigns/l1/observations/a1");
   await page
     .getByText("命令行导出（大归档 / 断点续传）", { exact: true })
     .click();

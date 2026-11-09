@@ -27,9 +27,7 @@ for (const mode of ["register", "change"] as const) {
       // Keep the form open to exercise corrections and every boundary.
       return route.fulfill({ status: 400, json: { error: "测试请求已收到" } });
     });
-    await page.goto(
-      mode === "register" ? "/match/auth/continue" : "/match/admin",
-    );
+    await page.goto(mode === "register" ? "/auth/continue" : "/admin");
     if (mode === "register") {
       await page.getByRole("button", { name: "注册新账号" }).click();
       await page.getByLabel("用户名", { exact: true }).fill("testuser");

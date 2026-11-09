@@ -12,7 +12,7 @@ test("campaign list archive requires confirmation and keeps errors retryable", a
       ? r.fulfill({ status: 409, json: { error: "状态已变化，请刷新" } })
       : r.fulfill({ json: { archived: true } });
   });
-  await page.goto("/match/admin/campaigns");
+  await page.goto("/admin/campaigns");
   await page.getByRole("button", { name: "春季攻防演练的更多操作" }).click();
   await page.getByRole("menuitem", { name: "归档", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
@@ -47,7 +47,7 @@ test("team token generation confirms rotation and prevents duplicate submission"
       json: { token: "new-team-token", expires_at: "2099-01-01T00:00:00Z" },
     });
   });
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.getByRole("button", { name: "生成 token", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("第一队");
@@ -77,7 +77,7 @@ test("sessions can be revoked after reload without generating a token", async ({
     calls++;
     return r.fulfill({ json: { revoked: true } });
   });
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.reload();
   await page.getByRole("button", { name: "撤销队伍登录 session" }).click();
   const dialog = page.getByRole("alertdialog");
@@ -104,7 +104,7 @@ for (const state of ["draft", "closed", "archived", "expired"]) {
         },
       }),
     );
-    await page.goto("/match/admin/campaigns/l1/participants");
+    await page.goto("/admin/campaigns/l1/participants");
     await expect(page.getByRole("button", { name: "添加队伍" })).toBeDisabled();
     await expect(
       page.getByText(
@@ -137,7 +137,7 @@ test("committed campaigns can enroll before opening, but an open dialog cannot s
     creates++;
     return r.fulfill({ json: {} });
   });
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await expect(page.getByRole("button", { name: "添加队伍" })).toBeEnabled();
   await page.getByRole("button", { name: "添加队伍" }).click();
   await page.getByRole("menuitem", { name: "新建队伍" }).click();
@@ -161,7 +161,7 @@ test("token failure stays in confirmation and retry shows only the successful ne
           json: { token: "retry-token", expires_at: "2099-01-01T00:00:00Z" },
         });
   });
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.getByRole("button", { name: "生成 token", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await dialog.getByRole("button", { name: "确认", exact: true }).click();
@@ -187,7 +187,7 @@ test("roster import preview cannot be submitted after the window closes", async 
     imports++;
     return r.fulfill({ json: {} });
   });
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.getByRole("button", { name: "添加队伍" }).click();
   await page.getByRole("menuitem", { name: "批量导入" }).click();
   const dialog = page.getByRole("dialog");

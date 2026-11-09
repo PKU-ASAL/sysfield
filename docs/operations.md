@@ -13,11 +13,11 @@ make health
 make logs SERVICE=api TAIL=100
 ```
 
-检查其他实例时提供对应 `ENV_FILE=/absolute/path/to/instance.env`；配置文件、project、数据根及数据库卷必须属于同一实例。`make health` 使用配置中的外部站点地址，不代表真实环境或观测事件已完整验收。
+检查其他实例时提供对应 `ENV_FILE=/absolute/path/to/instance.env`；配置文件、project、数据根及数据库卷必须属于同一实例。`make health` 默认使用 `SYSFIELD_AUTH_ORIGIN`，显式 `WEB_URL` 可覆盖健康探测地址，不代表真实环境或观测事件已完整验收。
 
 ## 应用入口与发布范围
 
-既有合并部署的生产前端镜像包含 website 和 match，benchmark 组件随 website 发布。独立部署使用三个应用镜像，可分布在不同服务器，发布范围与命令见[应用部署](app-deployment.md)。构建、浏览器测试和页面维护见[前端指南](frontend.md)。
+生产 Web 镜像只包含比赛 UI，不再构建公开网站或 Benchmark。公开内容独立迁至 sysevolve-project-page，比赛入口继续使用原实例、服务名和数据卷。见[应用部署](app-deployment.md)。
 
 `make deploy` 先构建再更新 `api gateway web`，不重启其依赖。只修改前端时：
 

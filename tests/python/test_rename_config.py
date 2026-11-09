@@ -82,7 +82,7 @@ def test_compose_preserves_explicit_old_volume_names_after_conversion(tmp_path):
     if not shutil.which('docker'): pytest.skip('Docker Compose is required for config validation')
     source = tmp_path / 'old.env'
     output = tmp_path / 'new.env'
-    source.write_text('COMPOSE_PROJECT_NAME=legacy-fixture\nCYBERFIELD_DATA_DIR=/tmp/legacy-fixture-state\nCYBERFIELD_MASTER_KEY=synthetic-master-key-01234567890123456789\nCYBERFIELD_WG_PRIVATE_KEY=' + 'a' * 64 + '\nCYBERFIELD_WG_CONTROL_TOKEN=synthetic-control-token-01234567890123456789\nGRAFANA_ADMIN_PASSWORD=synthetic-password\n')
+    source.write_text('COMPOSE_PROJECT_NAME=legacy-fixture\nCYBERFIELD_DATA_DIR=/tmp/legacy-fixture-state\nCYBERFIELD_MASTER_KEY=synthetic-master-key-01234567890123456789\nCYBERFIELD_WG_PRIVATE_KEY=' + 'a' * 64 + '\nCYBERFIELD_WG_CONTROL_TOKEN=synthetic-control-token-01234567890123456789\nGRAFANA_ADMIN_PASSWORD=synthetic-password\nSYSFIELD_AUTH_ORIGIN=http://127.0.0.1:39888\n')
     convert(source, output)
     env = {key: value for key, value in os.environ.items() if not key.startswith(('CYBERFIELD_', 'SYSFIELD_', 'COMPOSE_'))}
     result = subprocess.run(['docker', 'compose', '--env-file', str(output), '-f', str(ROOT / 'deploy/compose.yaml'), 'config', '--format', 'json'], env=env, capture_output=True, text=True, check=True)

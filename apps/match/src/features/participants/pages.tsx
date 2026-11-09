@@ -25,23 +25,27 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-} from "@sysfield/ui/dialog";
+} from "@/components/ui/dialog";
 import {
   Field,
   FieldGroup,
   FieldLabel,
   FieldDescription,
-} from "@sysfield/ui/field";
-import { Input } from "@sysfield/ui/input";
-import { Button } from "@sysfield/ui/button";
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@sysfield/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@sysfield/ui/tooltip";
+} from "@/components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { CampaignTeam } from "../../types";

@@ -5,7 +5,7 @@ test("partial import retains input and exposes row failures", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.getByRole("button", { name: "添加队伍" }).click();
   await page.getByRole("menuitem", { name: "批量导入" }).click();
   await page.getByLabel("队伍名单").fill("2000010001,张三\n2000010002,李四");
@@ -32,7 +32,7 @@ test("roster preview uses the server CSV parser", async ({ page }) => {
       json: { rows: [{ id: "1001", name: "Ada, Lovelace" }] },
     });
   });
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.getByRole("button", { name: "添加队伍" }).click();
   await page.getByRole("menuitem", { name: "批量导入" }).click();
   await page
@@ -55,7 +55,7 @@ test("competition code stays visible after reload and resets explicitly", async 
     code = "alpha-basil-crane-delta";
     return route.fulfill({ json: { access_code: code, configured: true } });
   });
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await expect(
     page.getByRole("textbox", { name: "比赛码", exact: true }),
   ).toHaveValue(code);
@@ -77,7 +77,7 @@ test("committed campaign environments are shown as waiting for kickoff", async (
   await page.route("**/v1/campaigns/l1", (route) =>
     route.fulfill({ json: { ...campaign, state: "committed" } }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await expect(page.getByText("待开赛", { exact: true })).toHaveCount(
     assignments.length * 2,
   );
@@ -90,7 +90,7 @@ test("open campaign shows four environment preparation metric cards", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const summary = page.getByRole("region", { name: "环境准备" });
   await expect(summary.locator('[data-slot="card"]')).toHaveCount(4);
   for (const [label, value] of [
@@ -127,7 +127,7 @@ test("environment preparation summary includes non-timeout failures", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const summary = page.getByRole("region", { name: "环境准备" });
   await expect(summary.getByText("失败", { exact: true })).toBeVisible();
   await expect(summary.getByText("1", { exact: true })).toBeVisible();
@@ -143,7 +143,7 @@ test("unavailable enrollment rejects the import with one message", async ({
       json: { error: "比赛当前不接受报名" },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/participants");
   await page.getByRole("button", { name: "添加队伍" }).click();
   await page.getByRole("menuitem", { name: "批量导入" }).click();
   await page.getByLabel("队伍名单").fill("2000010001,张三\n2000010002,李四");

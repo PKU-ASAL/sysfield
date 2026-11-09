@@ -5,9 +5,9 @@ import { FolderUp, Trash2 } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import type { ScenarioList, RemoveScenariosResult } from "../../types";
 import { notify } from "../../lib/notify";
-import { Button } from "@sysfield/ui/button";
-import { Card, CardHeader, CardTitle, CardContent } from "@sysfield/ui/card";
-import { Alert, AlertTitle, AlertDescription } from "@sysfield/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { ScenarioImportDialog, ScenarioRemoveDialog } from "./scenario-dialogs";
 
 export function ScenarioCatalog() {

@@ -1,5 +1,0 @@
-/* Explicit composition order; edit component rules in the adjacent directory. */
-@import "./styles/layout.css";
-@import "./styles/scene.css";
-@import "./styles/agent.css";
-@import "./styles/provenance.css";

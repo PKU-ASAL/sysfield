@@ -64,7 +64,7 @@ test("running campaign imports scenarios into selected Matches", async ({
     version++;
     await r.fulfill({ json: { version, assignment_ids: ["new-a"] } });
   });
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
@@ -100,7 +100,7 @@ for (const policy of ["keep", "hide"]) {
       retired = [{ ...campaign.scenarios[1], cleanup_state: "pending" }];
       await r.fulfill({ json: { version: 2, assignment_ids: ["a2"] } });
     });
-    await page.goto("/match/admin/campaigns/l1/challenges");
+    await page.goto("/admin/campaigns/l1/challenges");
     await page
       .getByRole("row")
       .filter({ hasText: "订单服务" })
@@ -137,7 +137,7 @@ test("active team blocks removal and preserves the scenario", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "移除赛题" }).first().click();
   const dialog = page.getByRole("dialog", { name: "移除 边界门户？" });
   await dialog.getByRole("button", { name: "确认移除" }).click();
@@ -156,7 +156,7 @@ for (const state of ["committed", "open", "closed", "archived"]) {
     await page.route("**/v1/campaigns/l1", (r) =>
       r.fulfill({ json: { ...campaign, state } }),
     );
-    await page.goto("/match/admin/campaigns/l1/challenges");
+    await page.goto("/admin/campaigns/l1/challenges");
     if (["committed", "open"].includes(state)) {
       await expect(
         page.getByRole("button", { name: "导入赛题" }),
@@ -212,7 +212,7 @@ test("re-import can start fresh and lost responses reuse the operation key", asy
     requests.push(r.request().postDataJSON());
     await r.fulfill({ status: 503, json: { error: "服务暂不可用" } });
   });
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
@@ -243,7 +243,7 @@ test("unfinished cleanup prevents selecting a retired revision", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   await expect(
     page.getByRole("dialog").getByRole("checkbox", { name: /订单服务/ }),
@@ -253,7 +253,7 @@ test("new campaign selects global revisions without global management actions", 
   page,
 }) => {
   await mock(page);
-  await page.goto("/match/admin/campaigns/new");
+  await page.goto("/admin/campaigns/new");
   await expect(page.getByLabel("名称", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "导入赛题" })).toHaveCount(0);
 });
@@ -279,7 +279,7 @@ test("cleanup remains in the scenario table without a separate removed list", as
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   const row = page.getByRole("row").filter({ hasText: "边界门户" });
   await expect(row.getByRole("status")).toHaveText("移除中…");
   await expect(row.getByRole("button", { name: "移除赛题" })).toHaveCount(0);
@@ -320,7 +320,7 @@ test("history options depend on selected scenarios and target Matches", async ({
     await r.fulfill({ json: { version: 2, assignment_ids: [] } });
   });
   // rev-2 is already back in the campaign, but m1 still has its retired environment.
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
@@ -346,7 +346,7 @@ test("first-time imports have concise allocation labels without history controls
   await page.route("**/v1/campaigns/l1", (r) =>
     r.fulfill({ json: { ...campaign, scenarios: [campaign.scenarios[0]] } }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await expect(dialog.getByRole("group", { name: "分配队伍" })).toBeVisible();
@@ -397,7 +397,7 @@ test("campaign without Matches hides allocation and still imports for future enr
     body = r.request().postDataJSON();
     await r.fulfill({ json: { version: 2, assignment_ids: [] } });
   });
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
@@ -428,7 +428,7 @@ test("pending removal keeps its ordinal and disappears after cleanup polling", a
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   const rows = page.getByRole("table").getByRole("row");
   await expect(rows.nth(1).getByRole("cell").first()).toHaveText("边界门户");
   await expect(
@@ -469,7 +469,7 @@ test("adversarial import is keyboard accessible and fits a narrow dialog", async
       json: { scenarios: [{ revision_id: "rev-2", name: longName }] },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
   const checkbox = dialog.getByRole("checkbox", {
@@ -502,7 +502,7 @@ for (const blueTeam of [undefined, "blue"]) {
         },
       }),
     );
-    await page.goto("/match/admin/campaigns/l1/challenges");
+    await page.goto("/admin/campaigns/l1/challenges");
     await page.getByRole("button", { name: "导入赛题" }).click();
     const dialog = page.getByRole("dialog", { name: "导入赛题" });
     await dialog.getByRole("checkbox", { name: /边界门户/ }).check();
@@ -571,7 +571,7 @@ test("retirement previews only current environments and links server blockers", 
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "移除赛题" }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("影响 2 个对局、2 个当前环境");
@@ -581,7 +581,7 @@ test("retirement previews only current environments and links server blockers", 
   await dialog.getByRole("button", { name: "确认移除" }).click();
   await expect(
     dialog.getByRole("link", { name: /查看环境 a1/ }),
-  ).toHaveAttribute("href", "/match/admin/campaigns/l1/environments/a1");
+  ).toHaveAttribute("href", "/admin/campaigns/l1/environments/a1");
 });
 
 test("retirement cannot submit an unknown impact when matches fail to load", async ({
@@ -591,7 +591,7 @@ test("retirement cannot submit an unknown impact when matches fail to load", asy
   await page.route("**/v1/campaigns/l1/matches", (r) =>
     r.fulfill({ status: 503, json: { error: "读取失败" } }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "移除赛题" }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "确认移除" })).toBeDisabled();
@@ -605,7 +605,7 @@ test("offensive import distinguishes roster-only and selected Match environments
   await page.route("**/v1/campaigns/l1", (r) =>
     r.fulfill({ json: { ...campaign, scenarios: [campaign.scenarios[0]] } }),
   );
-  await page.goto("/match/admin/campaigns/l1/challenges");
+  await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("checkbox", { name: /订单服务/ }).check();

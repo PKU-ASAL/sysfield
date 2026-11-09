@@ -1,5 +1,5 @@
 import { errorMessage } from "./errors";
-import { toast } from "@sysfield/ui/toast";
+import { toast } from "@/components/ui/toast";
 
 // 统一的轻量通知入口：包装 shadcn base 的 toast manager，签名与旧 useToast
 // 返回的 (message, kind) 兼容，kind "ok" 映射 success、其余映射 error。

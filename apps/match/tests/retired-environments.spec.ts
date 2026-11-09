@@ -52,7 +52,7 @@ test("removed environment explains legacy abandonment as removal rather than cam
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/old");
+  await page.goto("/admin/campaigns/l1/environments/old");
   await expect(
     page.getByText("赛题已移除，环境准备已终止。", { exact: true }).first(),
   ).toBeVisible();
@@ -85,7 +85,7 @@ test("genuine archive and runtime failures remain failures without exposing inte
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments/old");
+  await page.goto("/admin/campaigns/l1/environments/old");
   await expect(page.getByText("操作失败", { exact: true })).toBeVisible();
   await expect(
     page.getByText(/campaign archived before assignment completed/),
@@ -133,7 +133,7 @@ test("removed environments are hidden and history does not change readiness", as
   page,
 }) => {
   await setup(page);
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const summary = page.getByRole("region", { name: "环境准备" });
   await expect(summary.getByText("2 / 2", { exact: true })).toBeVisible();
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(3);
@@ -169,7 +169,7 @@ test("Match lists exclude retired environments and inactive ready outcomes", asy
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   const group = page.getByRole("button", { name: /第一队.*2 道题 · 1 就绪/ });
   await expect(group).toBeVisible();
   await group.click();
@@ -226,7 +226,7 @@ for (const state of ["open", "committed"]) {
         },
       }),
     );
-    await page.goto("/match/admin/campaigns/l1/environments/old");
+    await page.goto("/admin/campaigns/l1/environments/old");
     await expect(page.getByText("已移除的门户", { exact: true })).toBeVisible();
     await expect(page.getByText("已移除", { exact: true })).toBeVisible();
     await expect(page.getByText("准备截止", { exact: false })).toHaveCount(0);
@@ -280,7 +280,7 @@ test("retirement excludes stale ready, failed and queued records from all metric
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const summary = page.getByRole("region", { name: "环境准备" });
   await expect(summary.getByText("1 / 2", { exact: true })).toBeVisible();
   await expect(summary.getByText("0", { exact: true })).toHaveCount(3);
@@ -307,7 +307,7 @@ test("re-imported revisions keep distinct history rows and names", async ({
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(3);
   await page.getByRole("checkbox", { name: "显示已移除环境" }).check();
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
@@ -329,7 +329,7 @@ test("re-imported revisions keep distinct history rows and names", async ({
       .click();
     await expect(
       page.getByRole("menuitem", { name: "查看详情" }),
-    ).toHaveAttribute("href", `/match/admin/campaigns/l1/environments/${id}`);
+    ).toHaveAttribute("href", `/admin/campaigns/l1/environments/${id}`);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menuitem", { name: "查看详情" })).toHaveCount(
       0,
@@ -363,7 +363,7 @@ test("Matches with only retired environments keep an empty current inventory", a
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: /第一队.*0 道题 · 0 就绪/ }).click();
   await expect(page.getByText("暂无环境", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "查看环境" })).toHaveCount(0);
@@ -408,7 +408,7 @@ test("retired memberships do not disable re-imported revisions in pairing creati
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/matches");
+  await page.goto("/admin/campaigns/l1/matches");
   await page.getByRole("button", { name: "新建对局" }).click();
   await page.locator('[data-slot="select-trigger"]').first().click();
   await page.getByRole("option", { name: "第一队" }).click();
@@ -431,7 +431,7 @@ test("competitor Match page hides removed scenarios even in a stale response", a
       },
     }),
   );
-  await page.goto("/match/campaigns/l1/challenges");
+  await page.goto("/campaigns/l1/challenges");
   await expect(
     page.getByText("边界门户", { exact: true }).first(),
   ).toBeVisible();
@@ -455,7 +455,7 @@ test("preparation uses the current roster when an obsolete assignment lacks a re
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await expect(
     page
       .getByRole("region", { name: "环境准备" })
@@ -485,7 +485,7 @@ test("preparation distinguishes scenario count from team environment count", asy
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const summary = page.getByRole("region", { name: "环境准备" });
   await expect(summary.getByText("1 / 3", { exact: true })).toBeVisible();
   await expect(
@@ -518,9 +518,9 @@ test("removed competitor routes cannot open challenge or observation workspaces"
     )
       requests.push(r.url());
   });
-  await page.goto("/match/campaigns/l1/challenges/old");
+  await page.goto("/campaigns/l1/challenges/old");
   await expect(page.getByText("没有参赛席位", { exact: true })).toBeVisible();
-  await page.goto("/match/campaigns/l1/observations/old-blue");
+  await page.goto("/campaigns/l1/observations/old-blue");
   await expect(page.getByText("没有观测席位", { exact: true })).toBeVisible();
   expect(requests).toEqual([]);
 });
@@ -561,7 +561,7 @@ test("polling removes a scenario from current metrics while retaining completed 
       },
     }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   const summary = page.getByRole("region", { name: "环境准备" });
   await expect(summary.getByText("3 / 3", { exact: true })).toBeVisible();
   stage = 1;
@@ -608,11 +608,11 @@ test("late assignment responses cannot populate another campaign", async ({
   await page.route("**/v1/campaigns/l2/assignments", (r) =>
     r.fulfill({ json: { assignments: [] } }),
   );
-  await page.goto("/match/admin/campaigns/l1/environments");
+  await page.goto("/admin/campaigns/l1/environments");
   await started;
   await page.getByRole("button", { name: /春季攻防演练.*比赛/ }).click();
   await page.getByRole("menuitem", { name: /夏季演练/ }).click();
-  await expect(page).toHaveURL("/match/admin/campaigns/l2/environments");
+  await expect(page).toHaveURL("/admin/campaigns/l2/environments");
   await expect(page.getByText("暂无环境", { exact: true })).toBeVisible();
   const received = page.waitForResponse((r) =>
     r.url().endsWith("/v1/campaigns/l1/assignments"),

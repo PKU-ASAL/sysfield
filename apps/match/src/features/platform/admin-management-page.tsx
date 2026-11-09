@@ -12,10 +12,10 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-} from "@sysfield/ui/card";
-import { Badge } from "@sysfield/ui/badge";
-import { Button } from "@sysfield/ui/button";
-import { Input } from "@sysfield/ui/input";
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 interface AdminRow {
   student_id: string;

@@ -5,8 +5,8 @@ import { useCampaign } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
 import type { ImportTeamsResult, PreviewTeamsResult } from "../../types";
 import { Failure } from "../../components/page";
-import { Alert, AlertTitle, AlertDescription } from "@sysfield/ui/alert";
-import { Button } from "@sysfield/ui/button";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -14,9 +14,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-} from "@sysfield/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@sysfield/ui/field";
-import { Input } from "@sysfield/ui/input";
+} from "@/components/ui/dialog";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
   Table,
   TableHeader,
@@ -24,8 +24,8 @@ import {
   TableRow,
   TableHead,
   TableCell,
-} from "@sysfield/ui/table";
-import { Textarea } from "@sysfield/ui/textarea";
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 
 export function ImportDialog({
   open,
