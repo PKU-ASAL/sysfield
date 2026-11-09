@@ -352,3 +352,23 @@ def test_generated_prometheus_config_readable_with_private_umask(tmp_path):
         os.umask(mask)
     assert stat.S_IMODE(target.stat().st_mode) == 0o644
     assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
+
+
+def test_recovery_preserves_explicit_agent_identity_without_inheritance(tmp_path,monkeypatch):
+    monkeypatch.setenv('SYSBOX_AGENT_ID','production-do-not-use')
+    stack=Stack.create(tmp_path)
+    assert stack.environment()['SYSBOX_AGENT_ID']=='e2e-'+stack.project
+    stack.agent_id='restored-test-agent'
+    assert stack.environment()['SYSBOX_AGENT_ID']=='restored-test-agent'
+
+
+def test_prepared_observation_mount_rejects_identity_or_mount_changes(tmp_path,monkeypatch):
+    stack=Stack.create(tmp_path,profiles=('observe',))
+    target=tmp_path/'state/campaigns';target.mkdir(parents=True)
+    marker=target/'.sysfield-observation-volume';marker.write_text(stack.observation_volume_id+'\n')
+    stack.observation_mounted=True
+    monkeypatch.setattr(Path,'is_mount',lambda self:self==target)
+    stack.prepare_observation_storage()
+    marker.write_text('different\n')
+    with pytest.raises(RuntimeError,match='identity changed'):
+        stack.prepare_observation_storage()

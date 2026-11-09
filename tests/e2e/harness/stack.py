@@ -110,6 +110,7 @@ class Stack:
     reconcile_workers: int = 1
     observation_volume_id: str = ""
     observation_mounted: bool = False
+    agent_id: str | None = None
 
     @classmethod
     def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("access",), vm: bool = False) -> "Stack":
@@ -153,7 +154,7 @@ class Stack:
                 "SYSBOX_API_HOST_ADDR": "127.0.0.1",
                 "SYSBOX_POSTGRES_HOST_PORT": str(self.ports['sysbox_postgres']),
                 "SYSBOX_AGENT_API": f"http://127.0.0.1:{self.ports['sysbox']}",
-                "SYSBOX_AGENT_ID": f"e2e-{self.project}",
+                "SYSBOX_AGENT_ID": self.agent_id or f"e2e-{self.project}",
                 "SYSBOX_AGENT_SUBSTRATES": "docker",
                 "SYSBOX_API_TOKEN": "",  # Dedicated local E2E API; never inherit production token.
                 "SYSFIELD_WG_ENDPOINT": f"127.0.0.1:{self.ports['wg_data']}",
@@ -268,6 +269,12 @@ class Stack:
 
     def prepare_observation_storage(self) -> None:
         """Provision real, run-owned dedicated storage; never bypass the gate."""
+        target = self.artifact_dir / 'state/campaigns'
+        if self.observation_mounted:
+            marker = target / '.sysfield-observation-volume'
+            if not target.is_mount() or not marker.is_file() or marker.read_text().strip() != self.observation_volume_id:
+                raise RuntimeError('owned observation mount/identity changed')
+            return
         root_text = os.environ.get('E2E_OBSERVATION_STORAGE_ROOT', '')
         if not root_text:
             raise RuntimeError('observe E2E requires E2E_OBSERVATION_STORAGE_ROOT on a dedicated disk')

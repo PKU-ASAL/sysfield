@@ -112,6 +112,8 @@ def test_offline_backup_restores_scores_identities_observations_and_new_competit
   target=Stack.create(tmp_path/'target',profiles=OBSERVABILITY_PROFILES)
   # Preserve deployment cryptographic identity and OIDC origin; source is stopped.
   target.ports=dict(source.ports)
+  target.agent_id=source.environment()['SYSBOX_AGENT_ID']
+  target.observation_volume_id=source.observation_volume_id
   snapshot=json.loads((backup/'containers.private.json').read_text())['containers']
   def config_env(service):
    container=next(c for c in snapshot if c['Config']['Labels'].get('com.docker.compose.service')==service)
@@ -121,16 +123,40 @@ def test_offline_backup_restores_scores_identities_observations_and_new_competit
   target.private_key=config_env('access')['SYSFIELD_WG_PRIVATE_KEY']
   target.artifact_dir.mkdir(parents=True,mode=0o700)
   data=target.artifact_dir/'state'
-  extract_state(backup/'sysbox.tar',data/'sysbox')
-  extract_state(backup/'campaigns.tar',data/'campaigns')
-  # Loki itself is deliberately rebuilt empty: only copied delivery offsets reset.
-  reset_loki_checkpoints(data/'campaigns/observations')
-  assert file_hash(data/'sysbox/agent/identity.json')==file_hash(source.artifact_dir/'state/sysbox/agent/identity.json')
+  # Restore all current signed-host state, not the obsolete sysbox/agent path.
+  protected=('sysbox-security','sysbox-agent','sysbox-host')
+  original={name:{str(p.relative_to(source.artifact_dir/'state'/name)):file_hash(p)
+                  for p in (source.artifact_dir/'state'/name).rglob('*') if p.is_file()}
+            for name in protected}
+  assert all(original.values())
+  for name in ('sysbox',*protected,'observation-consumers','exports'):
+   archive=backup/(name+'.tar')
+   if archive.exists():extract_state(archive,data/name)
+  # Mount BEFORE extraction: do not hide restored data or write archives to rootfs.
+  target.prepare_observation_storage()
+  (data/'campaigns/.sysfield-observation-volume').unlink()
+  extract_state(backup/'campaigns.tar',data/'campaigns',existing_empty=True)
+  assert (data/'campaigns/.sysfield-observation-volume').read_text().strip()==target.observation_volume_id
+  # Only the copied delivery offsets reset; Loki is deliberately rebuilt empty.
+  reset_loki_checkpoints(data/'observation-consumers')
+  for name in protected:
+   assert original[name]=={str(p.relative_to(data/name)):file_hash(p)
+                           for p in (data/name).rglob('*') if p.is_file()}
   target._compose('up','-d','--wait','postgres','sysbox-postgres')
   pg_restore(target,'postgres',backup/'postgres.dump')
   pg_restore(target,'sysbox-postgres',backup/'sysbox-postgres.dump')
   restored_tokens(target,backup)
+  if (backup/'process-exporter-state').exists():
+   target._compose('up','--no-start','--no-deps','--build','process-exporter')
+   exporter=target._compose('ps','-a','-q','process-exporter',capture_output=True).stdout.strip()
+   assert exporter
+   subprocess.run(['docker','cp','-a',str(backup/'process-exporter-state')+'/.',exporter+':/var/lib/process-exporter'],check=True,capture_output=True)
   target.start();wait_sensor(target)
+  for name in protected:
+   for relative,digest in original[name].items():
+    # Operational leases advance, but enrollment identity and authority may not.
+    if name=='sysbox-security' or (name=='sysbox-agent' and relative=='identity.json'):
+     assert file_hash(data/name/relative)==digest
   cid=target._compose('ps','-q','api',capture_output=True).stdout.strip()
   for folder,file in [('service-tokens','sampler'),('observation-identity','token')]:
    restored=target.artifact_dir/('verified-'+file)

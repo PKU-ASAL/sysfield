@@ -54,3 +54,21 @@ def test_restore_preserves_valid_internal_relative_symlink(tmp_path):
     helper().extract_state(archive,tmp_path/'target')
     assert (tmp_path/'target/current').is_symlink()
     assert (tmp_path/'target/current').read_bytes()==b'x'
+
+
+def test_restore_into_empty_mount_root_requires_explicit_opt_in(tmp_path):
+    archive=tmp_path/'state.tar'
+    with tarfile.open(archive,'w') as tar:
+        item=tarfile.TarInfo('identity');item.size=1;tar.addfile(item,io.BytesIO(b'x'))
+    target=tmp_path/'target';target.mkdir()
+    helper().extract_state(archive,target,existing_empty=True)
+    assert (target/'identity').read_bytes()==b'x'
+    with pytest.raises(ValueError,match='not empty'):
+        helper().extract_state(archive,target,existing_empty=True)
+
+
+def test_restore_rejects_symlink_even_with_empty_opt_in(tmp_path):
+    real=tmp_path/'real';real.mkdir()
+    link=tmp_path/'link';link.symlink_to(real,target_is_directory=True)
+    with pytest.raises(ValueError,match='symlink'):
+        helper().extract_state(tmp_path/'missing.tar',link,existing_empty=True)
