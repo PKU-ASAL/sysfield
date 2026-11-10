@@ -144,7 +144,7 @@ test-browser: ## 构建前端并运行浏览器测试
 e2e-flow: ## 核心主链路 E2E：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
 	$(PYTHON) -m pytest tests/e2e/test_flow.py -v
 
-e2e-closed-loop: ## 单套件闭环 E2E：CLI 导入→三题切换→解题→蓝队观测/导出→归档清理（需 Sysbox/Tetragon）
+e2e-closed-loop: ## 单套件闭环 E2E：CLI 导入→邀请认证→双红队三题切换/全队检查点→蓝队观测导出→凭据重置→归档清理（需 Sysbox/Tetragon；建议 ≥2 worker）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_closed_loop.py -v
 

@@ -4,15 +4,15 @@
 
 部署复用 `deploy/compose.yaml`，测试 overlay 为 `tests/e2e/compose.override.yaml`，配置为 `tests/e2e/env/e2e.env`。需要支持 `!override` 的 Compose。测试只使用明确归属的隔离实例，不能继承生产状态或与另一组数据面并行运行。
 
-全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
-开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
+全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 邀请激活队伍 → 发布赛题 →
+建赛/组队 → 开赛 → 选手接入 → 解题提交 → 计分/排行榜/检查点 → 归档 → 清理校验。
 
 ## 套件总览
 
 | 套件 | 文件 | 入口 | 内容 | 依赖 / CI |
 |------|------|------|------|-----------|
 | `e2e-flow` | `test_flow.py` | `make test SUITE=e2e-flow` | 核心主链路 + ready A→B→A 恢复（2 用例） | Docker/Sysbox/WireGuard；**CI 阻断** |
-| `e2e-closed-loop` | `test_closed_loop.py` | `make test SUITE=e2e-closed-loop` | 真实 CLI 导入 → 三题切换 → 蓝队观测/导出 → 归档清理 | 另需 Tetragon + `E2E_OBSERVATION_*`；手动 |
+| `e2e-closed-loop` | `test_closed_loop.py` | `make test SUITE=e2e-closed-loop` | 真实 CLI 导入 → 邀请认证 → 双红队三题切换 → 全队检查点/分页/CSV → 蓝队观测/导出 → 凭据重置 → 归档清理 | 另需 Tetragon + `E2E_OBSERVATION_*`；至少 2 worker；手动 |
 | `e2e-access` | `test_access.py` | `make test SUITE=e2e-access` | 数据面重启恢复、跨队 API 隔离、放宽配置仍隔离（3 用例） | 同 flow；**CI 阻断** |
 | `e2e-boundaries` | `test_boundaries.py` | `make test SUITE=e2e-boundaries` | entry-only、admin-only、未开赛/过期窗口、失败 Apply 所有权（6 用例） | 同 flow；手动 |
 | `e2e-observability` | `test_observability.py` | `make test SUITE=e2e-observability` | Tetragon/文件/Loki/网关/进程指标与恢复（10 用例） | 内核 BTF + 特权采集；**CI 阻断** |
@@ -46,9 +46,22 @@
 | `test_prequeue_ab.py` | `E2E_SOAK=1` + `E2E_PREQUEUE_VARIANT` | 前后对照的来源 CPU/证据 |
 | `test_soak.py` | `E2E_SOAK=1` | 10 队 / 30 分钟生命周期 soak |
 
+### `e2e-closed-loop` 阶段
+
+一次真实 campaign 串行覆盖：
+
+1. 真实 CLI 导入，两次相同导入返回同一 revision。
+2. 队伍邀请：预览 → Origin 校验 → 单次激活；重放激活和消耗后预览返回 409。
+3. 开赛前登录、无 CSRF 写请求 403、非管理员读取队伍进度 401/403。
+4. 两支红队各切换三道题并解首目标；逐 Assignment 断言选手 `/progress`。
+5. 管理员 `team-progress`：四队、逐题泳道、分页、搜索、CSV 和蓝队 observer 投影。每队自身 Match 有 3 条红队泳道；observer 行额外展示配对红队的 3 条泳道。红队泳道期望 5 个目标、3 个完成、总分 300；观察者自身泳道保持 0/5（其红队环境不激活）。
+6. 蓝队观测、跨 Match 观测 403、NDJSON 导出与游标续传。
+7. 管理员重置红队访问凭据：旧 token、session 和 Agent token 失效，新邀请/新 token 后成绩与检查点保留；单独撤销 session 不影响长期 token。
+8. 归档并校验无 topology/容器/租约/包/网段残留。
+
 ## 运行
 
-以下套件需要 root、空闲 `cfwg0`、显式已验证 `SYSBOX_IMAGE`，并且必须在同一宿主串行运行。观测套件还需 `E2E_OBSERVATION_SOURCE_IMAGE` 指向已构建的 sensor 镜像；`e2e-closed-loop`、`e2e-offensive-full`、`e2e-observation-export` 等 `observe` profile 套件另需 `E2E_OBSERVATION_STORAGE_ROOT` 指向专用磁盘目录。`PYTHON` 可指向已安装 pytest 的解释器。
+以下套件需要 root、空闲 `cfwg0`、显式已验证 `SYSBOX_IMAGE`，并且必须在同一宿主串行运行。观测套件还需 `E2E_OBSERVATION_SOURCE_IMAGE` 指向已构建的 sensor 镜像；`e2e-closed-loop`、`e2e-offensive-full`、`e2e-observation-export` 等 `observe` profile 套件另需 `E2E_OBSERVATION_STORAGE_ROOT` 指向专用磁盘目录。`e2e-closed-loop` 同时维护两支红队的活跃环境，建议 `E2E_RECONCILE_WORKERS` 至少为 2（Makefile 默认 4）；更小的值只会让收敛串行、运行时间变长。`PYTHON` 可指向已安装 pytest 的解释器。
 
 ```sh
 make test SUITE=e2e-flow
@@ -115,6 +128,8 @@ tests/e2e/
 | `report.py` | stage 记录与脱敏 |
 | `wait.py` | 唯一轮询原语（truthy、瞬时错误重试、超时消息） |
 | `export.py` | 有界 NDJSON 观测导出：chunk/checkpoint/cursor/snapshot 规则 |
+| `progress.py` | 管理员队伍检查点分页/搜索/CSV 与选手逐题进度 |
+| `invitations.py` | 邀请预览、单次核销与 Origin 边界 |
 | `assignments.py` | 选手 assignment 就绪等待与 flag 提交 |
 | `scoreboard.py` | 排行榜行/分数查询 |
 | `observability.py` | Tetragon/Loki/文件/Prometheus 探针（复用 `wait.py`） |
