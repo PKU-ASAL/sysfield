@@ -52,6 +52,8 @@ import type { CampaignTeam } from "../../types";
 
 export function ParticipantsPage() {
   const { campaign, refresh } = useCampaign();
+  const [renaming, setRenaming] = useState<CampaignTeam>();
+  const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [name, setName] = useState("");
@@ -114,6 +116,18 @@ export function ParticipantsPage() {
             <span className="font-medium">
               {row.original.name || row.original.id}
             </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`修改 ${row.original.name || row.original.id}队名`}
+              onClick={() => {
+                setRenaming(row.original);
+                setNewName(row.original.name);
+                setError(undefined);
+              }}
+            >
+              修改队名
+            </Button>
             <p className="text-xs text-muted-foreground">
               {row.original.activated ? "已激活" : "待激活"}
               {row.original.email ? ` · ${row.original.email}` : ""}
@@ -369,6 +383,56 @@ export function ParticipantsPage() {
             {error && <Failure error={error} />}
             <Button type="submit" disabled={!!pending || !!enrollmentReason}>
               {pending ? "创建中…" : "创建队伍"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={!!renaming}
+        onOpenChange={(open) => {
+          if (!open && !pending) setRenaming(undefined);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>修改队名</DialogTitle>
+            <DialogDescription>
+              仅修改展示名称；队伍 ID、成绩、席位和环境不变。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!renaming || pending) return;
+              setPending("rename");
+              setError(undefined);
+              try {
+                await adminApi.patch(
+                  `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(renaming.id)}`,
+                  { name: newName.trim(), expected_name: renaming.name },
+                );
+                setRenaming(undefined);
+                refresh();
+                notify("队名已更新");
+              } catch (e) {
+                setError(e instanceof Error ? e : new Error(String(e)));
+              } finally {
+                setPending(undefined);
+              }
+            }}
+          >
+            <Field>
+              <FieldLabel htmlFor="rename-team">队名</FieldLabel>
+              <Input
+                id="rename-team"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+            </Field>
+            {error && <Failure error={error} />}
+            <Button type="submit" disabled={!!pending || !newName.trim()}>
+              保存队名
             </Button>
           </form>
         </DialogContent>

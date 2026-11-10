@@ -1,3 +1,4 @@
+import { TeamProgress } from "../participants/team-progress";
 import EnvironmentResources from "../environments/resources";
 import { useEffect, useState } from "react";
 import { Tabs } from "@base-ui/react/tabs";
@@ -101,6 +102,12 @@ export function DashboardEntry({
               成绩排名
             </Tabs.Tab>
             <Tabs.Tab
+              value="progress"
+              className="rounded-md px-3 py-2 data-active:bg-muted"
+            >
+              队伍进度
+            </Tabs.Tab>
+            <Tabs.Tab
               value="resources"
               className="rounded-md px-3 py-2 data-active:bg-muted"
             >
@@ -109,6 +116,9 @@ export function DashboardEntry({
           </Tabs.List>
           <Tabs.Panel value="scores" className="pt-4">
             <ScoreboardView campaignId={id} />
+          </Tabs.Panel>
+          <Tabs.Panel value="progress" className="pt-4">
+            <TeamProgress key={id} />
           </Tabs.Panel>
           <Tabs.Panel value="resources" className="pt-4">
             <EnvironmentResources campaignId={id} />

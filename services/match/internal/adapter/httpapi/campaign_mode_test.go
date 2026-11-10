@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"net/http/httptest"
 	"testing"
 
@@ -62,4 +64,24 @@ func TestCampaignDetailPreservesActiveAndRetiredScenarioOrdinals(t *testing.T) {
 	require.Equal(t, 4, body.Scenarios[0].Ordinal)
 	require.Len(t, body.RetiredScenarios, 1)
 	require.Equal(t, 2, body.RetiredScenarios[0].Ordinal)
+}
+
+func TestCampaignContactDetailsAreAdministratorOnly(t *testing.T) {
+	server := &Server{campaigns: scenarioOrdinalReader{detail: campaignquery.Detail{Campaign: campaign.Campaign{ID: "camp"}, Teams: []campaignquery.Team{{ID: "team", Name: "Visible", Email: "private@example.com", UserID: "private-user", Activated: true}}}}}
+	for _, admin := range []bool{false, true} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.SetPathValue("campaign_id", "camp")
+		if admin {
+			r = r.WithContext(authentication.WithPrincipal(r.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}))
+		}
+		w := httptest.NewRecorder()
+		server.handleGetCampaign(w, r)
+		require.Equal(t, 200, w.Code)
+		if admin {
+			require.Contains(t, w.Body.String(), "private@example.com")
+		} else {
+			require.NotContains(t, w.Body.String(), "private@example.com")
+			require.NotContains(t, w.Body.String(), "private-user")
+		}
+	}
 }

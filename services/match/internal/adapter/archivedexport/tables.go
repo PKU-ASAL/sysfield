@@ -9,6 +9,7 @@ var exportTables = []struct{ name, query string }{
 	{"campaign", `SELECT to_jsonb(c)-'access_code_hash' FROM campaigns c WHERE c.id=$1`},
 	{"campaign_scenarios", `SELECT to_jsonb(s) FROM campaign_scenarios s WHERE s.campaign_id=$1 ORDER BY s.ordinal`},
 	{"scenarios", `SELECT to_jsonb(s) FROM scenarios s JOIN campaign_scenarios cs ON cs.revision_id=s.revision_id WHERE cs.campaign_id=$1 ORDER BY cs.ordinal`},
+	{"team_identity_events", `SELECT to_jsonb(e) FROM team_identity_events e WHERE campaign_id=$1 ORDER BY occurred_at,id`},
 	{"teams", `SELECT to_jsonb(t)-'invited_student_id'-'invited_issuer' FROM campaign_teams t WHERE t.campaign_id=$1 ORDER BY t.team_id`},
 	{"announcements", `SELECT to_jsonb(a) FROM campaign_announcements a WHERE a.campaign_id=$1 ORDER BY a.id`},
 	{"matches", `SELECT to_jsonb(m) FROM matches m WHERE m.campaign_id=$1 ORDER BY m.id`},

@@ -18,6 +18,7 @@
 ## 契约与专项指南
 
 - [比赛 API](../services/match/api/sysfield.v1.yaml)、[Sysbox 契约](../services/match/api/sysbox.v1.yaml)：请求、响应及错误边界。
+- [管理员队伍进度](team-progress.md)：分页矩阵、逐题泳道、提交记录和当前页导出。
 - [并发提交与审计](submission-audit.md)：队伍预算、短事务、持久记录和管理员查询。
 - [比赛 UI 组件](../apps/match/src/components/ui/README.md)：本地目录、引用与来源。
 - [观测源集成](../integrations/tetragon/README.md)、[采集策略](../deploy/config/tetragon/README.md)：固定版本源与覆盖范围。

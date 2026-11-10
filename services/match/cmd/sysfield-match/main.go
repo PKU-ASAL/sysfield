@@ -182,6 +182,8 @@ func run() error {
 
 	api := httpapi.New(httpapi.Dependencies{
 		Submissions:           postgres.NewScoringStore(pool),
+		TeamProgress:          postgres.NewScoringStore(pool),
+		TeamNames:             &enrollment.Names{Store: postgres.NewTeamEnrollmentStore(pool)},
 		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
