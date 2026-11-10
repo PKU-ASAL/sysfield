@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 
 from .api import APIClient, HTTPTransport, cookie_opener
+from .auth import authenticate_team
 from .report import Report
 
 
@@ -187,7 +188,7 @@ class CompetitionFlow:
                 for team in self._prepared_teams:
                     transport = HTTPTransport(cookie_opener()) if isinstance(self.client.transport, HTTPTransport) else self.client.transport
                     team_client=APIClient(self.client.base_url, transport)
-                    team_client.post("/auth/team/join", {"token": team["team_token"]})
+                    authenticate_team(team_client, team["team_token"])
                     available=team_client.get("/v1/contestant/me").get("assignments",[])
                     for assignment in available:
                         if assignment.get("seat_role")=="red" and assignment.get("release",{}).get("available",True):

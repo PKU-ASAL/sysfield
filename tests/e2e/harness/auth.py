@@ -27,15 +27,23 @@ class AdminSession:
         return client
 
 
-def team_session(endpoints, team_token: str) -> APIClient:
-    """Exchange a reusable team login token and return a contestant client.
+def authenticate_team(client: APIClient, team_token: str) -> APIClient:
+    """Establish the cookie and CSRF pair before any contestant writes.
 
     ``/auth/team/join`` sets the ``sysfield_session`` cookie; the
     returned CSRF token from ``/auth/session`` then authorizes team writes.
     """
-    transport = HTTPTransport(cookie_opener())
-    client = APIClient(endpoints.web, transport)
+    client.csrf_token = None
     client.post("/auth/team/join", {"token": team_token})
     session = client.get("/auth/session")
+    if not session.get("user") or not session.get("csrf_token"):
+        raise RuntimeError("Team login did not establish an authenticated CSRF session")
     client.csrf_token = session["csrf_token"]
     return client
+
+
+def team_session(endpoints, team_token: str) -> APIClient:
+    """Create an independent contestant client with cookie and CSRF state."""
+    return authenticate_team(
+        APIClient(endpoints.web, HTTPTransport(cookie_opener())), team_token,
+    )

@@ -100,6 +100,8 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
             return json_response(201,{"token":"cf_team_"+"B"*43})
         if method == "GET" and url == "http://e2e/v1/contestant/me":
             return json_response(200,{"assignments":[]})
+        if method == "GET" and url == "http://e2e/auth/session":
+            return json_response(200, {"user": {"id": "player"}, "csrf_token": "team-csrf"})
         if method == "POST" and url == "http://e2e/auth/team/join":
             return json_response(200, {"campaign_id": state["cid"], "team_id": "red"})
         if method == "POST" and url.endswith("/open"):
