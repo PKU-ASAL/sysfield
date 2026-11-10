@@ -29,6 +29,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/provision"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/resourceusage"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/submissionquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/teamprogress"
 )
 
 // Middleware adds transport instrumentation around the registered route policies.
@@ -38,6 +39,8 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
+	teamNames          *enrollment.Names
+	teamProgress       teamprogress.Reader
 	submissions        submissionquery.Reader
 	scenarioRelease    releaseController
 	environmentControl environmentController
@@ -93,6 +96,8 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	TeamNames             *enrollment.Names
+	TeamProgress          teamprogress.Reader
 	Submissions           submissionquery.Reader
 	ScenarioRelease       releaseController
 	EnvironmentControl    environmentController
@@ -142,6 +147,8 @@ func New(d Dependencies) *Server {
 	srv.packageAccess = d.PackageAccess
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
+	srv.teamNames = d.TeamNames
+	srv.teamProgress = d.TeamProgress
 	srv.submissions = d.Submissions
 	srv.budget = newRequestBudget()
 	srv.admission = newSubmissionAdmission(64, 2)
@@ -241,6 +248,8 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/resume", srv.requireAdmin(srv.handleResumeEnvironment))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/archive", srv.requireAdmin(srv.handleArchiveEnvironment))
 	mux.HandleFunc("GET /v1/platform/submission-pressure", srv.requireAdmin(srv.handleSubmissionPressure))
+	mux.HandleFunc("PATCH /v1/campaigns/{campaign_id}/teams/{team_id}", srv.requireAdmin(srv.handleTeamName))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/team-progress", srv.requireAdmin(srv.handleTeamProgress))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/submissions", srv.requireAdmin(srv.handleSubmissions))
 	mux.HandleFunc("GET /v1/scoreboard", srv.requireOperator(srv.handleScoreboard))
 	mux.HandleFunc("GET /v1/scoreboard/history", srv.requireOperator(srv.handleScoreboardHistory))

@@ -15,6 +15,48 @@ security:
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /v1/campaigns/{campaign_id}/teams/{team_id}:
+    patch:
+      operationId: renameTeam
+      summary: 管理员更正队名，保持 ID、席位与成绩不变
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - $ref: '#/components/parameters/TeamID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, expected_name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 128}
+                expected_name: {type: string}
+      responses:
+        '204': {description: 已更正或名称未变，修改有审计记录}
+        '409': {description: 旧名称已变或比赛不接受修改}
+        '403': {description: 仅管理员}
+  /v1/campaigns/{campaign_id}/team-progress:
+    get:
+      operationId: listTeamProgress
+      summary: 管理员批量读取队伍、对局和逐题检查点进度
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - {name: after, in: query, schema: {type: string, maxLength: 128}}
+      - {name: search, in: query, schema: {type: string, maxLength: 128}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 25}}
+      - {name: format, in: query, schema: {type: string, enum: [csv]}, description: 只导出当前页；非完整归档取证}
+      responses:
+        '200':
+          description: 单次一致快照；蓝席与观察者展示对应红席进度，空 matches 表示尚未配对
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TeamProgressPage'}
+            text/csv:
+              schema: {type: string}
+        '400': {description: 参数无效}
+        '403': {description: 仅管理员}
+        '503': {description: 查询不可用}
   /v1/platform/submission-pressure:
     get:
       operationId: getSubmissionPressure
@@ -2755,6 +2797,64 @@ components:
         type: string
         pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
   schemas:
+    TeamProgressPage:
+      type: object
+      required: [snapshot_at, teams]
+      properties:
+        snapshot_at: {type: string, format: date-time}
+        next: {type: string}
+        teams:
+          type: array
+          items:
+            type: object
+            required: [id, name, user_id, activated, matches]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              email: {type: string}
+              user_id: {type: string}
+              activated: {type: boolean}
+              matches:
+                type: array
+                items:
+                  type: object
+                  required: [id, role, red_team_id, red_name, lanes]
+                  properties:
+                    id: {type: string}
+                    role: {type: string, enum: [red, blue, observer]}
+                    red_team_id: {type: string}
+                    red_name: {type: string}
+                    blue_team_id: {type: string}
+                    blue_name: {type: string}
+                    lanes:
+                      type: array
+                      items: {$ref: '#/components/schemas/TeamProgressLane'}
+    TeamProgressLane:
+      type: object
+      required: [assignment_id, revision_id, name, ordinal, generation, state, release, goals, solved, total, foreign_submissions]
+      properties:
+        assignment_id: {type: string}
+        revision_id: {type: string}
+        name: {type: string}
+        ordinal: {type: integer}
+        generation: {type: integer}
+        state: {type: string, enum: [ready, inactive, preparing, failed, admin_paused, suspending]}
+        release: {$ref: '#/components/schemas/ScenarioReleaseDecision'}
+        solved: {type: integer}
+        total: {type: integer}
+        foreign_submissions: {type: integer}
+        goals:
+          type: array
+          items:
+            type: object
+            required: [number, key, points, solved]
+            properties:
+              number: {type: integer}
+              key: {type: string}
+              points: {type: integer}
+              solved: {type: boolean}
+              solved_at: {type: string, format: date-time}
+              award_generation: {type: integer}
     SubmissionAudit:
       type: object
       required: [id, occurred_at, campaign_id, team_id, subject_id, assignment_id, result, score_delta]
