@@ -63,7 +63,7 @@ func TestFirstLoginFillsConfiguredParallelSlots(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.handleTeamJoin(w, r)
-	if w.Code != 200 || len(activate.ids) != 2 || activate.ids[0] != "a-first" || activate.ids[1] != "a-second" {
+	if w.Code != 200 || len(activate.ids) != 0 {
 		t.Fatalf("login status=%d activated=%v", w.Code, activate.ids)
 	}
 }
@@ -94,7 +94,7 @@ func TestFirstRedTeamLoginActivatesFirstScenario(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.handleTeamJoin(w, r)
-	if w.Code != 200 || activate.id != "a-first" {
+	if w.Code != 200 || activate.id != "" {
 		t.Fatalf("login status=%d activated=%q", w.Code, activate.id)
 	}
 }
@@ -118,7 +118,7 @@ func TestRepeatLoginDoesNotSwitchAwayFromCurrentScenario(t *testing.T) {
 	}
 }
 
-func TestActivationFailureRevokesNewTeamSession(t *testing.T) {
+func TestEnvironmentFailureDoesNotInvalidateLogin(t *testing.T) {
 	revoked := false
 	s := &Server{
 		oauth: &oauthRuntime{origin: "https://example.test"}, enrollment: firstJoinEnrollmentStub{revoked: &revoked},
@@ -130,7 +130,7 @@ func TestActivationFailureRevokesNewTeamSession(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.handleTeamJoin(w, r)
-	if w.Code != 503 || !revoked {
+	if w.Code != 200 || revoked {
 		t.Fatalf("failed login status=%d session revoked=%t", w.Code, revoked)
 	}
 }

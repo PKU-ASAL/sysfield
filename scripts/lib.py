@@ -222,9 +222,9 @@ def open_campaign(api_url: str, campaign_id: str) -> None:
 
 
 def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> dict:
-    """动态添加队伍；返回标识和仅此一次显示的登录 token。"""
+    """创建待激活队伍；返回一次性邀请。team_id 参数只作为调用幂等标识。"""
     result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/teams", "POST", {
-        "team_id": team_id, "name": name,
+        "idempotency_key": "cli-team-" + team_id, "name": name,
     }, authenticated=True)
     return result
 

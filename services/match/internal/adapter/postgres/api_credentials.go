@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const tokenColumns = `id,name,subject_kind,subject_user_id,subject_external_id,scopes,campaign_id,team_id,assignment_id,generation,created_at,expires_at,revoked_at`
+const tokenColumns = `id,name,subject_kind,subject_user_id,subject_external_id,scopes,campaign_id,team_id,assignment_id,generation,created_at,expires_at,revoked_at,COALESCE(source_login_credential,'')`
 
 func principalColumns(p identity.Principal) (any, any) {
 	if p.Kind == identity.User {
@@ -24,7 +24,7 @@ func scanToken(row pgx.Row) (credentials.Token, error) {
 	p := &t.Principal
 	b := &p.Bounds
 	var userID, externalID *string
-	err := row.Scan(&t.ID, &t.Name, &p.Kind, &userID, &externalID, &p.Scopes, &b.CampaignID, &b.TeamID, &b.AssignmentID, &b.Generation, &t.CreatedAt, &t.ExpiresAt, &t.RevokedAt)
+	err := row.Scan(&t.ID, &t.Name, &p.Kind, &userID, &externalID, &p.Scopes, &b.CampaignID, &b.TeamID, &b.AssignmentID, &b.Generation, &t.CreatedAt, &t.ExpiresAt, &t.RevokedAt, &p.SourceCredential)
 	if err != nil {
 		return t, err
 	}
@@ -52,7 +52,7 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 	// User credentials always inherit their issuer. Only administrators may create services.
 	if p.Kind == identity.Service {
 		var role string
-		if issuer.Kind != identity.User {
+		if !issuer.IsAdmin() {
 			return identity.ErrForbidden
 		}
 		if err = tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 FOR SHARE`, issuer.SubjectID).Scan(&role); err != nil {
@@ -77,6 +77,9 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 		}
 	} else {
 		if p.Kind != issuer.Kind || p.SubjectID != issuer.SubjectID || b.AssignmentID == "" {
+			return identity.ErrForbidden
+		}
+		if issuer.ScopeCampaignID != "" && (issuer.ScopeCampaignID != b.CampaignID || issuer.ScopeTeamID != b.TeamID) {
 			return identity.ErrForbidden
 		}
 		var state, seatRole string
@@ -111,6 +114,15 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 				return identity.ErrForbidden
 			}
 		}
+		if issuer.SourceCredential != "" {
+			var valid bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_tokens WHERE token_hash=$1 AND campaign_id=$2 AND team_id=$3 AND revoked_at IS NULL AND expires_at>now())`, issuer.SourceCredential, b.CampaignID, b.TeamID).Scan(&valid); err != nil {
+				return err
+			}
+			if !valid {
+				return identity.ErrUnauthenticated
+			}
+		}
 		for _, scope := range p.Scopes {
 			if (seatRole == "red" && scope != authorization.FlagSubmit) || (seatRole == "blue" && scope != authorization.ObservationsRead && scope != authorization.ObservationsExport) {
 				return identity.ErrForbidden
@@ -122,7 +134,7 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 	}
 	subjectUserID, subjectExternalID := principalColumns(p)
 	issuerUserID, issuerExternalID := principalColumns(issuer)
-	_, err = tx.Exec(ctx, `INSERT INTO api_credentials(id,name,token_hash,subject_kind,subject_user_id,subject_external_id,issuer_kind,issuer_user_id,issuer_external_id,scopes,campaign_id,team_id,assignment_id,generation,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, t.ID, t.Name, hash, p.Kind, subjectUserID, subjectExternalID, issuer.Kind, issuerUserID, issuerExternalID, p.Scopes, b.CampaignID, b.TeamID, b.AssignmentID, b.Generation, t.CreatedAt, t.ExpiresAt)
+	_, err = tx.Exec(ctx, `INSERT INTO api_credentials(id,name,token_hash,subject_kind,subject_user_id,subject_external_id,issuer_kind,issuer_user_id,issuer_external_id,scopes,campaign_id,team_id,assignment_id,generation,created_at,expires_at,source_login_credential) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULLIF($17,''))`, t.ID, t.Name, hash, p.Kind, subjectUserID, subjectExternalID, issuer.Kind, issuerUserID, issuerExternalID, p.Scopes, b.CampaignID, b.TeamID, b.AssignmentID, b.Generation, t.CreatedAt, t.ExpiresAt, issuer.SourceCredential)
 	if err != nil {
 		return err
 	}
@@ -137,6 +149,15 @@ func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity
 		return identity.Principal{}, securityErr(err)
 	}
 	p := t.Principal
+	if p.SourceCredential != "" {
+		var valid bool
+		if err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_tokens WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now())`, p.SourceCredential).Scan(&valid); err != nil {
+			return identity.Principal{}, err
+		}
+		if !valid {
+			return identity.Principal{}, identity.ErrUnauthenticated
+		}
+	}
 	if p.Kind == identity.Service {
 		var enabled bool
 		err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM api_credentials k JOIN users u ON u.id=k.issuer_user_id WHERE k.id=$1 AND u.role IN ('admin','super_admin'))`, t.ID).Scan(&enabled)
@@ -169,7 +190,7 @@ func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity
 }
 func (s *SecurityStore) List(ctx context.Context, p identity.Principal, assignment string) ([]credentials.Token, error) {
 	userID, externalID := principalColumns(p)
-	rows, err := s.pool.Query(ctx, `SELECT `+tokenColumns+` FROM api_credentials WHERE issuer_kind=$1 AND issuer_user_id IS NOT DISTINCT FROM $2 AND issuer_external_id IS NOT DISTINCT FROM $3 AND ($4='' OR assignment_id=$4) AND ($1!='team' OR campaign_id=$5) ORDER BY created_at DESC`, p.Kind, userID, externalID, assignment, p.CampaignID)
+	rows, err := s.pool.Query(ctx, `SELECT `+tokenColumns+` FROM api_credentials WHERE issuer_kind=$1 AND issuer_user_id IS NOT DISTINCT FROM $2 AND issuer_external_id IS NOT DISTINCT FROM $3 AND ($4='' OR assignment_id=$4) AND ($1!='team' OR campaign_id=$5) AND ($6='' OR (campaign_id=$6 AND team_id=$7)) ORDER BY created_at DESC`, p.Kind, userID, externalID, assignment, p.CampaignID, p.ScopeCampaignID, p.ScopeTeamID)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +212,7 @@ func (s *SecurityStore) Revoke(ctx context.Context, p identity.Principal, id str
 	}
 	defer tx.Rollback(ctx)
 	userID, externalID := principalColumns(p)
-	tag, err := tx.Exec(ctx, `UPDATE api_credentials SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1 AND issuer_kind=$2 AND issuer_user_id IS NOT DISTINCT FROM $3 AND issuer_external_id IS NOT DISTINCT FROM $4 AND ($2!='team' OR campaign_id=$5)`, id, p.Kind, userID, externalID, p.CampaignID)
+	tag, err := tx.Exec(ctx, `UPDATE api_credentials SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1 AND issuer_kind=$2 AND issuer_user_id IS NOT DISTINCT FROM $3 AND issuer_external_id IS NOT DISTINCT FROM $4 AND ($2!='team' OR campaign_id=$5) AND ($6='' OR (campaign_id=$6 AND team_id=$7))`, id, p.Kind, userID, externalID, p.CampaignID, p.ScopeCampaignID, p.ScopeTeamID)
 	if err != nil {
 		return err
 	}

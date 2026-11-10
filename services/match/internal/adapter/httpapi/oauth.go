@@ -163,7 +163,7 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := randomOpaque()
-	session := browserauth.Session{TokenHash: opaqueHash(token), User: user, ExpiresAt: time.Now().Add(8 * time.Hour)}
+	session := browserauth.Session{Mode: "oidc", TokenHash: opaqueHash(token), User: user, ExpiresAt: time.Now().Add(8 * time.Hour)}
 	if err = s.oauth.store.SaveSession(r.Context(), session); err != nil {
 		fail("unavailable")
 		return
@@ -171,7 +171,6 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if old, e := r.Cookie(sessionCookie); e == nil {
 		_ = s.oauth.store.DeleteSession(r.Context(), opaqueHash(old.Value))
 	}
-	s.setAuthCookie(w, teamSessionCookie, "", -1)
 	s.setAuthCookie(w, sessionCookie, token, 8*3600)
 	target := "/auth/continue"
 	if f.ReturnTo != "" {
@@ -189,7 +188,7 @@ func (s *Server) browserSession(r *http.Request) (browserauth.Session, error) {
 		return browserauth.Session{}, query.ErrNotFound
 	}
 	a, err := store.Session(r.Context(), opaqueHash(cookie.Value))
-	if err == nil && a.Mode != s.sessionMode() && a.Mode != "password" {
+	if err == nil && a.ScopeCampaignID != "" && !a.AllowsMembership(a.CampaignID, a.TeamID) {
 		return browserauth.Session{}, query.ErrNotFound
 	}
 	return a, err
@@ -203,17 +202,6 @@ func (s *Server) validSessionWrite(r *http.Request, a browserauth.Session) bool 
 }
 func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	s.clearLegacyCookies(w)
-	if _, ue := r.Cookie(sessionCookie); ue == nil {
-		if _, te := r.Cookie(teamSessionCookie); te == nil {
-			for _, name := range []string{sessionCookie, teamSessionCookie} {
-				http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
-			return
-		}
-	}
-
 	w.Header().Set("Cache-Control", "no-store")
 	a, err := s.browserSession(r)
 	if errors.Is(err, query.ErrNotFound) {
@@ -221,17 +209,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
 			return
 		}
-		if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
-			team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value))
-			if sessionErr != nil && !errors.Is(sessionErr, query.ErrNotFound) {
-				writeError(w, 503, userError("无法读取登录状态"))
-				return
-			}
-			if sessionErr == nil {
-				writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "user": map[string]string{"id": "team:" + team.TeamID, "name": team.TeamID, "role": "contestant"}, "memberships": []any{}, "selected": map[string]string{"campaign_id": team.CampaignID, "team_id": team.TeamID, "team_name": team.TeamID}, "csrf_token": s.csrfToken(opaqueHash(c.Value))})
-				return
-			}
-		}
+
 		writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
 		return
 	}
@@ -243,6 +221,16 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, 503, userError("无法读取参赛信息"))
 		return
+	}
+	if a.ScopeCampaignID != "" {
+		filtered := []browserauth.Membership{}
+		for _, m := range memberships {
+			if a.AllowsMembership(m.CampaignID, m.TeamID) {
+				filtered = append(filtered, m)
+			}
+		}
+		memberships = filtered
+		a.User.Role = "contestant"
 	}
 	var selected *browserauth.Membership
 	for _, m := range memberships {
@@ -296,16 +284,12 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	if member == nil {
+	if member == nil || !a.AllowsMembership(req.CampaignID, req.TeamID) {
 		writeError(w, 403, userError("当前账号未加入这支队伍"))
 		return
 	}
 	if err := s.sessionStore().SelectMembership(r.Context(), a.TokenHash, req.CampaignID, req.TeamID); err != nil {
 		writeError(w, 403, userError("当前账号未加入这支队伍"))
-		return
-	}
-	if err := s.activateBrowserCampaign(r, a, req.CampaignID, req.TeamID); err != nil {
-		writeError(w, http.StatusServiceUnavailable, userError("比赛环境激活失败，请重试"))
 		return
 	}
 	redirect := "/campaigns/" + url.PathEscape(req.CampaignID) + "/challenges"

@@ -156,7 +156,7 @@ export function AuthContinue() {
         ) : (
           <>
             {error && <Failure error={error} />}
-            {!isAdmin && auth.user.id.startsWith("team:") && auth.selected ? (
+            {!isAdmin && auth.auth_method === "team_token" && auth.selected ? (
               <Link
                 to={`/campaigns/${encodeURIComponent(auth.selected.campaign_id)}/challenges`}
               >

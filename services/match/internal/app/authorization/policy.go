@@ -31,6 +31,9 @@ func Check(p identity.Principal, action string, r Resource) error {
 	if p.Kind != identity.User && p.Kind != identity.Team && p.Kind != identity.Service {
 		return identity.ErrForbidden
 	}
+	if p.ScopeCampaignID != "" && p.ScopeCampaignID != r.CampaignID || p.ScopeTeamID != "" && p.ScopeTeamID != r.TeamID {
+		return identity.ErrForbidden
+	}
 	if p.Kind == identity.Service {
 		if p.TokenID == "" || !slices.Contains(p.Scopes, action) {
 			return identity.ErrForbidden

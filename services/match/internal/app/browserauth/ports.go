@@ -42,11 +42,13 @@ type Flow struct {
 }
 
 type Session struct {
-	TokenHash          string
-	User               User
-	CampaignID, TeamID string
-	Mode               string
-	ExpiresAt          time.Time
+	ScopeCampaignID, ScopeTeamID string
+	SourceCredential             string `json:"-"`
+	TokenHash                    string
+	User                         User
+	CampaignID, TeamID           string
+	Mode                         string
+	ExpiresAt                    time.Time
 }
 
 // SessionReader exposes browser identity and team memberships without writes.
@@ -79,4 +81,9 @@ type OAuthStore interface {
 type LocalCredentials interface {
 	Login(context.Context, string, string) (User, error)
 	ChangePassword(context.Context, string, string, string) error
+}
+
+// AllowsMembership checks immutable login scope, not the selected campaign.
+func (s Session) AllowsMembership(campaign, team string) bool {
+	return (s.ScopeCampaignID == "" || s.ScopeCampaignID == campaign) && (s.ScopeTeamID == "" || s.ScopeTeamID == team)
 }

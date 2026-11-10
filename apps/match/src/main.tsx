@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 import "./index.css";
 import { AuthProvider, useAuthSession } from "./features/auth/session";
+import { TeamActivation } from "./features/auth/activation";
 import { AuthContinue } from "./features/auth/pages";
 const AdminApp = lazy(() => import("./app/AdminApp"));
 const ContestantApp = lazy(() => import("./app/ContestantApp"));
@@ -70,6 +71,7 @@ createRoot(document.getElementById("root")!).render(
             >
               <Routes>
                 <Route path="/" element={<MatchEntry />} />
+                <Route path="/auth/activate" element={<TeamActivation />} />
                 <Route path="/auth/continue" element={<AuthContinue />} />
                 <Route path="/admin/*" element={<AdminApp />} />
                 <Route path="/*" element={<ContestantApp />} />

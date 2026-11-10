@@ -153,7 +153,7 @@ func TestResourceAndAnnouncementContractsPreserveWireFields(t *testing.T) {
 		"AssignmentResources": {"assignment_id", "topology_name", "nodes"},
 		"AssignmentResource":  {"resource", "name", "provider", "external_id", "status", "health", "addresses"},
 		"Announcement":        {"id", "campaign_id", "title", "content", "pinned", "archived_at"},
-		"ImportTeamsResult":   {"campaign_id", "imported", "total", "failures", "team_tokens"},
+		"ImportTeamsResult":   {"campaign_id", "imported", "total", "failures", "invitations"},
 		"UsageHistory":        {"step_seconds", "points", "contributors"},
 	} {
 		properties := sysfieldSchema(t, document, schemaName)["properties"].(map[string]any)

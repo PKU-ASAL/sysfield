@@ -56,8 +56,8 @@ func (r *CampaignRepository) GetCampaignDetail(ctx context.Context, campaignID s
 	detail := campaignquery.Detail{Campaign: c}
 
 	teamRows, err := r.pool.Query(ctx, `
-		SELECT team_id, name
-		FROM campaign_teams
+		SELECT t.team_id,t.name,t.contact_email,COALESCE(t.member_user_id::text,''),u.activated_at IS NOT NULL
+		FROM campaign_teams t LEFT JOIN users u ON u.id=t.member_user_id
 		WHERE campaign_id = $1
 		ORDER BY team_id
 	`, campaignID)
@@ -67,7 +67,7 @@ func (r *CampaignRepository) GetCampaignDetail(ctx context.Context, campaignID s
 	defer teamRows.Close()
 	for teamRows.Next() {
 		var t campaignquery.Team
-		if err := teamRows.Scan(&t.ID, &t.Name); err != nil {
+		if err := teamRows.Scan(&t.ID, &t.Name, &t.Email, &t.UserID, &t.Activated); err != nil {
 			return campaignquery.Detail{}, fmt.Errorf("postgres: scan campaign team: %w", err)
 		}
 		detail.Teams = append(detail.Teams, t)

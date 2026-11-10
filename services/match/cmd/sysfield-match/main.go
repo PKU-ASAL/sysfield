@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/serviceidentity"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
 	scenariorelease "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scenariorelease"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"log"
@@ -133,7 +134,7 @@ func run() error {
 	campaignStore := postgres.NewCampaignRepository(pool)
 	campaignStateStore := campaignStore
 	accessStore := postgres.NewAccessStore(pool)
-	if cfg.authMode == "local" {
+	if cfg.localAdminUsername != "" {
 		if err := postgres.NewLocalAdminStore(pool).Bootstrap(ctx, cfg.localAdminUsername, cfg.localAdminPassword); err != nil {
 			return fmt.Errorf("initialize local administrator: %w", err)
 		}
@@ -191,7 +192,7 @@ func run() error {
 		RuntimeID:             runtimeID,
 		Readiness:             pool.Ping,
 		InstanceID:            os.Getenv("COMPOSE_PROJECT_NAME"),
-		Sessions:              postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
+		Sessions:              postgres.NewSecurityStore(pool),
 		Credentials:           credentials.New(postgres.NewSecurityStore(pool)),
 		InternalTokens:        serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath, "observations": observationTokenPath}},
 		Packages:              postgres.NewPackageStore(pool, cfg.masterKey),
@@ -220,20 +221,23 @@ func run() error {
 		Users:           identities,
 		ArchivedExports: exportService,
 		Enrollment:      postgres.NewTeamEnrollmentStore(pool),
-		MasterKey:       cfg.masterKey,
+		Invitations: &enrollment.Invitations{Store: postgres.NewTeamEnrollmentStore(pool), CreateTeam: func(ctx context.Context, input enrollment.TeamInput) (enrollment.TeamResult, error) {
+			result, err := builder.AddTeam(ctx, cfg.masterKey, buildcampaign.AddTeamInput{CampaignID: input.CampaignID, Name: input.Name, ContactEmail: input.Email, InvitationHash: input.InvitationHash, RequestKey: input.RequestKey, RequestDigest: input.RequestDigest})
+			return enrollment.TeamResult{TeamID: result.TeamID, Created: result.Created}, err
+		}},
+		MasterKey: cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
+	api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAccountStore(pool))
 	if cfg.authMode == "oidc" {
 		if err := api.WithOAuth(ctx, cfg.oauth, identities); err != nil {
 			return fmt.Errorf("configure OAuth: %w", err)
 		}
-	} else {
-		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAccountStore(pool))
 	}
 
 	api.WithLocalAccounts(postgres.NewLocalAccountStore(pool))
 
-	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
+	server := &http.Server{Addr: cfg.listenAddr, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, Handler: api}
 
 	errCh := make(chan error, 1)
 	go runReconciler(ctx, loop, cfg.reconcileInterval)

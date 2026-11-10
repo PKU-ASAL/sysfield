@@ -77,8 +77,8 @@ func TestSessionModePersistsForAuthentication(t *testing.T) {
 	hash := randomID(t, "local-session")
 	require.NoError(t, postgres.NewIdentityRepository(pool).SaveSession(ctx, browserauth.Session{TokenHash: hash, User: user, Mode: "local", ExpiresAt: time.Now().Add(time.Hour)}))
 	_, err = postgres.NewSecurityStore(pool).AuthenticateSession(ctx, "user", hash)
-	require.Error(t, err)
-	principal, err := postgres.NewSecurityStore(pool).WithMode("local").AuthenticateSession(ctx, "user", hash)
+	require.NoError(t, err)
+	principal, err := postgres.NewSecurityStore(pool).AuthenticateSession(ctx, "user", hash)
 	require.NoError(t, err)
 	require.Equal(t, "super_admin", principal.Role)
 }

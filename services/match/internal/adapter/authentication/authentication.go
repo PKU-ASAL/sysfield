@@ -14,7 +14,6 @@ import (
 )
 
 const UserCookie = "sysfield_session"
-const TeamCookie = "sysfield_team_session"
 
 var ErrCSRF = errors.New("invalid request origin or CSRF token")
 
@@ -65,26 +64,16 @@ func (a *Authenticator) Authenticate(r *http.Request) (identity.Principal, error
 		}
 		return a.Tokens.Authenticate(r.Context(), f[1])
 	}
-	user, ue := r.Cookie(UserCookie)
-	team, te := r.Cookie(TeamCookie)
-	if ue == nil && te == nil {
+	cookie, err := r.Cookie(UserCookie)
+	if err != nil {
 		return identity.Principal{}, identity.ErrUnauthenticated
 	}
-	var kind, raw string
-	if ue == nil {
-		kind = "user"
-		raw = user.Value
-	} else if te == nil {
-		kind = "team"
-		raw = team.Value
-	} else {
-		return identity.Principal{}, identity.ErrUnauthenticated
-	}
+	raw := cookie.Value
 	if raw == "" || a.Sessions == nil {
 		return identity.Principal{}, identity.ErrUnauthenticated
 	}
 	hash := credentials.Hash(raw)
-	p, err := a.Sessions.AuthenticateSession(r.Context(), kind, hash)
+	p, err := a.Sessions.AuthenticateSession(r.Context(), "user", hash)
 	if err != nil {
 		return identity.Principal{}, err
 	}

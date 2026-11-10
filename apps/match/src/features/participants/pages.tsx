@@ -55,6 +55,8 @@ export function ParticipantsPage() {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [creationKey, setCreationKey] = useState(() => crypto.randomUUID());
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<Error>();
   const [joinTokens, setJoinTokens] = useState<
@@ -81,13 +83,25 @@ export function ParticipantsPage() {
 
   async function issueToken(teamId: string) {
     if (tokenUnavailable || Date.now() >= Date.parse(campaign.window_close_at))
-      throw new Error("比赛已结束，无法生成 token");
-    const result = await adminApi.post<{ token: string; expires_at: string }>(
-      `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(teamId)}/join-token`,
+      throw new Error("比赛已结束，无法生成激活邀请");
+    const result = await adminApi.post<{
+      invitation: string;
+      expires_at: string;
+    }>(
+      `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(teamId)}/invitations`,
     );
-    setJoinTokens((current) => ({ ...current, [teamId]: result }));
+    setJoinTokens((current) => ({
+      ...current,
+      [teamId]: {
+        token:
+          window.location.origin +
+          "/auth/activate#invitation=" +
+          result.invitation,
+        expires_at: result.expires_at,
+      },
+    }));
     setVisibleTokens((current) => ({ ...current, [teamId]: true }));
-    notify("队伍 token 已生成");
+    notify("领取链接已生成");
   }
 
   const columns = useMemo<ColumnDef<CampaignTeam, unknown>[]>(
@@ -100,6 +114,10 @@ export function ParticipantsPage() {
             <span className="font-medium">
               {row.original.name || row.original.id}
             </span>
+            <p className="text-xs text-muted-foreground">
+              {row.original.activated ? "已激活" : "待激活"}
+              {row.original.email ? ` · ${row.original.email}` : ""}
+            </p>
             {row.original.name && (
               <p className="font-mono text-xs text-muted-foreground">
                 {row.original.id}
@@ -110,7 +128,7 @@ export function ParticipantsPage() {
       },
       {
         id: "actions",
-        header: "加入凭据",
+        header: "激活邀请",
         cell: ({ row }) => {
           const team = row.original;
           const token = joinTokens[team.id];
@@ -124,12 +142,12 @@ export function ParticipantsPage() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    aria-label="复制队伍 token"
-                    title="复制队伍 token"
+                    aria-label="复制邀请链接"
+                    title="复制邀请链接"
                     onClick={async () => {
                       try {
                         await navigator.clipboard.writeText(token.token);
-                        notify("队伍 token 已复制");
+                        notify("邀请链接 已复制");
                       } catch {
                         notify("复制失败，请手动复制", "error");
                       }
@@ -141,14 +159,10 @@ export function ParticipantsPage() {
                     size="icon"
                     variant="ghost"
                     aria-label={
-                      visibleTokens[team.id]
-                        ? "隐藏队伍 token"
-                        : "显示队伍 token"
+                      visibleTokens[team.id] ? "隐藏邀请链接" : "显示邀请链接"
                     }
                     title={
-                      visibleTokens[team.id]
-                        ? "隐藏队伍 token"
-                        : "显示队伍 token"
+                      visibleTokens[team.id] ? "隐藏邀请链接" : "显示邀请链接"
                     }
                     onClick={() =>
                       setVisibleTokens((current) => ({
@@ -165,11 +179,11 @@ export function ParticipantsPage() {
                         size="icon"
                         variant="ghost"
                         disabled={tokenUnavailable}
-                        aria-label="重新生成队伍 token"
+                        aria-label="重新生成邀请链接"
                         title={
                           tokenUnavailable
-                            ? "比赛已结束，无法重新生成 token"
-                            : "重新生成队伍 token"
+                            ? "比赛已结束，无法重新生成激活邀请"
+                            : "重新生成邀请链接"
                         }
                         onClick={() => setConfirming({ team, kind: "token" })}
                       >
@@ -178,8 +192,8 @@ export function ParticipantsPage() {
                     </TooltipTrigger>
                     <TooltipContent>
                       {tokenUnavailable
-                        ? "比赛已结束，无法重新生成 token"
-                        : "重新生成队伍 token"}
+                        ? "比赛已结束，无法重新生成激活邀请"
+                        : "重新生成邀请链接"}
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -192,18 +206,18 @@ export function ParticipantsPage() {
                       disabled={tokenUnavailable}
                       title={
                         tokenUnavailable
-                          ? "比赛已结束，无法生成 token"
-                          : "生成队伍 token"
+                          ? "比赛已结束，无法生成激活邀请"
+                          : "生成邀请链接"
                       }
                       onClick={() => setConfirming({ team, kind: "token" })}
                     >
-                      生成 token
+                      生成激活邀请
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
                     {tokenUnavailable
-                      ? "比赛已结束，无法生成 token"
-                      : "生成队伍 token"}
+                      ? "比赛已结束，无法生成激活邀请"
+                      : "生成邀请链接"}
                   </TooltipContent>
                 </Tooltip>
               )}
@@ -227,7 +241,7 @@ export function ParticipantsPage() {
   return (
     <Page
       title="队伍"
-      description="管理本场比赛的参赛队伍与加入凭据。"
+      description="管理本场比赛的参赛队伍与激活邀请。"
       actions={
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -290,10 +304,20 @@ export function ParticipantsPage() {
               try {
                 const r = await adminApi.post<AddTeamResult>(
                   `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams`,
-                  { name: name.trim() || undefined },
+                  {
+                    name: name.trim(),
+                    email: email.trim(),
+                    idempotency_key: creationKey,
+                  },
                 );
-                const teamToken = r.team_token;
-                const expiresAt = r.expires_at;
+                const teamToken = r.invitation
+                  ? window.location.origin +
+                    "/auth/activate#invitation=" +
+                    r.invitation
+                  : undefined;
+                const expiresAt = new Date(
+                  Date.now() + 24 * 3600 * 1000,
+                ).toISOString();
                 if (teamToken && expiresAt) {
                   setJoinTokens((current) => ({
                     ...current,
@@ -306,6 +330,7 @@ export function ParticipantsPage() {
                 }
                 setCreating(false);
                 setName("");
+                setCreationKey(crypto.randomUUID());
                 refresh();
                 notify("队伍已创建");
               } catch (e) {
@@ -323,7 +348,21 @@ export function ParticipantsPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
-                <FieldDescription>可留空，由系统分配标识。</FieldDescription>
+                <FieldDescription>
+                  必填；系统会生成固定队伍 ID。
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="team-email">辅助邮箱</FieldLabel>
+                <Input
+                  id="team-email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  type="email"
+                />
+                <FieldDescription>
+                  仅作联系信息，平台不发送邮件或提供邮箱恢复。
+                </FieldDescription>
               </Field>
             </FieldGroup>
             {enrollmentReason && <p role="status">{enrollmentReason}</p>}
@@ -342,10 +381,10 @@ export function ParticipantsPage() {
       {confirming && (
         <ActionConfirmation
           key={`${confirming.team.id}:${confirming.kind}`}
-          title={`${confirming.kind === "token" ? "重新生成登录凭据" : "撤销全部队伍登录会话"}：${confirming.team.name || confirming.team.id}？`}
+          title={`${confirming.kind === "token" ? "重置访问凭据并生成邀请" : "撤销全部队伍登录会话"}：${confirming.team.name || confirming.team.id}？`}
           description={
             confirming.kind === "token"
-              ? "该队伍之前的 token 将立即失效，新 token 原文仅在本页展示。已有登录会话仍有效；如需退出会话，请另行撤销。"
+              ? "该队伍之前的登录 Token、相关会话和 Agent 凭据将立即失效。新激活邀请仅在本页展示，请自行分发。"
               : "该队伍通过 team token 建立的全部登录会话将失效。持有有效 token 的用户仍可再次登录；此操作不暂停平台账号。"
           }
           disabled={confirming.kind === "token" && tokenUnavailable}

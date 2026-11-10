@@ -56,7 +56,7 @@ test("team list retains keyboard focus after background refresh", async ({
   await page.goto("/admin/campaigns/l1/participants");
   await page.clock.fastForward(200);
   const token = page
-    .getByRole("button", { name: "生成 token", exact: true })
+    .getByRole("button", { name: "生成激活邀请", exact: true })
     .first();
   await token.focus();
   await expect(token).toBeFocused();

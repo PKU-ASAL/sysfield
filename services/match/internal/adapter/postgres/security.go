@@ -11,11 +11,9 @@ import (
 // SecurityStore resolves current authority, never roles snapshotted in a credential.
 type SecurityStore struct {
 	pool *pgxpool.Pool
-	mode string
 }
 
-func NewSecurityStore(p *pgxpool.Pool) *SecurityStore        { return &SecurityStore{pool: p, mode: "oidc"} }
-func (s *SecurityStore) WithMode(mode string) *SecurityStore { s.mode = mode; return s }
+func NewSecurityStore(p *pgxpool.Pool) *SecurityStore { return &SecurityStore{pool: p} }
 func securityErr(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.ErrUnauthenticated
@@ -27,9 +25,28 @@ func (s *SecurityStore) AuthenticateSession(ctx context.Context, kind, hash stri
 	if kind == "user" {
 		p.Kind = identity.User
 		var status string
-		err := s.pool.QueryRow(ctx, `SELECT u.id,u.role,u.status,s.campaign_id,s.team_id FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=$1 AND expires_at>now() AND (s.auth_mode=$2 OR s.auth_mode='password')`, hash, s.mode).Scan(&p.SubjectID, &p.Role, &status, &p.CampaignID, &p.TeamID)
+		var scopeCampaign, scopeTeam, source *string
+		err := s.pool.QueryRow(ctx, `SELECT u.id,u.role,u.status,COALESCE(s.campaign_id,''),COALESCE(s.team_id,''),s.scope_campaign_id,s.scope_team_id,s.source_credential FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=$1 AND expires_at>now() AND u.activated_at IS NOT NULL`, hash).Scan(&p.SubjectID, &p.Role, &status, &p.CampaignID, &p.TeamID, &scopeCampaign, &scopeTeam, &source)
 		if err != nil {
 			return p, securityErr(err)
+		}
+		if scopeCampaign != nil {
+			p.ScopeCampaignID = *scopeCampaign
+			p.ScopeTeamID = *scopeTeam
+			p.Role = "contestant"
+		}
+		if source != nil {
+			p.SourceCredential = *source
+			var valid bool
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_tokens WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now())`, *source).Scan(&valid); err != nil {
+				return p, err
+			}
+			if !valid {
+				return identity.Principal{}, identity.ErrUnauthenticated
+			}
+		}
+		if p.ScopeCampaignID != "" && (p.CampaignID != p.ScopeCampaignID || p.TeamID != p.ScopeTeamID) {
+			return identity.Principal{}, identity.ErrUnauthenticated
 		}
 		if status == "suspended" {
 			return identity.Principal{}, identity.ErrUnauthenticated
@@ -48,12 +65,6 @@ func (s *SecurityStore) AuthenticateSession(ctx context.Context, kind, hash stri
 				p.CampaignID = ""
 				p.TeamID = ""
 			}
-		}
-	} else if kind == "team" {
-		p.Kind = identity.Team
-		err := s.pool.QueryRow(ctx, `SELECT t.team_id,t.campaign_id,t.team_id FROM team_sessions s JOIN campaign_teams t USING(campaign_id,team_id) JOIN campaigns c ON c.id=t.campaign_id WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now() AND c.window_close_at>now() AND c.state='open' AND t.member_user_id IS NULL`, hash).Scan(&p.SubjectID, &p.CampaignID, &p.TeamID)
-		if err != nil {
-			return p, securityErr(err)
 		}
 	} else {
 		return p, identity.ErrUnauthenticated

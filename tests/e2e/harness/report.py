@@ -19,6 +19,7 @@ from typing import Iterator
 # Ordered most-specific first: a team token starts with cf_team_ and must not be
 # swallowed by the generic cf_ credential pattern below it.
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"invite_[A-Za-z0-9_-]{43}"), "[activation-invitation]"),
     (re.compile(r"cf_team_[A-Za-z0-9_-]{20,}"), "[team-token]"),
     (re.compile(r"\bcf_[A-Za-z0-9_-]{43}\b"), "[api-token]"),
     (re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])"), "[flag]"),

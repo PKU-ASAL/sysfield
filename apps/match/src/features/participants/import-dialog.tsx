@@ -38,6 +38,7 @@ export function ImportDialog({
 }) {
   const { campaign, refresh } = useCampaign();
   const [csv, setCsv] = useState("");
+  const [importKey, setImportKey] = useState(() => crypto.randomUUID());
   const [step, setStep] = useState<"input" | "preview" | "result">("input");
   const [result, setResult] = useState<ImportTeamsResult>();
   const [preview, setPreview] = useState<PreviewTeamsResult>();
@@ -49,6 +50,7 @@ export function ImportDialog({
     onOpenChange(next);
     if (!next) {
       setCsv("");
+      setImportKey(crypto.randomUUID());
       setStep("input");
       setResult(undefined);
       setPreview(undefined);
@@ -61,7 +63,7 @@ export function ImportDialog({
     try {
       const parsed = await adminApi.post<PreviewTeamsResult>(
         `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/import/preview`,
-        { csv },
+        { csv, idempotency_key: importKey },
       );
       setPreview(parsed);
       setStep("preview");
@@ -82,7 +84,7 @@ export function ImportDialog({
     try {
       const r = await adminApi.post<ImportTeamsResult>(
         `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/import`,
-        { csv },
+        { csv, idempotency_key: importKey },
       );
       setResult(r);
       setStep("result");
@@ -100,10 +102,10 @@ export function ImportDialog({
           <DialogTitle>批量导入队伍</DialogTitle>
           <DialogDescription>
             {step === "input"
-              ? "粘贴名单或上传 CSV / TXT 文件；每行一个学号或“学号,姓名”，建立一支队伍。"
+              ? "粘贴名单或上传 CSV / TXT 文件；每行“队名,邮箱”，建立一支队伍。"
               : step === "preview"
                 ? `检查 ${rows.length} 行名单后确认导入。最终结果以服务端返回为准。`
-                : "请检查导入结果和新生成的登录凭据。"}
+                : "请检查导入结果和新生成的激活邀请链接。"}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4">
@@ -117,8 +119,11 @@ export function ImportDialog({
                   <Textarea
                     id="csv-text"
                     value={csv}
-                    onChange={(e) => setCsv(e.target.value)}
-                    placeholder={"2000010001\n2000010002,张三"}
+                    onChange={(e) => {
+                      setCsv(e.target.value);
+                      setImportKey(crypto.randomUUID());
+                    }}
+                    placeholder={"队名,邮箱\n第一队,team@example.com"}
                     className="min-h-40"
                   />
                 </Field>
@@ -162,15 +167,15 @@ export function ImportDialog({
                   <TableHeader>
                     <TableRow>
                       <TableHead>序号</TableHead>
-                      <TableHead>学号</TableHead>
-                      <TableHead>姓名</TableHead>
+                      <TableHead>辅助邮箱</TableHead>
+                      <TableHead>队名</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {rows.map((r, index) => (
-                      <TableRow key={`${r.id}:${index}`}>
+                      <TableRow key={`${r.email}:${index}`}>
                         <TableCell>{index + 1}</TableCell>
-                        <TableCell>{r.id}</TableCell>
+                        <TableCell>{r.email}</TableCell>
                         <TableCell>{r.name || "未填写"}</TableCell>
                       </TableRow>
                     ))}
@@ -210,7 +215,7 @@ export function ImportDialog({
                 <AlertDescription>
                   {result.failures?.length
                     ? "部分队伍或凭据未完成，请根据下方原因处理；已创建队伍无需重新导入。"
-                    : "名单已导入，可以返回队伍页面发放登录凭证。"}
+                    : "名单已导入，可以返回队伍页面发放激活邀请链接。"}
                 </AlertDescription>
               </Alert>
               {result.failures?.map((failure, i) => (
@@ -218,38 +223,45 @@ export function ImportDialog({
                   {failure}
                 </p>
               ))}
-              {result.team_tokens &&
-                Object.keys(result.team_tokens).length > 0 && (
+              {result.invitations &&
+                Object.keys(result.invitations).length > 0 && (
                   <div className="flex flex-col gap-2 rounded-md border p-3">
                     <p className="text-sm font-medium">
-                      新生成的队伍登录 token
+                      新生成的队伍激活邀请链接
                     </p>
-                    {Object.entries(result.team_tokens).map(
-                      ([teamId, token]) => (
-                        <div
-                          key={teamId}
-                          className="flex items-center gap-2 text-sm"
-                        >
-                          <span className="w-24 shrink-0 truncate font-mono text-xs">
-                            {teamId}
-                          </span>
-                          <Input
-                            readOnly
-                            value={token}
-                            aria-label={`${teamId} 的队伍 token`}
-                            className="min-w-0 flex-1"
-                          />
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`复制 ${teamId} 的队伍 token`}
-                            onClick={() => navigator.clipboard.writeText(token)}
-                          >
-                            <Copy />
-                          </Button>
-                        </div>
+                    {Object.entries(
+                      Object.fromEntries(
+                        Object.entries(result.invitations).map(([id, raw]) => [
+                          id,
+                          window.location.origin +
+                            "/auth/activate#invitation=" +
+                            raw,
+                        ]),
                       ),
-                    )}
+                    ).map(([teamId, token]) => (
+                      <div
+                        key={teamId}
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <span className="w-24 shrink-0 truncate font-mono text-xs">
+                          {teamId}
+                        </span>
+                        <Input
+                          readOnly
+                          value={token}
+                          aria-label={`${teamId} 的队伍 token`}
+                          className="min-w-0 flex-1"
+                        />
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label={`复制 ${teamId} 的队伍 token`}
+                          onClick={() => navigator.clipboard.writeText(token)}
+                        >
+                          <Copy />
+                        </Button>
+                      </div>
+                    ))}
                   </div>
                 )}
               <DialogFooter>

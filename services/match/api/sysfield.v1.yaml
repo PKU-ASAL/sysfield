@@ -647,13 +647,8 @@ paths:
           description: Cannot read, decrypt or save access code
   /v1/campaigns/{campaign_id}/teams/import:
     post:
-      summary: Import OIDC student roster
-      description: Administrator browser session, Origin and X-CSRF-Token required. Accepts CSV or tab-separated
-        student ID and optional name; a header is optional. Each row commits independently. HTTP 200 may
-        contain row failures and successful team tokens; imported counts registered teams even when token
-        issuance fails. Rows not attempted after the team limit are included in failures. HTTP 409 means
-        the campaign does not accept enrollment or the team limit was reached before any row was committed.
-        Campaign state and the closing time are checked before processing any rows.
+      summary: 导入队名和辅助邮箱，生成一次性激活邀请
+      description: 本地和 UAAA 模式均可使用；辅助邮箱不承担身份认证。
       security:
       - OAuthSession: []
       parameters:
@@ -671,8 +666,13 @@ paths:
               properties:
                 csv:
                   type: string
+                idempotency_key:
+                  type: string
+                  minLength: 8
+                  maxLength: 100
               required:
               - csv
+              - idempotency_key
       responses:
         '200':
           description: Import OIDC student roster
@@ -693,27 +693,35 @@ paths:
         '404':
           description: Campaign not found
         '409':
-          description: OIDC unavailable, campaign does not accept enrollment, or team limit reached before any row was committed
+          description: OIDC unavailable, campaign does not accept enrollment, or team limit reached before any row
+            was committed
   /v1/campaigns/{campaign_id}/teams/import/preview:
     post:
-      summary: Preview an OIDC student roster using the import parser
-      description: Administrator browser session, Origin and X-CSRF-Token required. Parses the same CSV or tab-separated text as the import operation without creating teams.
+      summary: 预览队伍名单
+      description: 本地和 UAAA 模式均可使用；辅助邮箱不承担身份认证。
       security:
       - OAuthSession: []
       parameters:
       - name: campaign_id
         in: path
         required: true
-        schema: {type: string}
+        schema:
+          type: string
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [csv]
+              required:
+              - csv
               properties:
-                csv: {type: string}
+                csv:
+                  type: string
+                idempotency_key:
+                  type: string
+                  minLength: 8
+                  maxLength: 100
       responses:
         '200':
           description: Parsed roster rows that would be imported
@@ -721,10 +729,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PreviewTeamsResult'
-        '400': {description: Malformed or empty roster}
-        '401': {description: Authentication required}
-        '403': {description: Permission denied or invalid Origin/CSRF token}
-        '409': {description: OIDC roster import unavailable}
+        '400':
+          description: Malformed or empty roster
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '409':
+          description: OIDC roster import unavailable
   /v1/assignments/{assignment_id}/resources:
     get:
       summary: Read provider-neutral assignment resource inventory
@@ -1174,11 +1186,6 @@ paths:
         '200': {description: Team session established}
         '401': {description: Expired, revoked or rotated team token}
         '403': {description: Invalid request origin}
-  /auth/team/logout:
-    post:
-      summary: Revoke current team session; Origin and CSRF required
-      responses:
-        '204': {description: Logged out}
   /health:
     get:
       security: []
@@ -2385,25 +2392,19 @@ paths:
           description: 比赛不存在
         '409':
           description: 超过 max_teams 上限
-  /v1/campaigns/{campaign_id}/teams/{team_id}/join-token:
+  /v1/campaigns/{campaign_id}/teams/{team_id}/invitations:
     post:
-      operationId: issueTeamToken
-      summary: 签发可复用队伍登录 token
-      description: 管理员签发一个绑定比赛和队伍、有效至比赛结束的可复用登录 token；旧 token 立即失效。
+      operationId: resetTeamInvitation
+      summary: 撤销队伍访问凭据并生成一次性领取邀请
+      description: 管理员撤销旧队伍访问凭据，生成一次性领取邀请；邀请不超过 24 小时及比赛关闭时间。
       parameters:
       - $ref: '#/components/parameters/CampaignID'
       - $ref: '#/components/parameters/TeamID'
       responses:
-        '201': {description: Token 明文只在签发响应中返回}
-        '409': {description: 比赛已结束或已归档}
-    delete:
-      operationId: revokeTeamToken
-      summary: 撤销队伍登录 token
-      parameters:
-      - $ref: '#/components/parameters/CampaignID'
-      - $ref: '#/components/parameters/TeamID'
-      responses:
-        '204': {description: Token 已撤销}
+        '201':
+          description: 一次性邀请原文只在签发响应中返回，同时撤销旧 token、相关 session 和 Agent 凭据
+        '409':
+          description: 比赛已结束或已归档
   /v1/campaigns/{campaign_id}/teams/{team_id}/sessions/revoke:
     post:
       operationId: revokeTeamSessions
@@ -2588,7 +2589,7 @@ paths:
     get:
       security: []
       summary: /auth/session
-      description: Returns deployment mode and authenticated auth_method (oidc, local bootstrap, or password), current user status, memberships with waiting_for_pairing, selected membership, and CSRF token.
+      description: Returns deployment mode and authenticated auth_method (oidc, local bootstrap, password, or team_token), current user status, memberships with waiting_for_pairing, selected membership, and CSRF token.
       responses:
         '200':
           description: OAuth session operation
@@ -2636,6 +2637,56 @@ paths:
           description: OAuth session operation
         '401':
           description: Session required or expired
+  /auth/team/invitation:
+    post:
+      operationId: previewTeamInvitation
+      summary: 查看邀请
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - invitation
+              properties:
+                invitation:
+                  type: string
+                  minLength: 50
+                  maxLength: 50
+      responses:
+        '200':
+          description: 成功，不缓存响应
+        '409':
+          description: 邀请不可用或已核销
+        '429':
+          description: 请求过于频繁
+  /auth/team/activate:
+    post:
+      operationId: activateTeamInvitation
+      summary: 确认激活并一次性领取长期 token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - invitation
+              properties:
+                invitation:
+                  type: string
+                  minLength: 50
+                  maxLength: 50
+      responses:
+        '201':
+          description: 成功，不缓存响应
+        '409':
+          description: 邀请不可用或已核销
+        '429':
+          description: 请求过于频繁
 components:
   parameters:
     CampaignID:
@@ -2837,26 +2888,32 @@ components:
           type: array
           items:
             type: string
-        team_tokens:
+        invitations:
           type: object
           additionalProperties:
             type: string
+          description: 一次性邀请原文，仅本次返回；由管理员自行分发
       required:
       - campaign_id
       - imported
       - total
     PreviewTeamsResult:
       type: object
-      required: [rows]
+      required:
+      - rows
       properties:
         rows:
           type: array
           items:
             type: object
-            required: [id, name]
+            required:
+            - email
+            - name
             properties:
-              id: {type: string}
-              name: {type: string}
+              name:
+                type: string
+              email:
+                type: string
     AssignmentResource:
       type: object
       properties:
@@ -3256,6 +3313,15 @@ components:
           type: string
         name:
           type: string
+        email:
+          type: string
+          description: 仅管理员可见
+        user_id:
+          type: string
+          description: 仅管理员可见
+        activated:
+          type: boolean
+          description: 仅管理员可见
     UpdateCampaignScenariosRequest:
       type: object
       required: [expected_revision_ids, scenarios]
@@ -3943,11 +4009,18 @@ components:
     AddTeamRequest:
       type: object
       properties:
-        team_id:
-          type: string
-          description: 缺省自动生成
         name:
           type: string
+        email:
+          type: string
+          maxLength: 254
+        idempotency_key:
+          type: string
+          minLength: 8
+          maxLength: 128
+      required:
+      - name
+      - idempotency_key
     AddTeamResult:
       type: object
       required:
@@ -3960,12 +4033,13 @@ components:
           type: string
         name:
           type: string
-        team_token:
-          type: string
-          description: Reusable team login token, returned only when a token is issued.
         expires_at:
           type: string
           format: date-time
+        invitation:
+          type: string
+        created:
+          type: boolean
     TeamList:
       type: object
       required:

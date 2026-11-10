@@ -51,7 +51,7 @@ func TestBuildHandlerAllowsServerGeneratedCampaignID(t *testing.T) {
 	require.Empty(t, builder.buildInput.CampaignID)
 }
 
-func TestAddTeamHandlerReturnsBadRequestForInvalidTeamID(t *testing.T) {
+func TestAddTeamRequiresInvitationService(t *testing.T) {
 	builder := &identifierTestBuilder{addErr: fmt.Errorf("%w: team id must use lowercase letters, digits, and hyphens", buildcampaign.ErrInvalidCampaign)}
 	srv := &Server{builder: builder}
 	req := httptest.NewRequest(http.MethodPost, "/v1/campaigns/cf-test/teams", bytes.NewReader([]byte(`{"team_id":"测试"}`)))
@@ -60,7 +60,7 @@ func TestAddTeamHandlerReturnsBadRequestForInvalidTeamID(t *testing.T) {
 
 	srv.handleAddTeam(response, req)
 
-	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Equal(t, http.StatusServiceUnavailable, response.Code)
 }
 
 func (b *identifierTestBuilder) CreatePairing(_ context.Context, _ []byte, input buildcampaign.PairingInput) (buildcampaign.PairingResult, error) {

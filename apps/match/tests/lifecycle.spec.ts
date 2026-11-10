@@ -25,11 +25,11 @@ test("partial import retains input and exposes row failures", async ({
 test("roster preview uses the server CSV parser", async ({ page }) => {
   await mock(page);
   await page.route("**/v1/campaigns/l1/teams/import/preview", async (route) => {
-    expect(route.request().postDataJSON()).toEqual({
-      csv: 'student_id,name\n1001,"Ada, Lovelace"',
+    expect(route.request().postDataJSON()).toMatchObject({
+      csv: 'name,email\n"Ada, Lovelace",ada@example.com',
     });
     await route.fulfill({
-      json: { rows: [{ id: "1001", name: "Ada, Lovelace" }] },
+      json: { rows: [{ email: "ada@example.com", name: "Ada, Lovelace" }] },
     });
   });
   await page.goto("/admin/campaigns/l1/participants");
@@ -37,7 +37,7 @@ test("roster preview uses the server CSV parser", async ({ page }) => {
   await page.getByRole("menuitem", { name: "批量导入" }).click();
   await page
     .getByLabel("队伍名单")
-    .fill('student_id,name\n1001,"Ada, Lovelace"');
+    .fill('name,email\n"Ada, Lovelace",ada@example.com');
   await page.getByRole("button", { name: "预览导入" }).click();
   await expect(page.getByRole("cell", { name: "Ada, Lovelace" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "student_id" })).toHaveCount(0);

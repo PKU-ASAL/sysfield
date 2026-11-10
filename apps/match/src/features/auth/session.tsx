@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useResource } from "../../hooks/use-resource";
-import { api, ApiError, setSessionCSRFToken } from "../../lib/api";
+import { api, setSessionCSRFToken } from "../../lib/api";
 
 export interface Membership {
   campaign_id: string;
@@ -20,7 +20,7 @@ export interface Membership {
 export interface AuthSession {
   enabled: boolean;
   mode?: "oidc" | "local";
-  auth_method?: "oidc" | "local" | "password";
+  auth_method?: "oidc" | "local" | "password" | "team_token";
   user: {
     id: string;
     student_id?: string;
@@ -53,12 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [resource.data]);
   const [loggedOut, setLoggedOut] = useState(false);
   async function logout() {
-    try {
-      await api.post("/auth/logout");
-    } catch (e) {
-      if (!(e instanceof ApiError && e.status === 401)) throw e;
-      await api.post("/auth/team/logout");
-    }
+    await api.post("/auth/logout");
     setSessionCSRFToken(undefined);
     setLoggedOut(true);
     resource.refresh();

@@ -170,8 +170,8 @@ func TestLocalLoginUsesModeBoundBrowserSession(t *testing.T) {
 		t.Fatalf("session: %s", sessionResponse.Body.String())
 	}
 	sessions.saved.Mode = "oidc"
-	if _, err := s.browserSession(sessionRequest); err == nil {
-		t.Fatal("accepted an OIDC session in local mode")
+	if _, err := s.browserSession(sessionRequest); err != nil {
+		t.Fatal("deployment mode invalidated a valid account session")
 	}
 }
 

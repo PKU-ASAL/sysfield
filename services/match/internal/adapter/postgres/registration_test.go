@@ -83,8 +83,8 @@ func TestRegistrationRejectsExpiredInvitationAndRevokesPasswordSessions(t *testi
 	require.NoError(t, err)
 	hash := randomID(t, "session")
 	require.NoError(t, postgres.NewIdentityRepository(pool).SaveSession(ctx, browserauth.Session{TokenHash: hash, User: u, Mode: "password", ExpiresAt: time.Now().Add(time.Hour)}))
-	for _, mode := range []string{"local", "oidc"} {
-		_, err = postgres.NewSecurityStore(pool).WithMode(mode).AuthenticateSession(ctx, "user", hash)
+	for range 2 {
+		_, err = postgres.NewSecurityStore(pool).AuthenticateSession(ctx, "user", hash)
 		require.NoError(t, err)
 	}
 	require.NoError(t, store.ChangePassword(ctx, player, "long-test-password-123", "new-password-long-enough"))

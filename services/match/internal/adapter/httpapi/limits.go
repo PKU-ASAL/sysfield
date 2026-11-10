@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"net"
+	"net/http"
 	"sync"
 	"time"
 )
@@ -29,4 +31,12 @@ func (b *requestBudget) allow(key string, limit int, now time.Time) bool {
 	}
 	b.counts[key]++
 	return true
+}
+
+func requestPeer(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }

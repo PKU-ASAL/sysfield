@@ -16,22 +16,8 @@ type Session struct {
 	ExpiresAt          time.Time
 }
 
-type Reader interface {
-	Session(context.Context, string) (Session, error)
-}
-
-// Writer owns mutations; readers cannot accidentally issue them.
-type Writer interface {
-	IssueTeamToken(context.Context, string, string, string, time.Time) (Enrollment, error)
-	IssueTeamTokenIfMissing(context.Context, string, string, string, time.Time) (Enrollment, bool, error)
-	RevokeTeamToken(context.Context, string, string) error
-	RedeemTeamToken(context.Context, string, string) (Enrollment, error)
-	RevokeSession(context.Context, string) error
-	RevokeTeamSessions(context.Context, string, string) error
-}
-
-// Store combines the contracts required by the HTTP service.
+// Store exchanges login credentials and revokes unified sessions.
 type Store interface {
-	Reader
-	Writer
+	RedeemTeamToken(context.Context, string, string) (Enrollment, error)
+	RevokeTeamSessions(context.Context, string, string) error
 }

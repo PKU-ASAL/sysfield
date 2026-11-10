@@ -71,11 +71,12 @@ type externalTeamLookup interface {
 // team was added. StudentID and Issuer are a pending verified OIDC identifier;
 // authorization uses the bound member_user_id, never this external attribute.
 type TeamSnapshot struct {
-	ID           string
-	Name         string
-	StudentID    string
-	Issuer       string
-	MemberUserID string
+	ContactEmail, InvitationHash, RequestKey, RequestDigest string
+	ID                                                      string
+	Name                                                    string
+	StudentID                                               string
+	Issuer                                                  string
+	MemberUserID                                            string
 	// AccessCodeHash is transient admission evidence, never a stored team attribute.
 	AccessCodeHash string
 }
@@ -151,14 +152,15 @@ type Result struct {
 // ReadyDeadlineAt is the ready deadline for this team's assignments (capped at
 // the campaign's window close).
 type AddTeamInput struct {
-	CampaignID      string
-	TeamID          string
-	Name            string
-	StudentID       string
-	Issuer          string
-	MemberUserID    string
-	AccessCodeHash  string
-	ReadyDeadlineAt time.Time
+	ContactEmail, InvitationHash, RequestKey, RequestDigest string
+	CampaignID                                              string
+	TeamID                                                  string
+	Name                                                    string
+	StudentID                                               string
+	Issuer                                                  string
+	MemberUserID                                            string
+	AccessCodeHash                                          string
+	ReadyDeadlineAt                                         time.Time
 }
 
 // AddTeamResult reports what AddTeam committed.
@@ -258,7 +260,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 
 	teamID := input.TeamID
 	if input.MemberUserID != "" {
-		teamID = "user-" + input.MemberUserID
+		teamID = ""
 	}
 	if teamID == "" && input.StudentID != "" && input.Issuer != "" {
 		if lookup, ok := u.store.(externalTeamLookup); ok {
@@ -284,7 +286,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	// receive their ordered red environments when enrolled; runtime starts only
 	// after the campaign is opened.
 	if state.Mode == campaign.ModeAdversarial {
-		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID, AccessCodeHash: input.AccessCodeHash}
+		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID, AccessCodeHash: input.AccessCodeHash, ContactEmail: input.ContactEmail, InvitationHash: input.InvitationHash, RequestKey: input.RequestKey, RequestDigest: input.RequestDigest}
 		result, err := u.store.AddTeam(ctx, input.CampaignID, team, nil)
 		if err != nil {
 			return AddTeamResult{}, fmt.Errorf("buildcampaign: register team %s: %w", teamID, err)
@@ -327,7 +329,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		}
 	}
 
-	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID, AccessCodeHash: input.AccessCodeHash}
+	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID, AccessCodeHash: input.AccessCodeHash, ContactEmail: input.ContactEmail, InvitationHash: input.InvitationHash, RequestKey: input.RequestKey, RequestDigest: input.RequestDigest}
 	result, err := u.store.AddTeam(ctx, input.CampaignID, team, assignments)
 	if err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: add team %s: %w", teamID, err)
@@ -457,7 +459,7 @@ func deriveTeamAssignments(masterKey []byte, campaignID, teamID string, readyDea
 
 // randomTeamID generates a short random team id.
 func randomTeamID() (string, error) {
-	buf := make([]byte, 4)
+	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
 		return "", fmt.Errorf("buildcampaign: generate team id: %w", err)
 	}
