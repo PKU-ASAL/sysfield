@@ -85,7 +85,7 @@ def test_prerequisites_and_live_release(tmp_path):
         flow.open()  # All-locked first login must succeed without creating resources.
 
         def login(team):
-            token = admin.post(f"/v1/campaigns/{cid}/teams/{team['team_id']}/join-token")['token']
+            token = team["team_token"]
             return team_session(endpoints, token), token
 
         red, token = login(prepared.teams[0])

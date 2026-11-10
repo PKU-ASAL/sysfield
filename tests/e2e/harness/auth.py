@@ -28,9 +28,9 @@ class AdminSession:
 
 
 def team_session(endpoints, team_token: str) -> APIClient:
-    """Redeem a one-time team token and return a contestant client.
+    """Exchange a reusable team login token and return a contestant client.
 
-    ``/auth/team/join`` sets the ``sysfield_team_session`` cookie; the
+    ``/auth/team/join`` sets the ``sysfield_session`` cookie; the
     returned CSRF token from ``/auth/session`` then authorizes team writes.
     """
     transport = HTTPTransport(cookie_opener())

@@ -145,18 +145,23 @@ class CompetitionFlow:
             self._build(revision_ids)
             teams = [self._add_team(t) for t in self.fixture.teams]
             self._prepared_teams = teams
+            identities = {source.team_id: created["team_id"] for source, created in zip(self.fixture.teams, teams)}
+            labels = [label for pair in self.fixture.pairings for label in pair]
+            if self.fixture.pairings and (set(labels) != set(identities) or len(labels) != len(identities)):
+                raise RuntimeError("pairings must cover registered teams exactly once")
+            pairings = tuple((identities[red], identities[blue]) for red, blue in self.fixture.pairings)
             if self.fixture.pairings:
                 registered = {team["team_id"] for team in teams}
-                participants = [team_id for pair in self.fixture.pairings for team_id in pair]
+                participants = [team_id for pair in pairings for team_id in pair]
                 if set(participants) != registered or len(participants) != len(registered):
                     raise RuntimeError("pairings must cover registered teams exactly once")
                 if self.fixture.mode == "adversarial":
-                    for red_team_id, blue_team_id in self.fixture.pairings:
+                    for red_team_id, blue_team_id in pairings:
                         self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_ids": list(revision_ids.values()), "red_team_id": red_team_id, "blue_team_id": blue_team_id})
                 else:
                     groups = self.client.get(f"/v1/campaigns/{self.campaign_id}/matches")["matches"]
                     by_red = {group["red_team_id"]: group["id"] for group in groups}
-                    for red_team_id, blue_team_id in self.fixture.pairings:
+                    for red_team_id, blue_team_id in pairings:
                         self.client.post(f"/v1/campaigns/{self.campaign_id}/matches/{by_red[red_team_id]}/observer", {"blue_team_id": blue_team_id})
             elif self.fixture.mode == "adversarial":
                 if len(teams) != 2:
