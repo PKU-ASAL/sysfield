@@ -37,6 +37,9 @@ func (s *Service) Issue(ctx context.Context, issuer identity.Principal, t Token)
 	if issuer.SubjectID == "" {
 		return Token{}, "", identity.ErrUnauthenticated
 	}
+	if issuer.ScopeCampaignID != "" && (t.Principal.Kind == identity.Service || t.Principal.Bounds.CampaignID != issuer.ScopeCampaignID || t.Principal.Bounds.TeamID != issuer.ScopeTeamID) {
+		return Token{}, "", identity.ErrForbidden
+	}
 	if issuer.TokenID != "" {
 		return Token{}, "", identity.ErrForbidden
 	}

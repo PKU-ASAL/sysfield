@@ -37,7 +37,7 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 415, errors.New("JSON required"))
 		return
 	}
-	if s.budget != nil && !s.budget.allow("local-login", 20, time.Now()) {
+	if s.budget != nil && !s.budget.allow("local-login:"+requestPeer(r), 20, time.Now()) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, 429, errors.New("login request limit exceeded"))
 		return
@@ -59,7 +59,7 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if user.Status == "suspended" || (!user.PasswordAccount && s.authMode != "local") {
+	if user.Status == "suspended" {
 		writeError(w, 401, errors.New("用户名或密码无效"))
 		return
 	}
@@ -88,7 +88,6 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	if previous, e := r.Cookie(sessionCookie); e == nil {
 		_ = s.sessions.DeleteSession(r.Context(), opaqueHash(previous.Value))
 	}
-	s.setAuthCookie(w, teamSessionCookie, "", -1)
 	s.setAuthCookie(w, sessionCookie, raw, 8*3600)
 	redirect := "/auth/continue"
 	if user.Role == "admin" || user.Role == "super_admin" {

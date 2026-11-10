@@ -40,18 +40,21 @@ test("team token generation confirms rotation and prevents duplicate submission"
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/teams/team-a/join-token", async (r) => {
+  await page.route("**/teams/team-a/invitations", async (r) => {
     calls++;
     await gate;
     await r.fulfill({
-      json: { token: "new-team-token", expires_at: "2099-01-01T00:00:00Z" },
+      json: {
+        invitation: "new-team-token",
+        expires_at: "2099-01-01T00:00:00Z",
+      },
     });
   });
   await page.goto("/admin/campaigns/l1/participants");
-  await page.getByRole("button", { name: "生成 token", exact: true }).click();
+  await page.getByRole("button", { name: "生成激活邀请", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("第一队");
-  await expect(dialog).toContainText("已有登录会话仍有效");
+  await expect(dialog).toContainText("相关会话和 Agent 凭据将立即失效");
   expect(calls).toBe(0);
   await dialog.getByRole("button", { name: "确认", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "处理中…" })).toBeDisabled();
@@ -59,8 +62,10 @@ test("team token generation confirms rotation and prevents duplicate submission"
   expect(calls).toBe(1);
   release();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByText("new-team-token", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "重新生成队伍 token" }).click();
+  await expect(
+    page.getByText(/new-team-token/, { exact: false }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "重新生成邀请链接" }).click();
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "取消" })
@@ -153,22 +158,25 @@ test("token failure stays in confirmation and retry shows only the successful ne
 }) => {
   await mock(page);
   let calls = 0;
-  await page.route("**/teams/team-a/join-token", (r) => {
+  await page.route("**/teams/team-a/invitations", (r) => {
     calls++;
     return calls === 1
       ? r.fulfill({ status: 500, json: { error: "暂时无法生成" } })
       : r.fulfill({
-          json: { token: "retry-token", expires_at: "2099-01-01T00:00:00Z" },
+          json: {
+            invitation: "retry-token",
+            expires_at: "2099-01-01T00:00:00Z",
+          },
         });
   });
   await page.goto("/admin/campaigns/l1/participants");
-  await page.getByRole("button", { name: "生成 token", exact: true }).click();
+  await page.getByRole("button", { name: "生成激活邀请", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await dialog.getByRole("button", { name: "确认", exact: true }).click();
   await expect(dialog).toContainText("暂时无法生成");
   await dialog.getByRole("button", { name: "确认", exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByText("retry-token", { exact: true })).toBeVisible();
+  await expect(page.getByText(/retry-token/)).toBeVisible();
   expect(calls).toBe(2);
 });
 

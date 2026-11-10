@@ -53,7 +53,7 @@ func TestSameStudentNumberFromAnotherIssuerNeverMergesUsers(t *testing.T) {
 	require.NotEqual(t, first.ID, second.ID)
 }
 
-func TestImportedTeamBindsOnlyToVerifiedIssuerAndStudent(t *testing.T) {
+func TestOIDCDoesNotReassignLegacyUnownedTeam(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	fixture := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
@@ -73,8 +73,7 @@ func TestImportedTeamBindsOnlyToVerifiedIssuerAndStudent(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, other.ID, user.ID)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT member_user_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2`, fixture.CampaignID, fixture.TeamID).Scan(&member))
-	require.NotNil(t, member)
-	require.Equal(t, user.ID, *member)
+	require.Nil(t, member) // Migration binds historical teams explicitly; login never reassigns them.
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&count))
 	require.Equal(t, before+2, count)
 }

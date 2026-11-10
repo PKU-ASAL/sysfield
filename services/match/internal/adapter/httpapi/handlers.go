@@ -202,7 +202,13 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 		Scenarios: make([]campaignScenario, 0, len(detail.Scenarios)),
 	}
 	for _, t := range detail.Teams {
-		out.Teams = append(out.Teams, campaignTeam{ID: t.ID, Name: t.Name})
+		team := campaignTeam{ID: t.ID, Name: t.Name}
+		if authentication.Principal(r.Context()).IsAdmin() {
+			team.Email = t.Email
+			team.UserID = t.UserID
+			team.Activated = t.Activated
+		}
+		out.Teams = append(out.Teams, team)
 	}
 	for _, sc := range detail.RetiredScenarios {
 		out.RetiredScenarios = append(out.RetiredScenarios, retiredScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, CleanupState: sc.CleanupState, Ordinal: sc.Ordinal})

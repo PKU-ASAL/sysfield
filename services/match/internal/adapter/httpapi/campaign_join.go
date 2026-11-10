@@ -16,6 +16,9 @@ import (
 )
 
 func (s *Server) joinBrowserCampaign(r *http.Request, session browserauth.Session, campaignID, codeHash string) (buildcampaign.AddTeamResult, error) {
+	if session.ScopeCampaignID != "" {
+		return buildcampaign.AddTeamResult{}, errors.New("scoped login cannot enroll")
+	}
 	if s.builder == nil || s.sessionStore() == nil || session.User.Status != "approved" {
 		return buildcampaign.AddTeamResult{}, errors.New("approved browser account required")
 	}
@@ -27,9 +30,6 @@ func (s *Server) joinBrowserCampaign(r *http.Request, session browserauth.Sessio
 		return buildcampaign.AddTeamResult{}, err
 	}
 	if err := s.sessionStore().SelectMembership(r.Context(), session.TokenHash, campaignID, result.TeamID); err != nil {
-		return buildcampaign.AddTeamResult{}, err
-	}
-	if err := s.activateBrowserCampaign(r, session, campaignID, result.TeamID); err != nil {
 		return buildcampaign.AddTeamResult{}, err
 	}
 	return result, nil

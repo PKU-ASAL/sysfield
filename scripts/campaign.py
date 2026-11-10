@@ -131,7 +131,8 @@ def cmd_up(args: argparse.Namespace) -> None:
         created_team = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
         issued_teams.append(created_team)
         print(f"[up] add team {team['id']} → {created_team['team_id']}", flush=True)
-    matches = defn.get("matches") or []
+    team_ids = {source["id"]:created["team_id"] for source,created in zip(defn["teams"],issued_teams)}
+    matches = [{**match,"red_team_id":team_ids[match["red_team_id"]],**({"blue_team_id":team_ids[match["blue_team_id"]]} if match.get("blue_team_id") else {})} for match in (defn.get("matches") or [])]
     if defn.get("mode", "offensive") == "offensive":
         groups = {group["red_team_id"]: group["id"] for group in lib.list_matches(api, cid)} if matches else {}
         for red, blue in sorted({(match["red_team_id"], match.get("blue_team_id", "")) for match in matches}):
@@ -149,7 +150,11 @@ def cmd_up(args: argparse.Namespace) -> None:
     lib.open_campaign(api, cid)
     if defn.get("mode", "offensive") == "offensive":
         for team in issued_teams:
-            lib.login_team(api, team["team_token"])
+            invitation = team.get("invitation")
+            if not invitation:
+                raise ValueError("队伍已创建但邀请未返回；请由管理员重置领取，不重复签发")
+            activated = lib.http_json(f"{api}/auth/team/activate", "POST", {"invitation": invitation}, authenticated=False)
+            lib.login_team(api, activated["token"])
 
     print("[up] 等待就绪…", flush=True)
     assignments = lib.wait_ready(api, cid, args.timeout)

@@ -72,6 +72,7 @@ type Server struct {
 	admins             admins.Store
 	users              userApprovalStore
 	archivedExports    archivedExportStore
+	invitations        *enrollment.Invitations
 	enrollment         enrollment.Store
 	oauth              *oauthRuntime
 	sessions           browserauth.Sessions
@@ -123,6 +124,7 @@ type Dependencies struct {
 	Admins                admins.Store
 	Users                 userApprovalStore
 	ArchivedExports       archivedExportStore
+	Invitations           *enrollment.Invitations
 	Enrollment            enrollment.Store
 	MasterKey             []byte
 }
@@ -137,6 +139,7 @@ func New(d Dependencies) *Server {
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
 	srv.budget = newRequestBudget()
+	srv.invitations = d.Invitations
 	srv.credentials = d.Credentials
 	if d.Credentials != nil {
 		srv.authentication.Tokens = d.Credentials
@@ -161,7 +164,8 @@ func New(d Dependencies) *Server {
 	public.HandleFunc("POST /auth/logout", srv.handleAuthLogout)
 	public.HandleFunc("POST /auth/oauth/join", srv.handleOAuthJoin)
 	public.HandleFunc("POST /auth/team/join", srv.handleTeamJoin)
-	public.HandleFunc("POST /auth/team/logout", srv.handleTeamLogout)
+	public.HandleFunc("POST /auth/team/invitation", srv.handleTeamInvitation)
+	public.HandleFunc("POST /auth/team/activate", srv.handleTeamActivate)
 	public.HandleFunc("GET /v1/archive-exports/{export_id}/artifact", srv.handleDownloadArchivedExport)
 
 	mux.HandleFunc("POST /v1/verify-flag", srv.requireAdmin(srv.handleVerifyFlag))
@@ -215,8 +219,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/announcements", srv.requireAdmin(srv.handleCreateAnnouncement))
 	mux.HandleFunc("GET /v1/contestant/campaigns/{campaign_id}/announcements", srv.requireContestant(srv.handleListContestantAnnouncements))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams", srv.requireOperator(srv.handleAddTeam))
-	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/{team_id}/join-token", srv.requireAdmin(srv.handleIssueTeamToken))
-	mux.HandleFunc("DELETE /v1/campaigns/{campaign_id}/teams/{team_id}/join-token", srv.requireAdmin(srv.handleRevokeTeamToken))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/{team_id}/invitations", srv.requireAdmin(srv.handleIssueTeamToken))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/{team_id}/sessions/revoke", srv.requireAdmin(srv.handleRevokeTeamSessions))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/import", srv.requireAdmin(srv.handleImportTeams))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/import/preview", srv.requireAdmin(srv.handlePreviewTeams))

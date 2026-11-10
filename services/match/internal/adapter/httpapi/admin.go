@@ -1,13 +1,12 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
 
-	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 )
 
@@ -18,71 +17,25 @@ const addTeamReadyTTL = 30 * time.Minute
 // handleAddTeam adds a team to a campaign (auto-id when the caller leaves it
 // empty), derives the team's assignments, and returns its login token.
 func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
-	campaignID := r.PathValue("campaign_id")
-	var req addTeamRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	if s.invitations == nil {
+		writeError(w, 503, errors.New("invitation service unavailable"))
 		return
 	}
-
-	result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{
-		CampaignID:      campaignID,
-		TeamID:          req.TeamID,
-		Name:            req.Name,
-		ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL),
-	})
-	if err != nil {
-		switch {
-		case errors.Is(err, buildcampaign.ErrTeamLimit), errors.Is(err, buildcampaign.ErrScenariosFrozen):
-			writeError(w, http.StatusConflict, err)
-		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
-			writeError(w, http.StatusBadRequest, err)
-		case errors.Is(err, query.ErrNotFound):
-			writeError(w, http.StatusNotFound, err)
-		default:
-			writeError(w, http.StatusInternalServerError, err)
-		}
+	var req struct {
+		Name           string `json:"name"`
+		Email          string `json:"email"`
+		IdempotencyKey string `json:"idempotency_key"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeError(w, 400, err)
 		return
 	}
-
-	teamToken, expiresAt, tokenErr := s.issueTeamToken(r.Context(), campaignID, result.TeamID)
-	if tokenErr != nil {
-		writeError(w, http.StatusInternalServerError, tokenErr)
+	result, err := s.invitations.Create(r.Context(), r.PathValue("campaign_id"), req.Name, req.Email, req.IdempotencyKey)
+	if err != nil {
+		writeError(w, 409, userError("队伍邀请操作失败，请检查资料、比赛状态或刷新后重试"))
 		return
 	}
-	writeJSON(w, http.StatusOK, addTeamResult{
-		CampaignID: campaignID,
-		TeamID:     result.TeamID,
-		Name:       req.Name,
-		TeamToken:  teamToken,
-		ExpiresAt:  expiresAt,
-	})
-}
-
-func (s *Server) issueTeamToken(ctx context.Context, campaignID, teamID string) (string, time.Time, error) {
-	detail, err := s.campaigns.GetCampaignDetail(ctx, campaignID)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-	plain := "cf_team_" + randomOpaque()
-	expires := detail.Campaign.WindowCloseAt
-	if _, err := s.enrollment.IssueTeamToken(ctx, campaignID, teamID, opaqueHash(plain), expires); err != nil {
-		return "", time.Time{}, err
-	}
-	return plain, expires, nil
-}
-
-func (s *Server) issueTeamTokenIfMissing(ctx context.Context, campaignID, teamID string) (string, error) {
-	detail, err := s.campaigns.GetCampaignDetail(ctx, campaignID)
-	if err != nil {
-		return "", err
-	}
-	plain := "cf_team_" + randomOpaque()
-	_, created, err := s.enrollment.IssueTeamTokenIfMissing(ctx, campaignID, teamID, opaqueHash(plain), detail.Campaign.WindowCloseAt)
-	if err != nil || !created {
-		return "", err
-	}
-	return plain, nil
+	writeJSON(w, 200, result)
 }
 
 // handleListTeams returns a campaign's teams.
@@ -107,51 +60,17 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
-	if s.enrollment == nil {
-		writeError(w, 503, userError("队伍加入凭据服务尚未配置"))
+	if s.invitations == nil {
+		writeError(w, 503, errors.New("invitation service unavailable"))
 		return
 	}
-	campaignID, teamID := r.PathValue("campaign_id"), r.PathValue("team_id")
-	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
+	p := authentication.Principal(r.Context())
+	result, raw, err := s.invitations.Reset(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id"), p.SubjectID)
 	if err != nil {
-		writeError(w, 404, err)
+		writeError(w, 409, userError("队伍邀请操作失败，请检查资料、比赛状态或刷新后重试"))
 		return
 	}
-	found := false
-	for _, t := range detail.Teams {
-		if t.ID == teamID {
-			found = true
-			break
-		}
-	}
-	if !found {
-		writeError(w, 404, userError("队伍不存在"))
-		return
-	}
-	plain := "cf_team_" + randomOpaque()
-	expires := detail.Campaign.WindowCloseAt
-	if string(detail.Campaign.State) == "archived" || !expires.After(time.Now()) {
-		writeError(w, 409, userError("比赛已结束，无法签发加入凭据"))
-		return
-	}
-	if _, err := s.enrollment.IssueTeamToken(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
-		writeError(w, 500, userError("生成队伍加入凭据失败"))
-		return
-	}
-	writeJSON(w, 201, map[string]any{"campaign_id": campaignID, "team_id": teamID, "token": plain, "expires_at": expires})
-}
-
-func (s *Server) handleRevokeTeamToken(w http.ResponseWriter, r *http.Request) {
-	if s.enrollment == nil {
-		writeError(w, 503, userError("队伍加入凭据服务尚未配置"))
-		return
-	}
-	err := s.enrollment.RevokeTeamToken(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id"))
-	if err != nil {
-		writeError(w, 500, userError("撤销队伍加入凭据失败"))
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, 201, map[string]any{"team_id": result.TeamID, "invitation": raw, "expires_at": result.ExpiresAt})
 }
 
 func (s *Server) handleRevokeTeamSessions(w http.ResponseWriter, r *http.Request) {

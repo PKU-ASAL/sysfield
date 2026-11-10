@@ -181,7 +181,13 @@ class CompetitionFlow:
             if self.fixture.mode == "offensive":
                 for team in self._prepared_teams:
                     transport = HTTPTransport(cookie_opener()) if isinstance(self.client.transport, HTTPTransport) else self.client.transport
-                    APIClient(self.client.base_url, transport).post("/auth/team/join", {"token": team["team_token"]})
+                    team_client=APIClient(self.client.base_url, transport)
+                    team_client.post("/auth/team/join", {"token": team["team_token"]})
+                    available=team_client.get("/v1/contestant/me").get("assignments",[])
+                    for assignment in available:
+                        if assignment.get("seat_role")=="red" and assignment.get("release",{}).get("available",True):
+                            team_client.post(f"/v1/contestant/assignments/{assignment['assignment_id']}/activate")
+                            break
         self._phase = "opened"
 
     def wait_ready(self) -> list[dict]:
@@ -246,12 +252,12 @@ class CompetitionFlow:
 
     def _add_team(self, team: Team) -> dict:
         result = self.client.post(
-            f"/v1/campaigns/{self.campaign_id}/teams", {"team_id": team.team_id, "name": team.name}
+            f"/v1/campaigns/{self.campaign_id}/teams", {"idempotency_key": "e2e-team-" + team.team_id, "name": team.name}
         )
         return {
             "team_id": result["team_id"],
             "name": result.get("name", team.name),
-            "team_token": result.get("team_token"),
+            "team_token": self.client.post("/auth/team/activate", {"invitation": result["invitation"]})["token"],
         }
 
     def _assert_no_topology(self) -> None:

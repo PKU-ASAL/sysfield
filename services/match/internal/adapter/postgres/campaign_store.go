@@ -202,6 +202,19 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		}
 		return buildcampaign.AddTeamResult{}, buildcampaign.Invalid(reason)
 	}
+	if team.RequestKey != "" {
+		var existing, digest string
+		err = tx.QueryRow(ctx, `SELECT team_id,request_digest FROM team_creation_requests WHERE campaign_id=$1 AND request_key=$2`, campaignID, team.RequestKey).Scan(&existing, &digest)
+		if err == nil {
+			if digest != team.RequestDigest {
+				return buildcampaign.AddTeamResult{}, buildcampaign.Invalid("同一请求标识对应不同队伍资料")
+			}
+			return buildcampaign.AddTeamResult{TeamID: existing}, tx.Commit(ctx)
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return buildcampaign.AddTeamResult{}, err
+		}
+	}
 	if team.MemberUserID != "" {
 		var status string
 		if err := tx.QueryRow(ctx, `SELECT status FROM users WHERE id=$1 FOR SHARE`, team.MemberUserID).Scan(&status); err != nil {
@@ -238,6 +251,9 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		if ac.Assignment.CampaignID != campaignID || ac.Assignment.TeamID != team.ID {
 			return buildcampaign.AddTeamResult{}, fmt.Errorf("%w: enrollment assignment ownership mismatch", buildcampaign.ErrInvalidCampaign)
 		}
+	}
+	if exists && team.InvitationHash != "" {
+		return buildcampaign.AddTeamResult{}, buildcampaign.Invalid("队伍 ID 冲突，请重新提交")
 	}
 	if exists {
 		var member *string
@@ -284,6 +300,11 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		}
 	}
 
+	if team.InvitationHash != "" {
+		if err = tx.QueryRow(ctx, `INSERT INTO users(name,role,status,activated_at) VALUES($1,'contestant','approved',NULL) RETURNING id`, team.Name).Scan(&team.MemberUserID); err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO campaign_teams (campaign_id, team_id, name, invited_student_id, invited_issuer, member_user_id)
 		VALUES ($1, $2, $3, NULLIF($4,''), NULLIF($5,''),
@@ -291,6 +312,17 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		ON CONFLICT (campaign_id, team_id) DO NOTHING
 	`, campaignID, team.ID, team.Name, team.StudentID, team.Issuer, nullableUserID(team.MemberUserID)); err != nil {
 		return buildcampaign.AddTeamResult{}, fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
+	}
+	if team.InvitationHash != "" {
+		if _, err = tx.Exec(ctx, `UPDATE campaign_teams SET contact_email=$3 WHERE campaign_id=$1 AND team_id=$2`, campaignID, team.ID, team.ContactEmail); err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO team_invitations(digest,campaign_id,team_id,expires_at) VALUES($1,$2,$3,LEAST(now()+interval '24 hours',$4))`, team.InvitationHash, campaignID, team.ID, windowClose); err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO team_creation_requests(campaign_id,request_key,request_digest,team_id) VALUES($1,$2,$3,$4)`, campaignID, team.RequestKey, team.RequestDigest, team.ID); err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
 	}
 	for _, ac := range assignments {
 		a := ac.Assignment

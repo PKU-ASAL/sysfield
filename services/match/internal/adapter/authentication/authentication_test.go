@@ -22,14 +22,14 @@ func TestCredentialSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name, header string
 		two          bool
-	}{{"invalid bearer", "Bearer wrong", false}, {"empty explicit authorization", "", false}, {"ambiguous cookies", "", true}} {
+	}{{"invalid bearer", "Bearer wrong", false}, {"empty explicit authorization", "", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &sessions{}
 			a := Authenticator{Sessions: s}
 			r := httptest.NewRequest("GET", "/", nil)
 			r.AddCookie(&http.Cookie{Name: UserCookie, Value: "cookie"})
 			if tc.two {
-				r.AddCookie(&http.Cookie{Name: TeamCookie, Value: "team"})
+				r.AddCookie(&http.Cookie{Name: "sysfield_team_session", Value: "team"})
 			} else {
 				r.Header["Authorization"] = []string{tc.header}
 			}

@@ -215,8 +215,11 @@ type campaignList struct {
 
 // campaignTeam is one team in a campaign's roster.
 type campaignTeam struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	Email     string `json:"email,omitempty"`
+	UserID    string `json:"user_id,omitempty"`
+	Activated bool   `json:"activated,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
 }
 
 // campaignScenario is one scenario in a campaign's roster.
@@ -418,12 +421,13 @@ type addTeamResult struct {
 // importTeamsRequest is the body of POST /v1/campaigns/{id}/teams/import. CSV
 // is roster text: column 1 the student id, column 2 an optional name.
 type importTeamsRequest struct {
-	CSV string `json:"csv"`
+	IdempotencyKey string `json:"idempotency_key"`
+	CSV            string `json:"csv"`
 }
 
 type previewTeamRow struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
 }
 
 type previewTeamsResult struct {
@@ -433,11 +437,12 @@ type previewTeamsResult struct {
 // importTeamsResult is the body of POST /v1/campaigns/{id}/teams/import' 200
 // response. Failures is empty on full success and lists per-row errors otherwise.
 type importTeamsResult struct {
-	CampaignID string            `json:"campaign_id"`
-	Imported   int               `json:"imported"`
-	Total      int               `json:"total"`
-	Failures   []string          `json:"failures,omitempty"`
-	TeamTokens map[string]string `json:"team_tokens,omitempty"`
+	Invitations map[string]string `json:"invitations,omitempty"`
+	CampaignID  string            `json:"campaign_id"`
+	Imported    int               `json:"imported"`
+	Total       int               `json:"total"`
+	Failures    []string          `json:"failures,omitempty"`
+	TeamTokens  map[string]string `json:"team_tokens,omitempty"`
 }
 
 // teamEntry is one team in the campaign's team list.

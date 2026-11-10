@@ -78,14 +78,14 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
             state["cid"] = payload["campaign_id"]
             return json_response(201, {"campaign_id": payload["campaign_id"]})
         if method == "POST" and url.endswith("/teams"):
-            state["teams"].append(payload["team_id"])
+            state["teams"].append(payload["idempotency_key"].removeprefix("e2e-team-"))
             return json_response(
                 200,
                 {
                     "campaign_id": "e2e",
-                    "team_id": payload["team_id"],
+                    "team_id": payload["idempotency_key"].removeprefix("e2e-team-"),
                     "name": payload["name"],
-                    "team_token": "cf_team_" + "B" * 43,
+                    "invitation": "invite_" + "B" * 43,
                 },
             )
         if method == "GET" and url.endswith("/matches"):
@@ -96,6 +96,10 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
             return json_response(201, {"match_id": "group-a", "assignment_ids": ["a-0"]})
         if method == "POST" and url.endswith("/observer"):
             return json_response(204, {})
+        if method == "POST" and url == "http://e2e/auth/team/activate":
+            return json_response(201,{"token":"cf_team_"+"B"*43})
+        if method == "GET" and url == "http://e2e/v1/contestant/me":
+            return json_response(200,{"assignments":[]})
         if method == "POST" and url == "http://e2e/auth/team/join":
             return json_response(200, {"campaign_id": state["cid"], "team_id": "red"})
         if method == "POST" and url.endswith("/open"):
@@ -180,7 +184,7 @@ def test_prepare_publishes_builds_adds_teams_and_asserts_no_topology(tmp_path: P
     prepared = flow.prepare()
 
     methods = [r[0] for r in transport.requests]
-    assert methods == ["POST", "POST", "POST", "POST", "GET"]
+    assert methods == ["POST", "POST", "POST", "POST", "POST", "POST", "GET"]
     assert prepared.revision_ids == {"test-L1-struts2-rce": "rev-1"}
     assert [t["team_id"] for t in prepared.teams] == ["team-a", "team-b"]
     assert prepared.campaign_id.startswith("e2e-")

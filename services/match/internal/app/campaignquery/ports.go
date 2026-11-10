@@ -10,8 +10,11 @@ import (
 )
 
 type Team struct {
-	ID   string
-	Name string
+	Email     string `json:"email"`
+	UserID    string `json:"user_id"`
+	Activated bool   `json:"activated"`
+	ID        string
+	Name      string
 }
 
 type Scenario struct {

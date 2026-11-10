@@ -47,7 +47,8 @@ def cmd_up(args: argparse.Namespace) -> None:
         print(f"[up] add team {team['id']} → {created_team['team_id']}", flush=True)
     lib.open_campaign(api, cid)
     for team in issued:
-        lib.login_team(api, team["team_token"])
+        activated = lib.http_json(f"{api}/auth/team/activate", "POST", {"invitation": team["invitation"]})
+        lib.login_team(api, activated["token"])
 
     print("[up] 等待就绪…", flush=True)
     lib.wait_ready(api, cid, args.timeout)

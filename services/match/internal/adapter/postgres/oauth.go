@@ -83,9 +83,7 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 			return browserauth.User{}, err
 		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$3 WHERE invited_issuer=$1 AND invited_student_id=$2 AND (member_user_id IS NULL OR member_user_id=$3)`, issuer, studentID, userID); err != nil {
-		return browserauth.User{}, err
-	}
+
 	u := browserauth.User{StudentID: studentID}
 	err = tx.QueryRow(ctx, `SELECT id,COALESCE(name,''),COALESCE(email,''),role,status FROM users WHERE id=$1`, userID).Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Status)
 	if err != nil {
@@ -101,13 +99,17 @@ func (s *IdentityRepository) SaveSession(ctx context.Context, a browserauth.Sess
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO browser_sessions(token_hash,user_id,expires_at,auth_mode) VALUES($1,$2,$3,$4)`, a.TokenHash, a.User.ID, a.ExpiresAt, a.Mode)
+	_, err = s.pool.Exec(ctx, `INSERT INTO browser_sessions(token_hash,user_id,expires_at,auth_mode,campaign_id,team_id,scope_campaign_id,scope_team_id,source_credential) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),NULLIF($8,''),NULLIF($9,''))`, a.TokenHash, a.User.ID, a.ExpiresAt, a.Mode, a.CampaignID, a.TeamID, a.ScopeCampaignID, a.ScopeTeamID, a.SourceCredential)
 	return err
 }
 func (s *IdentityRepository) Session(ctx context.Context, hash string) (browserauth.Session, error) {
 	var a browserauth.Session
 	a.TokenHash = hash
-	err := s.pool.QueryRow(ctx, `SELECT u.id,COALESCE((SELECT i.student_id FROM oidc_identities i WHERE i.user_id=u.id ORDER BY i.issuer LIMIT 1),''),COALESCE(u.name,''),COALESCE(u.email,''),u.role,u.status,s.campaign_id,s.team_id,s.expires_at,s.auth_mode FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, hash).Scan(&a.User.ID, &a.User.StudentID, &a.User.Name, &a.User.Email, &a.User.Role, &a.User.Status, &a.CampaignID, &a.TeamID, &a.ExpiresAt, &a.Mode)
+	err := s.pool.QueryRow(ctx, `SELECT u.id,COALESCE((SELECT i.student_id FROM oidc_identities i WHERE i.user_id=u.id ORDER BY i.issuer LIMIT 1),''),COALESCE(u.name,''),COALESCE(u.email,''),u.role,u.status,COALESCE(s.campaign_id,''),COALESCE(s.team_id,''),s.expires_at,s.auth_mode,COALESCE(s.scope_campaign_id,''),COALESCE(s.scope_team_id,''),COALESCE(s.source_credential,'') FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.activated_at IS NOT NULL AND u.status<>'suspended'
+ AND (s.source_credential IS NULL OR EXISTS(SELECT 1 FROM team_tokens k WHERE k.token_hash=s.source_credential AND k.revoked_at IS NULL AND k.expires_at>now()))`, hash).Scan(&a.User.ID, &a.User.StudentID, &a.User.Name, &a.User.Email, &a.User.Role, &a.User.Status, &a.CampaignID, &a.TeamID, &a.ExpiresAt, &a.Mode, &a.ScopeCampaignID, &a.ScopeTeamID, &a.SourceCredential)
+	if a.ScopeCampaignID != "" {
+		a.User.Role = "contestant"
+	}
 	return a, authErr(err)
 }
 func (s *IdentityRepository) SessionUser(ctx context.Context, userID string) (browserauth.User, error) {
@@ -208,7 +210,7 @@ func (s *IdentityRepository) Memberships(ctx context.Context, userID string) ([]
 	return out, rows.Err()
 }
 func (s *IdentityRepository) SelectMembership(ctx context.Context, hash, campaign, team string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE browser_sessions s SET campaign_id=$2,team_id=$3 WHERE token_hash=$1 AND expires_at>now() AND EXISTS(SELECT 1 FROM campaign_teams t WHERE t.campaign_id=$2 AND t.team_id=$3 AND t.member_user_id=s.user_id)`, hash, campaign, team)
+	tag, err := s.pool.Exec(ctx, `UPDATE browser_sessions s SET campaign_id=$2,team_id=$3 WHERE token_hash=$1 AND expires_at>now() AND (scope_campaign_id IS NULL OR (scope_campaign_id=$2 AND scope_team_id=$3)) AND EXISTS(SELECT 1 FROM campaign_teams t WHERE t.campaign_id=$2 AND t.team_id=$3 AND t.member_user_id=s.user_id)`, hash, campaign, team)
 	if err != nil {
 		return err
 	}

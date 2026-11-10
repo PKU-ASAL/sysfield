@@ -21,7 +21,10 @@ type Bounds struct {
 	Generation   int    `json:"generation,omitempty"`
 }
 type Principal struct {
-	Kind Kind `json:"kind"`
+	Kind             Kind   `json:"kind"`
+	ScopeCampaignID  string `json:"-"`
+	ScopeTeamID      string `json:"-"`
+	SourceCredential string `json:"-"`
 	// SubjectID is the internal user UUID for User principals. Team and Service
 	// principals use their scoped external identifier.
 	SubjectID  string   `json:"subject_id"`
@@ -34,5 +37,5 @@ type Principal struct {
 }
 
 func (p Principal) IsAdmin() bool {
-	return p.Kind == User && (p.Role == "admin" || p.Role == "super_admin")
+	return p.ScopeCampaignID == "" && p.ScopeTeamID == "" && p.Kind == User && (p.Role == "admin" || p.Role == "super_admin")
 }

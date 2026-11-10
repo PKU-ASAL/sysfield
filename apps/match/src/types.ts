@@ -22,6 +22,9 @@ export interface CampaignList {
 }
 
 export interface CampaignTeam {
+  email?: string;
+  user_id?: string;
+  activated?: boolean;
   id: string;
   name: string;
 }
@@ -282,6 +285,7 @@ export interface ContestantPackage {
 }
 
 export interface AddTeamResult {
+  invitation?: string;
   campaign_id: string;
   team_id: string;
   name: string;
@@ -304,10 +308,11 @@ export interface ImportTeamsRequest {
 }
 
 export interface PreviewTeamsResult {
-  rows: { id: string; name: string }[];
+  rows: { email: string; name: string }[];
 }
 
 export interface ImportTeamsResult {
+  invitations?: Record<string, string>;
   campaign_id: string;
   imported: number;
   total: number;

@@ -25,7 +25,7 @@ func (s *Server) handleLocalRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 415, errors.New("JSON required"))
 		return
 	}
-	if s.budget != nil && !s.budget.allow("local-register", 10, time.Now()) {
+	if s.budget != nil && !s.budget.allow("local-register:"+requestPeer(r), 10, time.Now()) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, 429, errors.New("注册过于频繁"))
 		return

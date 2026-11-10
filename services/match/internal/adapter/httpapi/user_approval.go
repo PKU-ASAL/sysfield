@@ -31,6 +31,15 @@ func (s *Server) handleContestantCampaigns(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusServiceUnavailable, errors.New("campaign list unavailable"))
 		return
 	}
+	if session.ScopeCampaignID != "" {
+		selected := []browserauth.CampaignParticipation{}
+		for _, item := range items {
+			if item.ID == session.ScopeCampaignID && item.Joined {
+				selected = append(selected, item)
+			}
+		}
+		items = selected
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"campaigns": items})
 }
 

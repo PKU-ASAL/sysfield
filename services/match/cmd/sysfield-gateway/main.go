@@ -54,12 +54,12 @@ func run() error {
 	exportWorker := archivedexport.New(pool, cfg.archiveRoot, os.Getenv("SYSFIELD_EXPORT_ROOT")).WithArtifactOwner(0, 10001).WithCompressedRoot(cfg.compressedRoot)
 	go exportWorker.Run(ctx)
 
-	handler, err := newHandler(authentication.Authenticator{Origin: cfg.authOrigin, Sessions: postgres.NewSecurityStore(pool).WithMode(cfg.authMode), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, postgres.NewAssignmentRepository(pool), cfg.sysfieldURL, cfg.lokiURL, observationexportarchive.NewReader(cfg.archiveRoot).WithCompressedRoot(cfg.compressedRoot))
+	handler, err := newHandler(authentication.Authenticator{Origin: cfg.authOrigin, Sessions: postgres.NewSecurityStore(pool), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, postgres.NewAssignmentRepository(pool), cfg.sysfieldURL, cfg.lokiURL, observationexportarchive.NewReader(cfg.archiveRoot).WithCompressedRoot(cfg.compressedRoot))
 	if err != nil {
 		return err
 	}
 
-	httpServer := &http.Server{Addr: cfg.listenAddr, Handler: handler}
+	httpServer := &http.Server{Addr: cfg.listenAddr, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, Handler: handler}
 
 	errCh := make(chan error, 1)
 	go func() {
