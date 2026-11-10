@@ -26,7 +26,7 @@ func (s *SecurityStore) AuthenticateSession(ctx context.Context, kind, hash stri
 		p.Kind = identity.User
 		var status string
 		var scopeCampaign, scopeTeam, source *string
-		err := s.pool.QueryRow(ctx, `SELECT u.id,u.role,u.status,COALESCE(s.campaign_id,''),COALESCE(s.team_id,''),s.scope_campaign_id,s.scope_team_id,s.source_credential FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=$1 AND expires_at>now() AND u.activated_at IS NOT NULL`, hash).Scan(&p.SubjectID, &p.Role, &status, &p.CampaignID, &p.TeamID, &scopeCampaign, &scopeTeam, &source)
+		err := s.pool.QueryRow(ctx, `SELECT u.id,u.role,u.status,COALESCE(s.campaign_id,''),COALESCE(s.team_id,''),s.scope_campaign_id,s.scope_team_id,s.source_credential,s.auth_mode FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=$1 AND expires_at>now() AND u.activated_at IS NOT NULL`, hash).Scan(&p.SubjectID, &p.Role, &status, &p.CampaignID, &p.TeamID, &scopeCampaign, &scopeTeam, &source, &p.AuthMethod)
 		if err != nil {
 			return p, securityErr(err)
 		}

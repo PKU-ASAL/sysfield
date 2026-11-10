@@ -21,6 +21,7 @@ type Bounds struct {
 	Generation   int    `json:"generation,omitempty"`
 }
 type Principal struct {
+	AuthMethod       string `json:"-"`
 	Kind             Kind   `json:"kind"`
 	ScopeCampaignID  string `json:"-"`
 	ScopeTeamID      string `json:"-"`

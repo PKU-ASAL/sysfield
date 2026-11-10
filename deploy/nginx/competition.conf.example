@@ -1,3 +1,7 @@
+# Put limit zones in the host nginx http context (this file is included there).
+limit_req_zone $binary_remote_addr zone=sysfield_api:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=sysfield_auth:10m rate=5r/s;
+limit_conn_zone $binary_remote_addr zone=sysfield_connections:10m;
 # Host nginx example, outside the application container.
 # Set SYSFIELD_AUTH_ORIGIN=https://sysfield.pku.edu.cn and keep Web on loopback.
 # Replace certificate paths with the certificates provisioned for your actual domain.
@@ -12,9 +16,23 @@ server {
     ssl_certificate /etc/letsencrypt/live/sysfield.pku.edu.cn/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/sysfield.pku.edu.cn/privkey.pem;
     client_max_body_size 64m;
+    client_header_timeout 10s;
+    client_body_timeout 30s;
+    keepalive_timeout 60s;
+    limit_req_status 429;
+    limit_conn_status 503;
+    limit_conn sysfield_connections 64;
+    location ~ ^/auth/(local/(login|register)|team/(join|invitation|activate)|oauth/login)$ {
+        limit_req zone=sysfield_auth burst=20 nodelay;
+        proxy_pass http://127.0.0.1:39888;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
     # Authentication and download query parameters are not written to access logs.
     access_log off;
     location / {
+        limit_req zone=sysfield_api burst=120 nodelay;
         proxy_pass http://127.0.0.1:39888;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;

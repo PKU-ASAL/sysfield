@@ -21,6 +21,7 @@ var exportTables = []struct{ name, query string }{
 	{"flag_instances", `SELECT to_jsonb(f) FROM flag_instances f JOIN assignments a ON a.id=f.assignment_id WHERE a.campaign_id=$1 ORDER BY f.assignment_id,f.generation,f.objective_key`},
 	{"assignment_events", `SELECT to_jsonb(e) FROM assignment_events e JOIN assignments a ON a.id=e.assignment_id WHERE a.campaign_id=$1 ORDER BY e.id`},
 	{"reset_requests", `SELECT to_jsonb(r) FROM reset_requests r JOIN assignments a ON a.id=r.assignment_id WHERE a.campaign_id=$1 ORDER BY r.created_at,r.id`},
+	{"flag_submissions", `SELECT to_jsonb(s)-'input_digest' FROM flag_submissions s WHERE campaign_id=$1 ORDER BY occurred_at,id`},
 	{"scoring_events", `SELECT to_jsonb(e) FROM scoring_events e WHERE e.campaign_id=$1 ORDER BY e.id`},
 	{"score_awards", `SELECT to_jsonb(a) FROM score_awards a WHERE a.campaign_id=$1 ORDER BY a.awarded_at,a.event_id`},
 	{"observation_references", `SELECT to_jsonb(o) FROM observations o JOIN assignments a ON a.id=o.assignment_id WHERE a.campaign_id=$1 ORDER BY o.assignment_id,o.occurred_at`},

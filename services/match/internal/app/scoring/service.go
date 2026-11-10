@@ -11,6 +11,7 @@ var ErrNotFound = errors.New("assignment not found")
 var ErrClosed = errors.New("scoring: campaign is closed")
 
 type Result struct {
+	SubmissionID string
 	Status       string
 	ScoreDelta   int
 	AwardedScore int

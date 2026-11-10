@@ -33,11 +33,14 @@ func (s *Server) requireAuthentication(next http.Handler) http.Handler {
 			return
 		}
 		if r.Method == "POST" && (strings.HasSuffix(r.URL.Path, "/submit") || r.URL.Path == "/v1/credentials") {
-			limit := 120
+			limit := 60
 			if r.URL.Path == "/v1/credentials" {
 				limit = 10
 			}
-			key := string(p.Kind) + ":" + p.SubjectID + ":" + p.CampaignID + ":" + r.URL.Path
+			key := "credentials:" + p.SubjectID
+			if strings.HasSuffix(r.URL.Path, "/submit") {
+				key = "submit:" + p.CampaignID + ":" + p.TeamID
+			}
 			if s.budget != nil && !s.budget.allow(key, limit, time.Now()) {
 				w.Header().Set("Retry-After", "60")
 				writeError(w, 429, errors.New("request limit exceeded"))

@@ -36,17 +36,25 @@ func (s *ScoringStore) TeamScores(ctx context.Context, campaignID string) (map[s
 	return out, rows.Err()
 }
 
-// Submit verifies a value and records its first award in one serializable transaction.
+// Submit serializes one environment against lifecycle changes; other teams remain independent.
 func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Principal, assignmentID, value string) (scoring.Result, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return scoring.Result{}, err
 	}
 	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout='5s'`); err != nil {
+		return scoring.Result{}, err
+	}
+	if _, err = tx.Exec(ctx, `SET LOCAL lock_timeout='2s'`); err != nil {
+		return scoring.Result{}, err
+	}
 	var openAt, closeAt time.Time
 	var campaignID, teamID, matchID, redSeatID, state string
 	var generation int
+	var adminPaused bool
 	var flags []byte
+	var flag string
 	// Follow lifecycle's campaign → team → assignment lock order. Reading
 	// membership only after assignment would deadlock with a team switch.
 	if err = lockAssignmentOwnership(ctx, tx, assignmentID); err != nil {
@@ -56,10 +64,10 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	if err != nil {
 		return scoring.Result{}, securityErr(err)
 	}
-	err = tx.QueryRow(ctx, `SELECT red.team_id,m.id,red.id,a.generation,a.canary_variable FROM assignments a
+	err = tx.QueryRow(ctx, `SELECT red.team_id,m.id,red.id,a.generation,a.canary_variable,a.admin_paused FROM assignments a
  JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
- WHERE a.id=$1 AND a.retired_at IS NULL AND NOT a.admin_paused FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags)
+ WHERE a.id=$1 AND a.retired_at IS NULL FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags, &adminPaused)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return scoring.Result{}, identity.ErrForbidden
 	}
@@ -89,12 +97,48 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 			return scoring.Result{}, identity.ErrUnauthenticated
 		}
 	}
+	if p.SourceCredential != "" {
+		var valid bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_tokens WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now())`, p.SourceCredential).Scan(&valid)
+		if err != nil {
+			return scoring.Result{}, err
+		}
+		if !valid {
+			return scoring.Result{}, identity.ErrUnauthenticated
+		}
+	}
+	sourceLoginID := ""
+	if p.SourceCredential != "" {
+		sourceLoginID = string(canary.ComputeDigest(key, canary.Value(p.SourceCredential)))[:24]
+	}
+	audit := func(result scoring.Result, foreign string) (scoring.Result, error) {
+		err := tx.QueryRow(ctx, `INSERT INTO flag_submissions(campaign_id,team_id,subject_id,credential_id,assignment_id,match_id,generation,objective_key,input_digest,result,score_delta,foreign_team_id,auth_method,source_login_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, campaignID, teamID, p.SubjectID, p.TokenID, assignmentID, matchID, generation, flag, string(canary.ComputeDigest(key, canary.Value(value))), result.Status, result.ScoreDelta, foreign, p.AuthMethod, sourceLoginID).Scan(&result.SubmissionID)
+		if err != nil {
+			return scoring.Result{}, err
+		}
+		return result, tx.Commit(ctx)
+	}
+	if adminPaused {
+		audited, auditErr := audit(scoring.Result{Status: "denied"}, "")
+		if auditErr != nil {
+			return scoring.Result{}, auditErr
+		}
+		return audited, identity.ErrForbidden
+	}
 	if err = requireRelease(ctx, tx, assignmentID); err != nil {
-		return scoring.Result{}, err
+		audited, auditErr := audit(scoring.Result{Status: "locked"}, "")
+		if auditErr != nil {
+			return scoring.Result{}, auditErr
+		}
+		return audited, err
 	}
 	now := time.Now()
 	if state != "open" || now.Before(openAt) || !now.Before(closeAt) {
-		return scoring.Result{}, scoring.ErrClosed
+		audited, auditErr := audit(scoring.Result{Status: "closed"}, "")
+		if auditErr != nil {
+			return scoring.Result{}, auditErr
+		}
+		return audited, scoring.ErrClosed
 	}
 	var specs []struct {
 		Name  string `json:"name"`
@@ -105,12 +149,28 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 			return scoring.Result{}, err
 		}
 	}
-	var flag string
 	var points int
-	for _, f := range specs {
-		digest, err := lookupDigest(ctx, tx, assignmentID, generation, f.Name)
-		if err != nil {
+	rows, err := tx.Query(ctx, `SELECT objective_key,digest FROM flag_instances WHERE assignment_id=$1 AND generation=$2`, assignmentID, generation)
+	if err != nil {
+		return scoring.Result{}, err
+	}
+	digests := map[string]string{}
+	for rows.Next() {
+		var objective, digest string
+		if err = rows.Scan(&objective, &digest); err != nil {
+			rows.Close()
 			return scoring.Result{}, err
+		}
+		digests[objective] = digest
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return scoring.Result{}, err
+	}
+	for _, f := range specs {
+		digest, ok := digests[f.Name]
+		if !ok {
+			return scoring.Result{}, errors.New("missing objective digest")
 		}
 		if canary.Verify(key, canary.Value(value), canary.Digest(digest)) {
 			flag = f.Name
@@ -119,10 +179,12 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 		}
 	}
 	if flag == "" {
-		if err = tx.Commit(ctx); err != nil {
+		foreign := ""
+		err = tx.QueryRow(ctx, `SELECT seat.team_id FROM flag_instances f JOIN assignments a ON a.id=f.assignment_id JOIN assignment_match_scope m ON m.assignment_id=a.id JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red' WHERE f.digest=$1 AND a.campaign_id=$2 AND a.generation=f.generation AND a.retired_at IS NULL AND seat.team_id<>$3 ORDER BY seat.team_id LIMIT 1`, string(canary.ComputeDigest(key, canary.Value(value))), campaignID, teamID).Scan(&foreign)
+		if err != nil && err != pgx.ErrNoRows {
 			return scoring.Result{}, err
 		}
-		return scoring.Result{Status: "incorrect"}, nil
+		return audit(scoring.Result{Status: "incorrect"}, foreign)
 	}
 	// Current rule is fixed until a scenario declares a decay policy.
 	var eventID int64
@@ -135,18 +197,10 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	if err != nil {
 		return scoring.Result{}, err
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return scoring.Result{}, err
-	}
 	if tag.RowsAffected() == 0 {
-		return scoring.Result{Status: "already_solved", AwardedScore: points}, nil
+		return audit(scoring.Result{Status: "already_solved", AwardedScore: points}, "")
 	}
-	return scoring.Result{Status: "correct", ScoreDelta: points, AwardedScore: points}, nil
-}
-func lookupDigest(ctx context.Context, tx pgx.Tx, assignment string, generation int, key string) (string, error) {
-	var d string
-	err := tx.QueryRow(ctx, `SELECT digest FROM flag_instances WHERE assignment_id=$1 AND generation=$2 AND objective_key=$3`, assignment, generation, key).Scan(&d)
-	return d, err
+	return audit(scoring.Result{Status: "correct", ScoreDelta: points, AwardedScore: points}, "")
 }
 
 type Standing struct {
