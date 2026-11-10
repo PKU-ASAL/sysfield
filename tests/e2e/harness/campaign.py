@@ -52,6 +52,7 @@ class CampaignFixture:
     mode: str = "offensive"
     shared_match: bool = False
     pairings: tuple[tuple[str, str], ...] = ()
+    activate_teams: tuple[str, ...] = ()
     reset_max: int = 0
     reset_cooldown_seconds: int = 0
     window_open_offset_s: int = -60
@@ -70,6 +71,22 @@ def load_fixture(path: Path) -> CampaignFixture:
     if not isinstance(data, dict) or not all(k in data for k in ("campaign_id", "teams", "scenarios")):
         raise ValueError(f"{path}: fixture must declare campaign_id, teams and scenarios")
     teams = [Team(t["id"], t.get("name", t["id"])) for t in data["teams"]]
+    raw_pairings = data.get("pairings") or []
+    if not isinstance(raw_pairings, list):
+        raise ValueError(f"{path}: pairings must be a list")
+    pairings = []
+    for pair in raw_pairings:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise ValueError(f"{path}: pairings must be two-element lists")
+        pairings.append((str(pair[0]), str(pair[1])))
+    raw_activate = data.get("activate_teams") or []
+    if not isinstance(raw_activate, list):
+        raise ValueError(f"{path}: activate_teams must be a list")
+    activate_teams = tuple(str(label) for label in raw_activate)
+    labels = {team.team_id for team in teams}
+    unknown = set(activate_teams) - labels
+    if unknown:
+        raise ValueError(f"{path}: activate_teams names unknown teams: {sorted(unknown)}")
     return CampaignFixture(
         campaign_id=data["campaign_id"],
         name=data.get("name", data["campaign_id"]),
@@ -78,6 +95,8 @@ def load_fixture(path: Path) -> CampaignFixture:
         disclosure=data.get("disclosure", "high"),
         mode=data.get("mode", "offensive"),
         shared_match=bool(data.get("shared_match", False)),
+        pairings=tuple(pairings),
+        activate_teams=activate_teams,
         reset_max=int(data.get("reset_max", 0)),
         reset_cooldown_seconds=int(data.get("reset_cooldown_seconds", 0)),
         window_open_offset_s=parse_offset(data.get("window_open_offset", "-1m")),
@@ -119,8 +138,10 @@ class CompetitionFlow:
         ready_timeout: float = 600.0,
         cleanup_timeout: float = 300.0,
         absence_probe=None,
+        invitation_probe=None,
     ) -> None:
         self.client = client
+        self.invitation_probe = invitation_probe
         self.report = report
         self.fixture = fixture
         self.scenario_root = scenario_root
@@ -186,6 +207,11 @@ class CompetitionFlow:
                 raise RuntimeError(f"open returned state {result.get('state')}")
             if self.fixture.mode == "offensive":
                 for team in self._prepared_teams:
+                    # An observer team is also an enrolled red team on this
+                    # platform; leaving it inactive keeps the suite to the
+                    # intended red environments without starting extra topology.
+                    if self.fixture.activate_teams and team["label"] not in self.fixture.activate_teams:
+                        continue
                     transport = HTTPTransport(cookie_opener()) if isinstance(self.client.transport, HTTPTransport) else self.client.transport
                     team_client=APIClient(self.client.base_url, transport)
                     authenticate_team(team_client, team["team_token"])
@@ -211,10 +237,11 @@ class CompetitionFlow:
                 raise RuntimeError(f"archive returned state {result.get('state')}")
         self._phase = "archived"
 
-    def wait_cleanup(self) -> None:
+    def wait_cleanup(self, timeout: float | None = None) -> None:
         self._expect("archived")
         with self.report.stage("wait_cleanup"):
-            self._poll("campaign cleanup to complete", self._cleanup_state, min(self.cleanup_timeout, 30.0))
+            limit = min(self.cleanup_timeout, 30.0) if timeout is None else timeout
+            self._poll("campaign cleanup to complete", self._cleanup_state, limit)
         self._phase = "cleaned"
 
     def best_effort_cleanup(self) -> None:
@@ -260,10 +287,16 @@ class CompetitionFlow:
         result = self.client.post(
             f"/v1/campaigns/{self.campaign_id}/teams", {"idempotency_key": "e2e-team-" + team.team_id, "name": team.name}
         )
+        if self.invitation_probe is not None:
+            self.invitation_probe.before_activation(team, result)
+        token = self.client.post("/auth/team/activate", {"invitation": result["invitation"]})["token"]
+        if self.invitation_probe is not None:
+            self.invitation_probe.after_activation(team, result)
         return {
+            "label": team.team_id,
             "team_id": result["team_id"],
             "name": result.get("name", team.name),
-            "team_token": self.client.post("/auth/team/activate", {"invitation": result["invitation"]})["token"],
+            "team_token": token,
         }
 
     def _assert_no_topology(self) -> None:

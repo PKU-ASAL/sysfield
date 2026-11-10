@@ -198,6 +198,54 @@ def test_prepare_publishes_builds_adds_teams_and_asserts_no_topology(tmp_path: P
     assert flow.campaign_id == prepared.campaign_id
 
 
+def test_prepare_calls_the_invitation_probe_around_activation(tmp_path: Path) -> None:
+    make_scenario(tmp_path)
+    calls = []
+
+    class Probe:
+        def before_activation(self, team, created):
+            calls.append(("before", team.team_id, created["team_id"]))
+
+        def after_activation(self, team, created):
+            calls.append(("after", team.team_id, created["team_id"]))
+
+    transport = FakeTransport()
+    transport.handler = lifecycle_handler()
+    flow = CompetitionFlow(
+        APIClient("http://e2e", transport),
+        Report(),
+        fixture(),
+        scenario_root=tmp_path,
+        invitation_probe=Probe(),
+    )
+    prepared = flow.prepare()
+    assert calls == [
+        ("before", "team-a", "team-a"),
+        ("after", "team-a", "team-a"),
+        ("before", "team-b", "team-b"),
+        ("after", "team-b", "team-b"),
+    ]
+    assert [team["label"] for team in prepared.teams] == ["team-a", "team-b"]
+
+
+def test_open_only_activates_teams_named_by_the_fixture(tmp_path: Path) -> None:
+    make_scenario(tmp_path)
+    chosen = CampaignFixture(
+        campaign_id="activation",
+        name="activation",
+        teams=[Team("team-a", "Team A"), Team("team-b", "Team B")],
+        scenarios=["test-L1-struts2-rce"],
+        activate_teams=("team-a",),
+    )
+    transport = FakeTransport()
+    transport.handler = lifecycle_handler()
+    flow = CompetitionFlow(APIClient("http://e2e", transport), Report(), chosen, scenario_root=tmp_path)
+    flow.prepare()
+    flow.open()
+    joins = [request for request in transport.requests if request[1].endswith("/auth/team/join")]
+    assert len(joins) == 1, "only the selected red team may be activated"
+
+
 def test_prepare_creates_two_disjoint_observer_pairings(tmp_path: Path) -> None:
     make_scenario(tmp_path)
     chosen = CampaignFixture(
@@ -245,6 +293,22 @@ def test_wait_cleanup_times_out(tmp_path: Path) -> None:
     flow.archive()
     with pytest.raises(RuntimeError, match="cleanup"):
         flow.wait_cleanup()
+
+
+def test_wait_cleanup_honors_an_explicit_timeout(tmp_path: Path) -> None:
+    make_scenario(tmp_path)
+    transport = FakeTransport()
+    client = APIClient("http://e2e", transport)
+    flow = CompetitionFlow(
+        client, Report(), fixture(), scenario_root=tmp_path, cleanup_timeout=0.05, poll_interval=0.02
+    )
+    transport.handler = lifecycle_handler(ready_after=1, cleanup_after=None)
+    flow.prepare()
+    flow.open()
+    flow.wait_ready()
+    flow.archive()
+    with pytest.raises(RuntimeError, match="cleanup"):
+        flow.wait_cleanup(timeout=0.05)
 
 
 # ── full lifecycle records one named stage per method ──────────────────────
@@ -297,6 +361,44 @@ def test_load_fixture_parses_offsets(tmp_path: Path) -> None:
     assert f.teams[0].team_id == "team-a"
     assert f.window_open_offset_s == -60
     assert f.window_close_offset_s == 21600
+
+
+def test_load_fixture_parses_pairings(tmp_path: Path) -> None:
+    p = tmp_path / "campaign.yaml"
+    p.write_text(
+        "campaign_id: e2e\nmode: offensive\nteams:\n"
+        "  - {id: red-a, name: Red A}\n  - {id: blue-a, name: Blue A}\n"
+        "  - {id: red-b, name: Red B}\n  - {id: blue-b, name: Blue B}\n"
+        "pairings:\n  - [red-a, blue-a]\n  - [red-b, blue-b]\n"
+        "activate_teams: [red-a, red-b]\n"
+        "scenarios: [test-L1-struts2-rce]\n",
+        encoding="utf-8",
+    )
+    f = load_fixture(p)
+    assert f.pairings == (("red-a", "blue-a"), ("red-b", "blue-b"))
+    assert f.activate_teams == ("red-a", "red-b")
+
+
+def test_load_fixture_rejects_malformed_pairings(tmp_path: Path) -> None:
+    p = tmp_path / "campaign.yaml"
+    p.write_text(
+        "campaign_id: e2e\nteams:\n  - {id: red-a, name: Red A}\n"
+        "pairings: [red-a]\nscenarios: [test-L1-struts2-rce]\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="two-element"):
+        load_fixture(p)
+
+
+def test_load_fixture_rejects_unknown_activate_teams(tmp_path: Path) -> None:
+    p = tmp_path / "campaign.yaml"
+    p.write_text(
+        "campaign_id: e2e\nteams:\n  - {id: red-a, name: Red A}\n"
+        "activate_teams: [missing]\nscenarios: [test-L1-struts2-rce]\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="unknown teams"):
+        load_fixture(p)
 
 
 def test_queued_preopen_projection_still_checks_authoritative_inventory(tmp_path):
