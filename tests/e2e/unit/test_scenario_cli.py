@@ -74,6 +74,8 @@ def test_cli_import_uses_the_cookie_file_and_drops_service_tokens(
         )
 
     monkeypatch.setenv("SYSFIELD_API_TOKEN", "must-not-leak")
+    monkeypatch.setenv("SYSFIELD_AUTH_ORIGIN", "https://unrelated-instance.example")
+    monkeypatch.setenv("SYSFIELD_REQUEST_ORIGIN", "https://unrelated-request.example")
     monkeypatch.delenv("SYSFIELD_COOKIE_FILE", raising=False)
     monkeypatch.setattr(scenario_cli.subprocess, "run", fake_run)
 
@@ -93,6 +95,7 @@ def test_cli_import_uses_the_cookie_file_and_drops_service_tokens(
     environment = seen["environment"]
     assert environment["SYSFIELD_COOKIE_FILE"] == str(cookie_file)
     assert "SYSFIELD_API_TOKEN" not in environment
+    assert environment["SYSFIELD_REQUEST_ORIGIN"] == "http://127.0.0.1:39880"
 
 
 def test_cli_import_failure_is_reported_without_credentials(monkeypatch, tmp_path: Path) -> None:

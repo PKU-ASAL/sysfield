@@ -18,6 +18,7 @@ import http.cookiejar
 import os
 import re
 import subprocess
+from urllib.parse import urlsplit
 from pathlib import Path
 
 from .report import sanitize
@@ -76,6 +77,9 @@ def import_scenario_via_cli(
         raise ValueError("import acceptance requires a readable cookie file")
     environment = {key: value for key, value in os.environ.items() if key != "SYSFIELD_API_TOKEN"}
     environment["SYSFIELD_COOKIE_FILE"] = str(cookie_file)
+    # The isolated stack's Origin must not come from another deployment's shell.
+    parsed = urlsplit(api_url)
+    environment["SYSFIELD_REQUEST_ORIGIN"] = f"{parsed.scheme}://{parsed.netloc}"
     command = [
         str(root / "sysfield"),
         "scenario",

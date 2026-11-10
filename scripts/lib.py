@@ -119,8 +119,16 @@ def campaign_id_for(name: str) -> str:
     return "sc-" + name.lower()
 
 
+def request_origin(url: str) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    return (os.environ.get("SYSFIELD_REQUEST_ORIGIN") or os.environ.get("SYSFIELD_AUTH_ORIGIN")
+            or f"{parsed.scheme}://{parsed.netloc}")
+
+
 def http_json(url: str, method: str = "GET", body: dict | None = None, authenticated: bool = False) -> dict:
     headers = {"Content-Type": "application/json"}
+    if method not in {"GET", "HEAD"}:
+        headers["Origin"] = request_origin(url)
     opener = urllib.request.build_opener()
     if authenticated and os.environ.get("SYSFIELD_API_TOKEN"):
         headers["Authorization"] = "Bearer " + os.environ["SYSFIELD_API_TOKEN"]
@@ -137,7 +145,7 @@ def http_json(url: str, method: str = "GET", body: dict | None = None, authentic
             session = json.load(response)
         if not session.get("user"):
             raise SystemExit("OAuth session expired; log in again")
-        headers["Origin"] = os.environ.get("SYSFIELD_REQUEST_ORIGIN", origin)
+        headers["Origin"] = request_origin(url)
         headers["X-CSRF-Token"] = session["csrf_token"]
     req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
     try:
@@ -230,19 +238,42 @@ def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> dict:
 
 
 def login_team(api_url: str, token: str) -> None:
-    """联测脚本以独立会话触发红队首次环境激活。"""
-    parsed = urllib.parse.urlsplit(api_url)
-    origin = os.environ.get("SYSFIELD_AUTH_ORIGIN") or f"{parsed.scheme}://{parsed.netloc}"
-    req = urllib.request.Request(f"{api_url.rstrip('/')}/auth/team/join",
-        data=json.dumps({"token": token}).encode(), method="POST",
-        headers={"Content-Type": "application/json", "Origin": origin})
+    """建立独立队伍会话，再显式选择首个可用红队环境。"""
+    api_url = api_url.rstrip("/")
+    origin = request_origin(api_url)
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    try:
+
+    def request(path: str, method: str = "GET", body: dict | None = None, csrf: str | None = None) -> dict:
+        headers = {"Content-Type": "application/json"}
+        if method not in {"GET", "HEAD"}:
+            headers["Origin"] = origin
+            if csrf:
+                headers["X-CSRF-Token"] = csrf
+        req = urllib.request.Request(api_url + path,
+            data=json.dumps(body).encode() if body is not None else None,
+            method=method, headers=headers)
         with opener.open(req, timeout=30) as response:
-            if response.status != 200:
-                raise RuntimeError("team login did not activate its first environment")
+            raw = response.read()
+            return json.loads(raw) if raw else {}
+
+    try:
+        request("/auth/team/join", "POST", {"token": token})
+        session = request("/auth/session")
+        if not session.get("user") or not session.get("csrf_token"):
+            raise RuntimeError("Team login did not establish an authenticated CSRF session")
+        assignments = request("/v1/contestant/me").get("assignments", [])
+        # Repeated CLI login must not switch away from an already active environment.
+        if any(a.get("seat_role") == "red" and a.get("active") for a in assignments):
+            return
+        for assignment in assignments:
+            if (assignment.get("seat_role") == "red"
+                    and assignment.get("release", {}).get("available", True)
+                    and not any(assignment.get(key) for key in ("retired", "admin_paused", "suspend_pending", "outcome"))):
+                assignment_id = urllib.parse.quote(assignment["assignment_id"], safe="")
+                request(f"/v1/contestant/assignments/{assignment_id}/activate", "POST", csrf=session["csrf_token"])
+                break
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"team login failed with status {error.code}") from error
+        raise RuntimeError(f"team session initialization failed with status {error.code}") from error
 
 
 def list_matches(api_url: str, campaign_id: str) -> list[dict]:
