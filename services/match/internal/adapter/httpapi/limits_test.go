@@ -20,3 +20,25 @@ func TestRequestBudgetResetsAndBoundsStorage(t *testing.T) {
 		t.Fatal("window did not reset")
 	}
 }
+
+func TestTeamBudgetRefillsWithoutBoundaryBurst(t *testing.T) {
+	budget := newRequestBudget()
+	now := time.Now()
+	for range 10 {
+		if !budget.allow("submit:c:t", 60, now) {
+			t.Fatal("unexpected rejection")
+		}
+	}
+	if budget.allow("submit:c:t", 60, now) {
+		t.Fatal("burst exceeded")
+	}
+	if !budget.allow("submit:c:t", 60, now.Add(time.Second)) {
+		t.Fatal("did not refill")
+	}
+	if budget.allow("submit:c:t", 60, now.Add(time.Second)) {
+		t.Fatal("refill exceeded")
+	}
+	if !budget.allow("submit:c:other", 60, now) {
+		t.Fatal("other team blocked")
+	}
+}

@@ -181,6 +181,7 @@ func run() error {
 	exportService := archivedexport.New(pool, os.Getenv("SYSFIELD_ARCHIVE_ROOT"), os.Getenv("SYSFIELD_EXPORT_ROOT"))
 
 	api := httpapi.New(httpapi.Dependencies{
+		Submissions:           postgres.NewScoringStore(pool),
 		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,

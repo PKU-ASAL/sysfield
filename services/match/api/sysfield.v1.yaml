@@ -15,6 +15,49 @@ security:
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /v1/platform/submission-pressure:
+    get:
+      operationId: getSubmissionPressure
+      summary: 管理员读取当前进程提交准入计数，不含队伍高基数标签
+      responses:
+        '200':
+          description: 进程重启会清零计数
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [in_flight, capacity, per_team_capacity, accepted, rejected]
+                properties:
+                  in_flight: {type: integer}
+                  capacity: {type: integer}
+                  per_team_capacity: {type: integer}
+                  accepted: {type: integer}
+                  rejected: {type: integer}
+        '403': {description: 仅管理员}
+        '503': {description: 暂不可用}
+  /v1/campaigns/{campaign_id}/submissions:
+    get:
+      operationId: listSubmissionAudit
+      summary: 管理员分页读取提交审计，不包含 flag 原文或摘要
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - {name: team_id, in: query, schema: {type: string}}
+      - {name: before, in: query, schema: {type: string, format: uuid}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: 最新提交优先；next 为下一页 before
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/SubmissionAudit'}}
+                  next: {type: string, format: uuid}
+        '400': {description: 参数无效}
+        '403': {description: 仅管理员}
+        '503': {description: 暂不可用}
   /auth/local/login:
     post:
       security: []
@@ -1171,6 +1214,7 @@ paths:
                 type: object
                 required: [status, score_delta]
                 properties:
+                  submission_id: {type: string, format: uuid}
                   status: {type: string, enum: [correct, incorrect, already_solved]}
                   score_delta: {type: integer, minimum: 0, description: Points newly awarded by this request; zero for incorrect or already_solved}
                   awarded_score: {type: integer, minimum: 0, description: Award associated with the solved objective, distinct from this request's delta}
@@ -1178,6 +1222,7 @@ paths:
         '403': {description: Scope, ownership or generation mismatch}
         '409': {description: Competition is not open for submissions}
         '429': {description: Submission rate limit exceeded}
+        '503': {description: Submission capacity or database unavailable; retry with backoff}
   /auth/team/join:
     post:
       security: []
@@ -2710,6 +2755,25 @@ components:
         type: string
         pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
   schemas:
+    SubmissionAudit:
+      type: object
+      required: [id, occurred_at, campaign_id, team_id, subject_id, assignment_id, result, score_delta]
+      properties:
+        id: {type: string, format: uuid}
+        occurred_at: {type: string, format: date-time}
+        campaign_id: {type: string}
+        team_id: {type: string}
+        subject_id: {type: string}
+        credential_id: {type: string}
+        assignment_id: {type: string}
+        match_id: {type: string}
+        generation: {type: integer}
+        objective_key: {type: string}
+        result: {type: string, enum: [correct, already_solved, incorrect, denied, closed, locked]}
+        score_delta: {type: integer}
+        auth_method: {type: string}
+        source_login_id: {type: string, description: 不可用于登录的脱敏来源标识}
+        foreign_team_id: {type: string, description: 仅匹配同场其他队伍当前非退休环境的 flag 时设置，不改变计分}
     CampaignParticipation:
       type: object
       required: [id, name, state, joined, assignment_count, mode, waiting_for_pairing]
