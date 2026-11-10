@@ -1,19 +1,28 @@
-# Closed-loop E2E: one red team works three scenarios in ordinal order while a
-# blue observer follows the shared Match. The blue seat is the only way to
-# observe/export without an administrator session, so this fixture uses
-# offensive `shared_match` instead of the fixed adversarial pairing: the fixed
-# pairing owns exactly one environment and cannot exercise a three-scenario
-# switch. The third scenario is the single-node L1 bundle so the observation
+# Closed-loop E2E: two red teams each work three scenarios in ordinal order
+# while their blue observers follow the paired Match. ``pairings`` is the
+# offensive form here: each red team owns a Match and each blue team is bound
+# as its observer, which lets the suite check per-team checkpoints without an
+# adversarial fixed pairing (that owns exactly one environment and cannot
+# switch). The third scenario is the single-node L1 bundle so the observation
 # probe has one container serving :8080.
 campaign_id: e2e-closed-loop
-name: 闭环 E2E：导入→建赛→切换→解题→观测→导出→归档
+name: 闭环 E2E：导入→认证→建赛→切换→解题→检查点→观测→导出→归档
 mode: offensive
-shared_match: true
+pairings:
+  - [team-red-a, team-blue-a]
+  - [team-red-b, team-blue-b]
+# Every team added to an offensive campaign is enrolled as a red seat with its
+# own Match. The observers keep that enrollment but stay inactive: only the two
+# intended red teams start topology, and each blue row still reports its own
+# 0/5 lanes alongside the paired red projection.
+activate_teams:
+  - team-red-a
+  - team-red-b
 teams:
-  - id: team-red
-    name: Red Team
-  - id: team-blue
-    name: Blue Observer
+  - {id: team-red-a, name: Red A}
+  - {id: team-blue-a, name: Blue A}
+  - {id: team-red-b, name: Red B}
+  - {id: team-blue-b, name: Blue B}
 scenarios:
   - test-L2-struts2-records
   - test-L2-edge-portal-records
