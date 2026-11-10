@@ -76,7 +76,7 @@ export default function ScoreboardView({
             )}
             <Refresh
               resource={{
-                pending: standings.pending || history.pending,
+                refreshing: standings.refreshing || history.refreshing,
                 updated: standings.updated,
                 refresh,
               }}

@@ -122,8 +122,7 @@ export function ResetRequests({
         )}
         {error && <Failure error={error} />}
         <ResourceState resource={resource}>
-          {!resource.pending &&
-            !resource.error &&
+          {!resource.error &&
             resource.data?.requests.length === 0 && (
               <p className="py-3 text-sm text-muted-foreground">暂无重置请求</p>
             )}

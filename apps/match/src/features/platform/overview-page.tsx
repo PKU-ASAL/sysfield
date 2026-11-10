@@ -100,7 +100,7 @@ export function PlatformOverviewPage() {
         <Button
           variant="outline"
           size="sm"
-          disabled={observation.pending}
+          disabled={observation.refreshing}
           onClick={observation.refresh}
         >
           刷新观测健康

@@ -124,9 +124,9 @@ function OffensiveScenarioImportDialog({
       !editable ||
       hasAssignedScenario ||
       !chosen.length ||
-      matches.pending ||
+      matches.refreshing ||
       matches.error ||
-      catalog.pending ||
+      catalog.refreshing ||
       catalog.error
     )
       return;
@@ -266,9 +266,9 @@ function OffensiveScenarioImportDialog({
             </fieldset>
           )}
         </ResourceState>
-        {!catalog.pending &&
+        {!catalog.refreshing &&
           !catalog.error &&
-          !matches.pending &&
+          !matches.refreshing &&
           !matches.error &&
           chosen.length > 0 && (
             <div role="status" className="flex flex-col gap-2 text-sm">
@@ -357,9 +357,9 @@ function OffensiveScenarioImportDialog({
               !editable ||
               !chosen.length ||
               hasAssignedScenario ||
-              catalog.pending ||
+              catalog.refreshing ||
               !!catalog.error ||
-              matches.pending ||
+              matches.refreshing ||
               !!matches.error
             }
             onClick={submit}

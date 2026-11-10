@@ -527,7 +527,7 @@ function PersonalScore() {
       <Button
         variant="outline"
         onClick={score.refresh}
-        disabled={score.pending}
+        disabled={score.refreshing}
       >
         成绩暂不可用 · 重试
       </Button>

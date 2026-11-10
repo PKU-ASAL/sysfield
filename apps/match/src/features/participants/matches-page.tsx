@@ -165,7 +165,7 @@ export function MatchesPage() {
       actions={
         campaign.mode === "adversarial" ? (
           <Button
-            disabled={!editable || groups.pending || !!groups.error}
+            disabled={!editable || groups.refreshing || !!groups.error}
             onClick={() => {
               setRedTeam("");
               setBlueTeam("");
@@ -309,7 +309,7 @@ export function MatchesPage() {
             className="self-start"
             disabled={
               pending ||
-              groups.pending ||
+              groups.refreshing ||
               !!groups.error ||
               !!existingPair ||
               !redTeam ||
@@ -468,7 +468,7 @@ export function MatchesPage() {
                             <span className="text-muted-foreground">
                               {environmentStatus(
                                 assignmentByID.get(environment.assignment_id),
-                                assignments.pending,
+                                assignments.refreshing,
                                 assignments.error,
                               )}
                             </span>
