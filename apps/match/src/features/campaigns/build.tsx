@@ -46,6 +46,8 @@ import {
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
+type NumericValue = number | "";
+
 export default function BuildView({
   onDone,
   onBack,
@@ -71,9 +73,9 @@ export default function BuildView({
   const [name, setName] = useState("");
   const [disclosure, setDisclosure] = useState("low");
   const [mode, setMode] = useState<"offensive" | "adversarial">("offensive");
-  const [resetMax, setResetMax] = useState(0);
-  const [resetCooldown, setResetCooldown] = useState(0);
-  const [maxTeams, setMaxTeams] = useState(10);
+  const [resetMax, setResetMax] = useState<NumericValue>(0);
+  const [resetCooldown, setResetCooldown] = useState<NumericValue>(0);
+  const [maxTeams, setMaxTeams] = useState<NumericValue>(10);
   const [windowOpen, setWindowOpen] = useState(() =>
     toLocalInputValue(new Date(Date.now() + 5 * 60 * 1000)),
   );
@@ -144,6 +146,10 @@ export default function BuildView({
 
     if (chosen.length === 0) {
       notify("请至少勾选一个赛题", "error");
+      return;
+    }
+    if (resetMax === "" || resetCooldown === "" || maxTeams === "") {
+      notify("请填写所有数字配置", "error");
       return;
     }
 
@@ -272,7 +278,10 @@ export default function BuildView({
                 min={0}
                 max={10000}
                 value={resetMax}
-                onChange={(e) => setResetMax(Number(e.target.value))}
+                required
+                onChange={(e) =>
+                  setResetMax(e.target.value === "" ? "" : Number(e.target.value))
+                }
               />
               <FieldDescription>
                 0
@@ -289,7 +298,12 @@ export default function BuildView({
                 min={0}
                 max={31536000}
                 value={resetCooldown}
-                onChange={(e) => setResetCooldown(Number(e.target.value))}
+                required
+                onChange={(e) =>
+                  setResetCooldown(
+                    e.target.value === "" ? "" : Number(e.target.value),
+                  )
+                }
               />
               <FieldDescription>
                 从上次开始执行计算，提交比赛后冻结。
@@ -302,7 +316,10 @@ export default function BuildView({
                 type="number"
                 min={0}
                 value={maxTeams}
-                onChange={(e) => setMaxTeams(parseInt(e.target.value) || 0)}
+                required
+                onChange={(e) =>
+                  setMaxTeams(e.target.value === "" ? "" : Number(e.target.value))
+                }
               />
             </Field>
           </FieldGroup>
