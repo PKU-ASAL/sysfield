@@ -270,6 +270,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/provision", srv.requireContestant(srv.handleContestantPackage))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireFlagSubmitter(srv.handleContestantSubmit))
 	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/progress", srv.requireFlagSubmitter(srv.handleFlagProgress))
+	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/submissions", srv.requireFlagSubmitter(srv.handleFlagSubmissions))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/activate", srv.requireContestant(srv.handleContestantActivate))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
 	mux.HandleFunc("GET /v1/contestant/scoreboard", srv.requireContestant(srv.handleContestantScoreboard))

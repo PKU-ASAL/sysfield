@@ -1,0 +1,156 @@
+import { useState } from "react";
+import { api } from "../../lib/api";
+import { fmtTime } from "../../lib/format";
+import { useResource } from "../../hooks/use-resource";
+import { ResourceState, Refresh } from "../../components/page";
+import { Button } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "../../components/ui/card";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "../../components/ui/table";
+import type { FlagProgress, SubmissionHistory } from "../../types";
+
+const labels = {
+  correct: "正确",
+  incorrect: "错误",
+  already_solved: "已解答",
+};
+
+export function SubmissionStatus({ assignmentId }: { assignmentId: string }) {
+  const path = `/v1/contestant/assignments/${encodeURIComponent(assignmentId)}`;
+  const progress = useResource(
+    path + "/progress",
+    () => api.get<FlagProgress>(path + "/progress"),
+    15000,
+  );
+  const [cursors, setCursors] = useState<string[]>([""]);
+  const cursor = cursors[cursors.length - 1];
+  const history = useResource(
+    `${path}/submissions:${cursor}`,
+    () =>
+      api.get<SubmissionHistory>(
+        `${path}/submissions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+      ),
+    cursor ? 0 : 15000,
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>提交状态</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <ResourceState resource={progress}>
+          {progress.data && (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm">
+                已完成 {progress.data.solved} / {progress.data.items.length}{" "}
+                个计分点 · {progress.data.score} 分
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {progress.data.items.map((item) => (
+                  <Badge
+                    key={item.number}
+                    variant={item.solved ? "secondary" : "outline"}
+                  >
+                    计分点 {item.number} ·{" "}
+                    {item.solved ? `已解答 ${item.score} 分` : "未解答"}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+        </ResourceState>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">提交历史</h3>
+          <Refresh resource={history} compact label="刷新提交历史" />
+        </div>
+        <ResourceState resource={history}>
+          {history.data && (
+            <>
+              {history.data.items.length === 0 ? (
+                <p className="py-3 text-sm text-muted-foreground">
+                  暂无提交记录
+                </p>
+              ) : (
+                <Table aria-label="Flag 提交历史">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>提交时间</TableHead>
+                      <TableHead>环境代次</TableHead>
+                      <TableHead>计分点</TableHead>
+                      <TableHead>结果</TableHead>
+                      <TableHead>新增积分</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {history.data.items.map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell>{fmtTime(item.submitted_at)}</TableCell>
+                        <TableCell>
+                          {item.generation === undefined
+                            ? "—"
+                            : `G${item.generation}`}
+                        </TableCell>
+                        <TableCell>{item.checkpoint ?? "—"}</TableCell>
+                        <TableCell>{labels[item.status]}</TableCell>
+                        <TableCell>+{item.score_delta}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+              <nav
+                aria-label="提交历史分页"
+                className="flex flex-wrap items-center gap-2"
+              >
+                <Button
+                  variant="outline"
+                  disabled={history.refreshing || cursors.length === 1}
+                  onClick={() => setCursors((current) => current.slice(0, -1))}
+                >
+                  上一页
+                </Button>
+                <span className="text-sm">第 {cursors.length} 页</span>
+                <Button
+                  variant="outline"
+                  disabled={
+                    history.refreshing ||
+                    !!history.error ||
+                    !history.data.next_cursor
+                  }
+                  onClick={() => {
+                    const next = history.data?.next_cursor;
+                    if (next) setCursors((current) => [...current, next]);
+                  }}
+                >
+                  下一页
+                </Button>
+                {cursors.length > 1 && (
+                  <Button
+                    variant="ghost"
+                    disabled={history.refreshing}
+                    onClick={() => setCursors([""])}
+                  >
+                    返回最新
+                  </Button>
+                )}
+              </nav>
+            </>
+          )}
+        </ResourceState>
+      </CardContent>
+    </Card>
+  );
+}

@@ -280,7 +280,9 @@ export default function BuildView({
                 value={resetMax}
                 required
                 onChange={(e) =>
-                  setResetMax(e.target.value === "" ? "" : Number(e.target.value))
+                  setResetMax(
+                    e.target.value === "" ? "" : Number(e.target.value),
+                  )
                 }
               />
               <FieldDescription>
@@ -318,7 +320,9 @@ export default function BuildView({
                 value={maxTeams}
                 required
                 onChange={(e) =>
-                  setMaxTeams(e.target.value === "" ? "" : Number(e.target.value))
+                  setMaxTeams(
+                    e.target.value === "" ? "" : Number(e.target.value),
+                  )
                 }
               />
             </Field>

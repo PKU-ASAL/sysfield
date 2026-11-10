@@ -1,7 +1,7 @@
 import { UserError } from "../../lib/errors";
 import { ResetRequests } from "../environments/reset-requests";
 import { LockedChallenge, releaseMessage } from "./release-status";
-import { FlagSubmission } from "./flag-submission";
+import { SubmissionStatus } from "./submission-status";
 import { AgentCredentials } from "./agent-credentials";
 import { useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
@@ -503,16 +503,14 @@ function Task({
           </CardFooter>
         </Card>
       </div>
+      <SubmissionStatus
+        key={assignment.assignment_id}
+        assignmentId={assignment.assignment_id}
+      />
       <ResetRequests
         key={`reset:${assignment.assignment_id}`}
         assignmentId={assignment.assignment_id}
         canApprove={false}
-      />
-      <FlagSubmission
-        onSubmitted={refresh}
-        key={assignment.assignment_id}
-        assignmentId={assignment.assignment_id}
-        unavailable={accessUnavailable}
       />
     </Page>
   );
