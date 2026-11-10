@@ -100,11 +100,9 @@ def test_admin_environment_controls(tmp_path, mode):
         )
         prepared = flow.prepare()
         flow.open()
-        # Obtain a fresh browser session, without reusing the one-time join token.
+        # The long-lived login token can establish a fresh browser session.
         red = prepared.teams[0]["team_id"]
-        token = admin.post(f"/v1/campaigns/{flow.campaign_id}/teams/{red}/join-token")[
-            "token"
-        ]
+        token = prepared.teams[0]["team_token"]
         contestant = team_session(endpoints, token)
         rows = lambda: admin.get(f"/v1/campaigns/{flow.campaign_id}/assignments")[
             "assignments"
@@ -116,18 +114,14 @@ def test_admin_environment_controls(tmp_path, mode):
             contestant.post(f"/v1/contestant/assignments/{aid}/activate")
         if mode == "adversarial":
             other_red = prepared.teams[2]["team_id"]
-            other_token = admin.post(
-                f"/v1/campaigns/{flow.campaign_id}/teams/{other_red}/join-token"
-            )["token"]
+            other_token = prepared.teams[2]["team_token"]
             other_client = team_session(endpoints, other_token)
             other_row = next(r for r in rows() if r["team_id"] == other_red)
             if not other_row["active"]:
                 other_client.post(
                     f"/v1/contestant/assignments/{other_row['assignment_id']}/activate"
                 )
-            blue_token = admin.post(
-                f"/v1/campaigns/{flow.campaign_id}/teams/{prepared.teams[1]['team_id']}/join-token"
-            )["token"]
+            blue_token = prepared.teams[1]["team_token"]
             blue = team_session(endpoints, blue_token)
             for operation in ["pause", "resume", "archive"]:
                 with pytest.raises(APIError) as denied:
@@ -198,9 +192,7 @@ def test_admin_environment_controls(tmp_path, mode):
         assert not reachable(
             old_access
         ), "paused credential must not reach the environment"
-        token = admin.post(f"/v1/campaigns/{flow.campaign_id}/teams/{red}/join-token")[
-            "token"
-        ]
+        token = prepared.teams[0]["team_token"]
         contestant = team_session(endpoints, token)
         assert get()["admin_paused"] and not get()["active"]
         # Real data-plane leases must be confirmed deregistered before resume.
@@ -304,9 +296,7 @@ def test_admin_pause_interrupts_inflight_apply(tmp_path):
         flow.open()
         flow.wait_ready()
         red = prepared.teams[0]["team_id"]
-        token = admin.post(f"/v1/campaigns/{flow.campaign_id}/teams/{red}/join-token")[
-            "token"
-        ]
+        token = prepared.teams[0]["team_token"]
         contestant = team_session(endpoints, token)
         rows = lambda: admin.get(f"/v1/campaigns/{flow.campaign_id}/assignments")[
             "assignments"

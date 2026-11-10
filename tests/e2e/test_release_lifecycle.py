@@ -122,7 +122,7 @@ def campaign(platform, request, tmp_path):
     flow.open()
     flow.wait_ready()
     team = prepared.teams[0]["team_id"]
-    token = admin.post(f"/v1/campaigns/{flow.campaign_id}/teams/{team}/join-token")["token"]
+    token = prepared.teams[0]["team_token"]
     return flow, team_session(endpoints, token), cleanup
 
 
