@@ -372,3 +372,52 @@ def test_prepared_observation_mount_rejects_identity_or_mount_changes(tmp_path,m
     marker.write_text('different\n')
     with pytest.raises(RuntimeError,match='identity changed'):
         stack.prepare_observation_storage()
+
+
+def test_stop_retries_the_observation_unmount_after_async_container_exit(tmp_path, monkeypatch):
+    stack = Stack.create(tmp_path, profiles=('observe',))
+    stack.observation_mounted = True
+    target = stack.artifact_dir / 'state/campaigns'
+    results = iter([
+        subprocess.CompletedProcess([], 1, stderr='target is busy'),
+        subprocess.CompletedProcess([], 0),
+    ])
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return next(results)
+
+    monkeypatch.setattr(stack_module.subprocess, 'run', fake_run)
+    monkeypatch.setattr(stack_module.time, 'sleep', lambda _: None)
+    stack._release_observation_mount(timeout=5)
+    assert not stack.observation_mounted
+    assert calls == [['umount', str(target)], ['umount', str(target)]]
+
+
+def test_stop_leaves_the_mount_when_it_never_releases(tmp_path, monkeypatch):
+    stack = Stack.create(tmp_path, profiles=('observe',))
+    stack.observation_mounted = True
+    calls = []
+    monkeypatch.setattr(
+        stack_module.subprocess, 'run',
+        lambda argv, **kwargs: (calls.append(argv), subprocess.CompletedProcess([], 1))[1],
+    )
+    monkeypatch.setattr(stack_module.time, 'sleep', lambda _: None)
+    stack._release_observation_mount(timeout=0)
+    assert stack.observation_mounted
+    assert len(calls) == 1
+
+
+def test_stop_releases_the_mount_even_after_a_failed_down(tmp_path, monkeypatch):
+    monkeypatch.delenv('E2E_KEEP_STACK', raising=False)
+    stack = Stack.create(tmp_path, profiles=('observe',))
+    stack.observation_mounted = True
+    monkeypatch.setattr(
+        stack, '_compose', lambda *args, **kwargs: subprocess.CompletedProcess([], 1)
+    )
+    released = []
+    monkeypatch.setattr(stack, '_release_observation_mount', lambda **kwargs: released.append(True))
+    monkeypatch.setattr(stack, '_remove_dsh_network', lambda: None)
+    stack.stop()
+    assert released == [True]

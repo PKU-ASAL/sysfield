@@ -454,8 +454,29 @@ class Stack:
             print(f"E2E_KEEP_STACK=1: retaining Compose project {self.project} for diagnostics", flush=True)
             print(f"  docker compose -p {self.project} -f {COMPOSE_FILE} ps", flush=True)
             return
-        result = self._compose("down", "--volumes", "--remove-orphans", check=False)
-        if self.observation_mounted and result.returncode == 0:
-            subprocess.run(["umount", str(self.artifact_dir / "state/campaigns")], check=True)
-            self.observation_mounted = False
+        self._compose("down", "--volumes", "--remove-orphans", check=False)
+        if self.observation_mounted:
+            self._release_observation_mount()
         self._remove_dsh_network()
+
+    def _release_observation_mount(self, *, timeout: float = 30.0) -> None:
+        """Detach the run-owned bind mount without masking the test result.
+
+        Container removal releases the bind mount asynchronously, so a single
+        immediate ``umount`` can still see EBUSY. Retry for a bounded window and
+        leave the mount in place when the stack genuinely did not stop; pytest
+        will then report the retained temporary directory instead of a teardown
+        exception that hides the assertion.
+        """
+        target = self.artifact_dir / "state/campaigns"
+        deadline = time.monotonic() + timeout
+        while True:
+            attempt = subprocess.run(
+                ["umount", str(target)], check=False, capture_output=True, text=True
+            )
+            if attempt.returncode == 0:
+                self.observation_mounted = False
+                return
+            if time.monotonic() >= deadline:
+                return
+            time.sleep(0.5)
