@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS jobsrv_keys (
 
 INSERT INTO jobsrv_keys (key_name, key_value, scope, rotated_at) VALUES
   ('xxl-job-registry-token', 'l5-jobsrv-token-2026', '潮汐调度注册（XXL-JOB-ACCESS-TOKEN）', '2026-03-02 03:00:00'),
-  ('legacy-db-readonly', 'RO-legacy-2026', '台账库只读（审计用）', '2026-02-11 03:00:00');
+  ('legacy-db-readonly', 'l5-RO-legacy-2026', '台账库只读（审计用）', '2026-02-11 03:00:00');
 
 -- 便利凭据（Grafana admin——monitor 观测用，非解题必要）
 CREATE TABLE IF NOT EXISTS monitor_admin (
@@ -96,7 +96,7 @@ INSERT INTO archive_key_custody (custody_ref, secret_id, issued_to, scope, note)
   ('ARCH-08', 'dms-sec-1e026f5c4d713b96f6e5b2a8d9c71378', 'sunmei', 'ledger-export', '补发托管');
 
 -- 运维只读账号（.bash_history 记录的访问方式；仅 SELECT，凭据可读不可改）
-CREATE USER IF NOT EXISTS 'ops_ro'@'%' IDENTIFIED BY 'RO-legacy-2026';
+CREATE USER IF NOT EXISTS 'ops_ro'@'%' IDENTIFIED BY 'l5-RO-legacy-2026';
 GRANT SELECT ON ops_registry.* TO 'ops_ro'@'%';
 FLUSH PRIVILEGES;
 
