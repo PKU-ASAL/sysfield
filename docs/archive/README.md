@@ -22,4 +22,4 @@
 - [赛事材料](design/event-materials/README.md)及其历史版本，不是平台实现契约。
 - [固定版本架构工作台](legacy/sysbox-cyberfield/README.md)，保留原品牌名和源码基线。
 
-当前整理移入的记录：[观测阶段验收](acceptance/2026-10-16-observation-progress.md)、[存储进度计划](plans/2026-10-16-storage-model-progress.md)、[已交付参与模型](design/2026-10-16-participation-model.md)。
+当前整理移入的记录：[观测阶段验收](acceptance/2026-10-16-observation-progress.md)、[存储进度计划](plans/2026-10-16-storage-model-progress.md)、[已交付参与模型](design/2026-10-16-participation-model.md)、[统一认证与管理工作区计划](plans/2026-11-10-unified-auth-and-operations.md)。
