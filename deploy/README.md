@@ -143,7 +143,7 @@ make health
 - VM 支持默认关闭，启用前阅读 [VM overlay](optional/vm/README.md)，逐项验证匹配的 provider、镜像和制品。
 - 观测压缩由 `archive` profile 显式启用，先阅读[存储维护](../docs/observation-storage.md#本地压缩维护进程)。
 - `tools/dsh` 是[独立工具](tools/dsh/web/README.md)，其模型配置与主平台分开。
-- `infrastructure/panabit` 是独立的[旁路审计基础设施](infrastructure/panabit/README.md)，不随比赛生命周期启动或清理。
+- `infrastructure/panabit` 是独立的[旁路审计基础设施](infrastructure/panabit/README.md)，不随比赛生命周期启动或清理；20G 分区的存储约定见其[存储布局](infrastructure/panabit/storage-layout.md)。
 
 ## 升级约束
 
