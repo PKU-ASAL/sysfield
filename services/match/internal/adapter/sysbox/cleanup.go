@@ -55,7 +55,14 @@ func (c *Client) InspectResources(ctx context.Context, topology string) ([]recon
 		return nil, fmt.Errorf("cleanup has unfinished actions")
 	}
 	if !*wire.State || wire.ReceiptStatus != "current_recorded" || !wire.Receipt.valid(topology) || wire.Receipt.TopologyUID != wire.TopologyUID || wire.Receipt.StateSerial != wire.StateSerial {
-		return nil, fmt.Errorf("cleanup lacks current recorded receipt")
+		// A distributed parent has no local provider state or owning-host
+		// receipt. Only its complete, bound child journal can establish absence.
+		if len(wire.Resources) != 0 {
+			return nil, fmt.Errorf("cleanup retains local resources")
+		}
+		if err := c.inspectDistributedCleanup(ctx, topology); err != nil {
+			return nil, fmt.Errorf("cleanup lacks current recorded receipt: %w", err)
+		}
 	}
 	// Cleanup needs only the number of retained resource records. Do not make
 	// inventory identity optionality an excuse to discard nonempty resources.

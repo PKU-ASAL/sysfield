@@ -238,3 +238,6 @@ python3 scripts/archive_export.py \
 ## 提交审计升级（030）
 
 `030_submission_audit.sql` 增加提交审计及 flag 摘要索引，不重写旧成绩，也不能补出升级前未记录的错误提交。升级前离线备份和隔离试迁移，API 与前端使用同版协议。生产容量、入口限流和审计保留范围见[并发提交与审计](submission-audit.md)。
+
+
+分布式检查与清理证据见[分布式检查与清理证据](distributed-runtime.md)。

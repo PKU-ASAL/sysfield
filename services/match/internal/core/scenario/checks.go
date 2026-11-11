@@ -27,13 +27,17 @@ func (e *MissingChecksError) Is(target error) bool {
 	return target == ErrNoChecks || target == ErrIncompleteBundle
 }
 
-// RequireChecks rejects a bundle that declares no check block in a root HCL
-// file. This is a publish-time guard, not an HCL parser: Sysbox owns HCL
+// RequireChecks requires a root check for ordinary projects and a check in
+// every declared fragment entrypoint for distributed projects.
+// This is a publish-time guard, not an HCL parser: Sysbox owns HCL
 // syntax and validates the check shape when the project is loaded. The scan is
 // deliberately conservative in the safe direction — a block it cannot see
 // rejects the bundle, while an unusual spelling it accepts still has to pass
 // Sysbox at apply time.
 func RequireChecks(files BundleFiles) error {
+	if raw, distributed := files[SysboxDirectoryPrefix+"distributed.sysbox.json"]; distributed {
+		return requireDistributedChecks(files, raw)
+	}
 	for path, content := range files {
 		if !strings.HasPrefix(path, SysboxDirectoryPrefix) {
 			continue
