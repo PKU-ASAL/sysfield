@@ -44,8 +44,8 @@ SYSBOX_DIAGNOSTIC_SQL = (
     "SELECT * FROM sysbox_agents;"
 )
 VM_COMPOSE_FILES = (
-    ROOT / 'deploy/vm/compose.vm.yml',
-    ROOT / 'deploy/vm/compose.sysfield.vm.yml',
+    ROOT / 'deploy/optional/vm/compose.vm.yml',
+    ROOT / 'deploy/optional/vm/compose.sysfield.vm.yml',
 )
 E2E_ENV = ROOT / 'tests/e2e/env/e2e.env'
 _CLAIMED_PORTS: set[int] = set()

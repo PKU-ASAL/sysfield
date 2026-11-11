@@ -1,5 +1,21 @@
 # 部署 sysfield-match
 
+## 部署目录
+
+仓库把平台运行、可选能力、独立基础设施、工具和测试分开保存。`deploy/compose.yaml`
+仍是平台的唯一基础 Compose 入口；其余目录不会被默认启动。
+
+| 目录 | 用途 | 默认状态 |
+| --- | --- | --- |
+| `compose.yaml`、`config/`、`images/`、`nginx/` | sysfield-match 平台、观测和入口 | 平台部署使用 |
+| `optional/vm/` | 赛题 VM 的 Firecracker/libvirt Compose overlay | 关闭，显式选择 |
+| `infrastructure/panabit/` | 独立的 Panabit 流量审计基础设施约定 | 独立部署 |
+| `tools/dsh/` | dsh 工具容器及其技能 | 不属于控制面 |
+| `test/soak/` | 隔离 soak 测试运行器镜像 | 仅测试 |
+
+平台的持久运行数据、虚机磁盘、Panabit 安装介质和授权文件放在仓库外的明确路径；
+不要把这些运行状态写入 `deploy/`。
+
 本指南负责准备实例和启动服务；发布、排障、备份与恢复见[运维指南](../docs/operations.md)。配置默认值以 [`.env.example`](../.env.example) 与 [`compose.yaml`](compose.yaml) 为准。
 
 ## 部署前提
@@ -124,9 +140,10 @@ make health
 
 `images/web.Dockerfile` 仅构建比赛 UI，nginx 托管 `/` 并代理认证、API 和观测。不提供旧路径兼容跳转。公开网站与 Benchmark 由 sysevolve-project-page 独立发布，见[应用部署](../docs/app-deployment.md)。公网入口应配置 HTTPS 与实际认证 origin，不改变已有实例身份或数据卷。
 
-- VM 支持默认关闭，启用前阅读 [VM overlay](vm/README.md)，逐项验证匹配的 provider、镜像和制品。
+- VM 支持默认关闭，启用前阅读 [VM overlay](optional/vm/README.md)，逐项验证匹配的 provider、镜像和制品。
 - 观测压缩由 `archive` profile 显式启用，先阅读[存储维护](../docs/observation-storage.md#本地压缩维护进程)。
-- `deploy/dsh` 是[独立工具](dsh/web/README.md)，其模型配置与主平台分开。
+- `tools/dsh` 是[独立工具](tools/dsh/web/README.md)，其模型配置与主平台分开。
+- `infrastructure/panabit` 是独立的[旁路审计基础设施](infrastructure/panabit/README.md)，不随比赛生命周期启动或清理。
 
 ## 升级约束
 

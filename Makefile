@@ -13,7 +13,7 @@ TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
 PROFILES ?= $(call instance_setting,profiles)
 LIVE_CONFIG ?= tests/e2e/env/.env.live
-VM_CONFIG ?= deploy/vm/.env.vm
+VM_CONFIG ?= deploy/optional/vm/.env.vm
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
 # (deploy/scripts/tetragon-stream.sh) 按 label 里的项目名过滤容器。
 # --profile 是全局 flag，必须位于子命令之前。
