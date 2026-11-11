@@ -23,7 +23,7 @@ OPERATIONS = {
     'status': '查看容器状态',
     'logs': '跟踪应用日志',
     'restart': '重启进程；更新代码或配置请用 deploy',
-    'health': '检查网页入口与 OAuth 后端',
+    'health': '检查网页入口、会话接口与 readiness',
     'config-check': '校验 Compose 配置，不输出密钥',
 }
 
