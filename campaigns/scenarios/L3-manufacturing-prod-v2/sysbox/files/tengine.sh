@@ -45,6 +45,9 @@ if ! nginx -t 2>/dev/null; then
     nginx -t 2>&1 | head -3
 fi
 
+# Keep TCD-generated sites out of the traffic path: they lack the gateway gate.
+sh /tmp/enable-waf-static-site.sh
+
 # Bundle-provisioned JSON access logging, including early gateway/rule 403s.
 # Keep this outside the optional supplementary-rule fallback above.
 sh /tmp/enable-waf-access.sh

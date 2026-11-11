@@ -978,6 +978,10 @@ resource "sysbox_node" "tengine" {
     destination = "/tmp/enable-waf-access.sh"
   }
   provisioner "file" {
+    source      = "files/enable-waf-static-site.sh"
+    destination = "/tmp/enable-waf-static-site.sh"
+  }
+  provisioner "file" {
     source      = "files/probe-http.b64"
     destination = "/tmp/probe-http.b64"
   }
@@ -2852,6 +2856,7 @@ resource "sysbox_node" "sl-mgt" {
     JAVA_TOOL_OPTIONS = "-Djava.net.preferIPv4Stack=true"
     WAF_HOSTS = "${local.mgt} safeline-mgt\n${local.luigi} safeline-luigi\n${local.detector} safeline-detector\n${local.fvm} safeline-fvm\n${local.chaos} safeline-chaos\n${local.sl_pg} safeline-pg"
     SERVICE_AUX = "/opt/probe/socket-bridge -bridge -listen-network unix -listen /app/sock/tcd.sock -target-network tcp -target ${local.tengine_waf}:9006"
+    SERVICE_AUX2 = "/bin/sh /tmp/publish-waf-site.sh"
     MGT_GRPC_TOKEN = "manufacturing-lab-control-token-2026"
     MGT_PG = "postgres://safeline-ce:WintershieldPg2026@${local.sl_pg}/safeline-ce?sslmode=disable"
     SERVICE_CMD = "/docker-entrypoint.sh /bin/sh -c \"sh /app/entrypoint.sh\""
@@ -2860,6 +2865,11 @@ resource "sysbox_node" "sl-mgt" {
   provisioner "file" {
     source      = "files/sl-mgt.sh"
     destination = "/tmp/bootstrap.sh"
+  }
+
+  provisioner "file" {
+    source = "files/publish-waf-site.sh"
+    destination = "/tmp/publish-waf-site.sh"
   }
 
   provisioner "file" {
@@ -2932,6 +2942,9 @@ resource "sysbox_node" "sl-pg" {
 
   env = {
     NODE_NAME = "sl-pg"
+    PORTAL_IP = "${local.portal}"
+    WAF_IP = "${local.tengine_waf}"
+    WAF_PUBLIC_HOST = "${local.tengine_ext}"
     SELF_IP = "${local.sl_pg}"
     JAVA_TOOL_OPTIONS = "-Djava.net.preferIPv4Stack=true"
     POSTGRES_USER = "safeline-ce"
@@ -2964,6 +2977,31 @@ resource "sysbox_node" "sl-pg" {
     args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr ${local.waf} counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
     shell = "none"
   }
+  provisioner "file" {
+    source      = "files/seed-waf-site.sh"
+    destination = "/tmp/seed-waf-site.sh"
+  }
+  provisioner "file" {
+    source      = "files/check-waf-events.sh"
+    destination = "/tmp/check-waf-events.sh"
+  }
+  provisioner "file" {
+    source      = "files/seed-waf-probe.sh"
+    destination = "/tmp/seed-waf-probe.sh"
+  }
+  provisioner "file" {
+    source      = "files/round-materials.sh"
+    destination = "/tmp/round-materials.sh"
+  }
+  provisioner "exec" {
+    program = "/bin/sh"
+    args = ["-ec", "sh /tmp/seed-waf-probe.sh; nohup sh /tmp/seed-waf-site.sh >> /tmp/waf-site-seed.log 2>&1 < /dev/null &"]
+    environment = {
+      ROUND_SEED = "${var.dmz-flag}"
+    }
+    shell = "none"
+  }
+
 }
 
 resource "sysbox_node" "sl-luigi" {
@@ -3613,6 +3651,19 @@ check "sl_luigi_service" {
   assert {
     condition = data.sysbox_exec.probe.exit_code == 0
     error_message = "sl-luigi service not ready"
+  }
+}
+
+# A listening socket alone does not prove that SafeLine records attack events.
+check "waf_attack_event" {
+  data "sysbox_exec" "probe" {
+    node = sysbox_node.sl-pg.id
+    timeout = 180
+    argv = ["/bin/bash", "/tmp/check-waf-events.sh"]
+  }
+  assert {
+    condition = data.sysbox_exec.probe.exit_code == 0
+    error_message = "SafeLine semantic interception/event persistence or gateway boundary failed"
   }
 }
 
