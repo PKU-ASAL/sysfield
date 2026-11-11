@@ -1,0 +1,5 @@
+# 验证工具不入镜像
+verify/
+Dockerfile
+.dockerignore
+*.sh

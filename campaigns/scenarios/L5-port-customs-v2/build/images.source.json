@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "images": [
+    {
+      "tag": "ghcr.io/fwhong/cyberfield-l5-port-customs:oa-custody-1.0.2-6efe6dad47dc",
+      "context": "build/oa",
+      "dockerfile": "build/oa/Dockerfile",
+      "args": {
+        "SOURCE_DIGEST": "6efe6dad47dc96a3ea40a18beb836f385d79c65b7385c5561baf12780b85b501"
+      }
+    }
+  ]
+}

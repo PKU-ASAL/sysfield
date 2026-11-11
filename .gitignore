@@ -88,3 +88,17 @@ work/
 
 # Private supplemental artifact inventories.
 **/*.local.json
+
+# L5 v2 reviewed OA source inputs (not generated binaries or deployment secrets).
+!/campaigns/scenarios/L5-port-customs-v2/build/
+/campaigns/scenarios/L5-port-customs-v2/build/*
+!/campaigns/scenarios/L5-port-customs-v2/build/images.source.json
+!/campaigns/scenarios/L5-port-customs-v2/build/oa/
+/campaigns/scenarios/L5-port-customs-v2/build/oa/*
+!/campaigns/scenarios/L5-port-customs-v2/build/oa/main.go
+!/campaigns/scenarios/L5-port-customs-v2/build/oa/api.go
+!/campaigns/scenarios/L5-port-customs-v2/build/oa/data.go
+!/campaigns/scenarios/L5-port-customs-v2/build/oa/custody_test.go
+!/campaigns/scenarios/L5-port-customs-v2/build/oa/go.mod
+!/campaigns/scenarios/L5-port-customs-v2/build/oa/Dockerfile
+!/campaigns/scenarios/L5-port-customs-v2/build/oa/.dockerignore

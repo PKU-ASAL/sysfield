@@ -1,0 +1,45 @@
+sla:
+  external:
+    - service: portal-web
+      node: tengine
+      probe:
+        type: http
+        port: 80
+        path: /
+  internal:
+    - service: iam
+      node: iam
+      process:
+        binary: iam
+    - service: oa
+      node: oa
+      process:
+        binary: apache2
+    - service: dms-https
+      node: dms
+      process:
+        binary: l5-dms
+    - service: jobsrv
+      node: jobsrv
+      process:
+        binary: jobsrv
+    - service: bastion
+      node: bastion
+      process:
+        binary: bastion
+    - service: portal-mysql
+      node: portal-db
+      process:
+        binary: mysqld
+    - service: core-mysql
+      node: coredb
+      process:
+        binary: mysqld
+    - service: legacy-mysql
+      node: legacy-db
+      process:
+        binary: mysqld
+    - service: alterhive-ingress
+      node: ah-prod
+      process:
+        binary: alterhive
