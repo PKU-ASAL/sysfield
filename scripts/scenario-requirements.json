@@ -923,7 +923,7 @@
   "L3-manufacturing-prod-v2": {
     "files": [],
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "364ce58e28031c659d3529d3b7b3855d87844580d7b1688f28cd65855937a696"
+      "sysbox/field.sysbox.hcl": "f8e4f9355784f31c4a7b858200179f83cc0def3b7ac6a588a0c1216a4f2aa9e4"
     },
     "images": [
       {

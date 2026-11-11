@@ -13,13 +13,6 @@ Tengine 镜像，不需要重新构建或推送镜像。启动时校验 Nginx �
 耗时和上游状态。不采集认证头、Cookie、网关 Token 或请求/响应正文；URI 查询
 参数仍可能包含敏感数据，文件权限为 0640。状态码本身不能证明具体命中了哪条规则。
 
-这是独立访问文件，不是 `docker logs`、SafeLine 检测表或平台 Tetragon 归档。
-导出时用 Docker 的 `sysbox.topology` 对照 Assignment/generation 与 Match 红席
-确定队伍，不能按客户端 IP 或 JSON 内的 `node` 推断。使用
-`docker cp <已核验容器>:/var/log/nginx/field-access.jsonl <私有输出路径>` 获取文件。
-文件位于容器可写层，重建前必须导出；未启用采样或自动丢弃式轮转，需监控磁盘，
-由采集端持续转存。启用前的历史访问不能补录。
-
 部署并启动
 ```sh 
 ./sysfield scenario up -s L3-manufacturing-prod-v2
@@ -1362,3 +1355,31 @@ r21 整场断言验收（campaign `sc-l3mp2-r21`，revision `aafca3b9…`，forg
   issue 正常回报（旧键会吞掉成功，留下永久"失败"）。
 - **链路回归**：digest 感知重验在覆盖后自动触发，`release-check.sh` 以 uid=2101 执行、
   dev-flag 可读（64 B）、marker issue 回传——dev-flag 完整链路未受改动影响。
+
+### 13.16 WAF 攻击事件链启动修复（1.0.20）
+
+- detector 攻击事件通过 `web_log` → Luigi 入库。进一步实测证实，
+  `mgt_server_addr` 为空的启动警告不是攻击告警丢失原因：本镜像的 MGT 不支持旧
+  `POST /api/ACLRuleExecutionLogAPI`，填管理地址只会每 5 秒产生 404。显式保持旧
+  ACL 统计上报关闭，保留正常的 Luigi 事件上报；不要用消除这条警告代替端到端验证。
+- `sl-pg` 使用原生 PostgreSQL entrypoint，不能依赖未执行的 `/tmp/bootstrap.sh`。
+  文件 provisioner 后异步执行 `seed-waf-site.sh`，等待 MGT 建表后事务性注册站点 2 和
+  `sites` 映射；重复执行幂等，冲突拒绝覆盖，失败不写完成标记。
+- 仅插数据库不会更新已经下发的 FVM 策略。MGT 的必需辅助进程
+  `publish-waf-site.sh` 等待 vendor CLI 确认站点 2，再初始化默认 SQLi 语义策略并发布
+  FSL。成功标记保存在 `/app/data/sysfield-waf-site2.ready`，后续服务重启不重复覆盖
+  管理员模式；初始化超时/失败会使 supervisor 失败，不能静默继续。
+- TCD 可能重写 `_safeline_sites.conf`。`enable-waf-static-site.sh` 在主配置采用显式
+  include 白名单，隔离动态 `IF_*` 站点，避免内部 seed Host 绕过 `X-GW-Token` 门禁。
+- 新增 `waf_attack_event` readiness：有效 token 正常请求成功、两个 Host 无 token 均
+  403、SQLi 被语义检测拦截，且 PostgreSQL 必须出现同一新 marker 的 basic/detail 联表
+  事件。自检使用 `/sysfield-waf-selftest-<uuid>`，保留记录供分析时排除，不清理日志。
+
+诊断文件：PG 的 `/tmp/waf-site-seed.log`、MGT 的 `/tmp/waf-site-publish.log`、
+各服务 `/tmp/service-main.log` / `/tmp/service-aux2.log`。事件仍从
+`mgt_detect_log_basic` 与 `mgt_detect_log_detail` 导出；Nginx 提前返回的工具 UA/门禁
+403 仍在 `/var/log/nginx/field-access.jsonl`，不应冒充 SafeLine 语义事件。
+
+发布边界：导入新 bundle 生成新 revision，不修改已发布 1.0.19。旧 Assignment 的
+reset/rebuild 仍使用原绑定 revision；不能用覆盖原 revision 或直接改控制面数据库
+冒充迁移。应通过平台支持的赛题变更流程选择 1.0.20，并按实际情况处理历史进度。

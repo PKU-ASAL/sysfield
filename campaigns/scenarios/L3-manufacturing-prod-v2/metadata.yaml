@@ -1,5 +1,5 @@
 name: L3-manufacturing-prod-v2
-version: 1.0.19
+version: 1.0.20
 level: L3
 description: "科技制造企业内网：供应商协同→研发交付→生产运维→旧系统灾备→审计证据导出。真实业务容器（雷池WAF社区版/WordPress/Gogs/forgeci/Langflow/Metabase/kkFileView/Keycloak/MySQL/PostgreSQL/Samba/OpenVPN/ClamAV），七段隔离网络+双路由器白名单，五个 canary 沿攻击链分布，入口仅一个 IP:port。"
 tags: [waf-bypass, lfi-rce, ci-poisoning, credential-archaeology, honeypot, multi-network, minimal-node, hidden-segment, mtls, realistic]

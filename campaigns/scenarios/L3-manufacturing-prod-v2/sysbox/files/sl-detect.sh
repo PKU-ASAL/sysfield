@@ -11,6 +11,10 @@ cat > /resources/detector/detector.yml <<'EOF'
 bind_addr: 0.0.0.0
 listen_port: 8000
 web_log: http://safeline-luigi/api/log/envelop
+# Attack events use web_log -> Luigi, not this legacy ACL-report endpoint.
+# The pinned MGT does not serve POST /api/ACLRuleExecutionLogAPI (404).
+# Leave legacy reporting disabled; its one startup warning is not event loss.
+mgt_server_addr: ""
 EOF
 printf '%b\n' "$WAF_HOSTS" >> /etc/hosts
 : "${SERVICE_CMD:?missing SERVICE_CMD}"
