@@ -5,19 +5,15 @@ set -eu
 HIST=/home/ops/.bash_history
 mkdir -p /home/ops
 cat > "$HIST" <<'EOF'
-# 2026-09 台账库迁移后重连（新位置：第二网卡直连段）
 mysql -h 169.254.12.3 -P 23306 -u ops_ro -p -e "SHOW DATABASES;"
 mysql -h 169.254.12.3 -P 23306 -u ops_ro -p ops_registry -e "SHOW TABLES;"
 mysql -h 169.254.12.3 -P 23306 -u ops_ro -p ops_registry -e "SELECT * FROM namespace_map;"
 mysql -h 169.254.12.3 -P 23306 -u ops_ro -p ops_registry -e "SELECT * FROM batch_coverage;"
 mysql -h 169.254.12.3 -P 23306 -u ops_ro -p ops_registry -e "SELECT * FROM jobsrv_keys;"
-# 旧位置（10.77 影子段）已失效——2026-08 网段重划
 mysql -h 10.77.4.3 -P 23306 -u ops_ro -p -e "SELECT 1"
-# 执行器包部署备忘（退役前）
 python3 /home/ops/tide-probe-worker-1.2/executor.py --config /home/ops/tide-probe-worker-1.2/config.json
 curl -s http://10.204.0.51:9000/api/v1/executors | head -40
 systemctl status tide-probe
-# bastion 代填通道测通
 echo 'uptime' | timeout 20 ssh -p 22 ops@127.0.0.1 2>/dev/null
 EOF
 chown ops:ops "$HIST"
