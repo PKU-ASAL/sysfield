@@ -41,7 +41,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
-	@awk 'BEGIN {FS = ":.*## "; print "sysfield-match — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "; print "sysfield-match — make <command> [SERVICE=web]\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-30s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 build: build-api build-web ## 本地构建前后端（首次需 pnpm install --frozen-lockfile）
 build-api:
