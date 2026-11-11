@@ -189,6 +189,75 @@ def test_ops_dispatch_reuses_make(monkeypatch):
     assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'logs', 'SERVICE=web api', 'TAIL=20']]
 
 
+def _load_cli():
+    spec = importlib.util.spec_from_file_location('sysfield_cli', ROOT / 'scripts/sysfield.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_health_accepts_instance_override(monkeypatch, tmp_path):
+    module = _load_cli()
+    calls = []
+    monkeypatch.setattr(module, '_run', lambda command: calls.append(command))
+    env_file = (tmp_path / 'instance.env').resolve()
+    monkeypatch.setattr(sys, 'argv', ['sysfield', 'health', '--env-file', str(env_file),
+                                      '--project', 'demo'])
+    module.main()
+    assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'health',
+                      'PROJECT=demo', f'ENV_FILE={env_file}']]
+
+
+def test_sysbox_enroll_delegates_to_identity_step(monkeypatch, tmp_path):
+    module = _load_cli()
+    calls = []
+    monkeypatch.setattr(module, '_run', lambda command: calls.append(command))
+    env_file = (tmp_path / 'instance.env').resolve()
+    identity = (tmp_path / 'identity.json').resolve()
+    monkeypatch.setattr(sys, 'argv', [
+        'sysfield', 'sysbox', 'enroll', '--env-file', str(env_file),
+        '--project', 'demo', '--identity', str(identity),
+    ])
+    module.main()
+    assert calls == [[sys.executable, str(ROOT / 'scripts/sysbox_setup.py'), 'enroll',
+                      '--env-file', str(env_file), '--project', 'demo',
+                      '--identity', str(identity)]]
+
+
+def test_sysbox_bootstrap_prepares_identity_before_starting_stack(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    module = _load_cli()
+    ctx = SimpleNamespace(project='demo', env_file=(tmp_path / 'instance.env').resolve())
+    events = []
+    monkeypatch.setattr(module, 'resolve_instance', lambda **kwargs: ctx)
+    monkeypatch.setattr(module, '_sysbox_image', lambda instance: 'ghcr.io/pku-asal/sysbox:v0.4.1')
+    monkeypatch.setattr(module, '_ensure_sysbox_image',
+                        lambda image, *, pull: events.append(('image', image, pull)))
+    monkeypatch.setattr(module, '_run_sysbox_step',
+                        lambda args, action: events.append(('sysbox', action)))
+    monkeypatch.setattr(module.compose, 'preflight',
+                        lambda instance, *, services: events.append(('preflight', services)))
+    monkeypatch.setattr(module.compose, 'run',
+                        lambda instance, *command: events.append(('compose', command)))
+    monkeypatch.setattr(module, '_make_operation',
+                        lambda instance, operation: events.append(('make', operation)))
+    monkeypatch.setattr(sys, 'argv', [
+        'sysfield', 'sysbox', 'bootstrap', '--env-file', str(ctx.env_file), '--no-pull',
+    ])
+    module.main()
+    assert events == [
+        ('image', 'ghcr.io/pku-asal/sysbox:v0.4.1', False),
+        ('sysbox', 'prepare'),
+        ('preflight', ('sysbox-api',)),
+        ('compose', ('up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '120', 'sysbox-api')),
+        ('sysbox', 'enroll'),
+        ('sysbox', 'check'),
+        ('make', 'up'),
+        ('make', 'health'),
+    ]
+
+
 def test_create_e2e_service_writes_restricted_token_file(monkeypatch, tmp_path, capsys):
     spec = importlib.util.spec_from_file_location('sysfield_cli', ROOT / 'scripts/sysfield.py')
     module = importlib.util.module_from_spec(spec)

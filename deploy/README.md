@@ -25,13 +25,28 @@ chmod 600 .env
 | --- | --- |
 | `COMPOSE_PROJECT_NAME` | 新实例示例为 `sysfield-match`；已有实例保留原值 |
 | `SYSFIELD_DATA_DIR` | 归属明确的持久绝对路径，不能指向另一实例 |
+| `SYSFIELD_WEB_PORT` | Web 入口端口，默认 `39888` |
+| `SYSFIELD_AUTH_MODE` | `local` 本地认证或 `oidc` 身份提供方登录 |
+| `SYSFIELD_AUTH_ORIGIN` | 唯一浏览器公开来源，两种认证模式均必填 |
+| `SYSBOX_IMAGE` | API/agent 共用的已验证镜像，部署时固定版本 |
+| `SYSFIELD_WG_ENDPOINT` | 参赛者可达的 WireGuard 地址和端口 |
 | `PROFILES` | 空格分隔，默认 `access observe`；显式空值只启用基础服务 |
 | `access` | 接入数据面与本地 Sysbox agent |
 | `observe` | Tetragon、归档消费者及观测相关组件 |
 | `archive` | 可选本地压缩 worker，不上传或删除原始证据 |
 | `test` | 仅用于一次性数据库测试，不用于生产部署 |
 
-Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。旧实例转换与卷映射见[命名与兼容性](../docs/compatibility.md)。
+首次部署还必须填写主密钥、WireGuard 私钥及控制凭据、数据库和 Grafana 密码；这些不由示例中的默认值代替。已有实例必须保留原 project、数据根与持久身份。
+
+**本地认证：**设置 `SYSFIELD_AUTH_MODE=local`、匹配访问地址的 `SYSFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
+
+**OIDC 登录：**设置准确的 `SYSFIELD_AUTH_ORIGIN`，回调自动为该 origin 加 `/auth/oauth/callback`。保留 `SYSFIELD_AUTH_MODE=oidc`，按实际身份提供方填写 `OAUTH_*`。client ID、issuer、回调地址和授权字段必须匹配部署，不能直接沿用示例域名。
+
+**服务组：**`access` 启用接入与本地执行 agent；`observe` 启用观测源及消费者；`archive` 额外启用本地压缩。压缩保留原始证据，不自动释放源配额。无观测的开发环境可设 `PROFILES=access`，显式空值只启用基础服务；减少配置不会自动停止已运行的其他服务组。
+
+修改配置后运行 `make config-check`。
+
+Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据；旧实例转换与卷映射见[命名与兼容性](../docs/compatibility.md)。
 
 ## 新版 Sysbox 首次初始化
 
@@ -40,15 +55,22 @@ Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/
 agent 使用 UID/GID 32000、只读根文件系统、清空 capabilities 和 no-new-privileges。
 API 保留 issuer 私钥，agent 仅持自己的通信身份、session、公钥与宿主 socket。
 
-新实例填写 `.env` 后执行（Python 需要 PyYAML，所选 Sysbox 镜像需已存在本地）：
+新实例填写 `.env` 后执行（Python 需要 PyYAML；镜像不在本机时会按 `SYSBOX_IMAGE` 拉取，离线环境加 `NO_PULL=1`）：
 
 ```sh
-python3 scripts/sysbox_setup.py check      # 只读；输出阶段、缺失项、冲突类别与允许动作
-python3 scripts/sysbox_setup.py prepare
-python3 scripts/compose.py -- up -d --pull never sysbox-api
-# 等待 API 可达后注册；管理员 token 通过 stdin 传给短生命周期注册容器。
-python3 scripts/sysbox_setup.py enroll
-python3 scripts/sysbox_setup.py check      # 核对完成状态；不会再次注册
+make bootstrap
+```
+
+`make bootstrap` 依次执行 `./sysfield sysbox check`、准备签名配置、启动
+`sysbox-api` 并等待健康、注册宿主身份、复核完成状态，最后构建并启动全栈、
+检查入口健康。需要分步排查时用同一入口：
+
+```sh
+./sysfield sysbox check      # 只读；输出阶段、缺失项、冲突类别与允许动作
+./sysfield sysbox prepare
+make up SERVICE=sysbox-api   # 仅启动 API；等待其健康后再注册（需镜像已在本机）
+./sysfield sysbox enroll
+./sysfield sysbox check      # 核对完成状态；不会再次注册
 make up
 make health
 ```
@@ -83,9 +105,9 @@ Agent ID 或 provider 配置需同步私有配置，不能仅修改 `.env`。
 这次默认初始化只启用 Docker。VM overlay 不代表已验证 Firecracker/libvirt 新宿主协议；
 启用前另行准备宿主 provider 配置、签名 guest helper、制品与隔离宿主验收。
 
-## 检查并启动
+## 日常启动与检查
 
-完成上述准备后：
+已完成初始化的实例只需启动现有栈；身份初始化只在首次部署或显式迁移时执行：
 
 ```sh
 make config-check

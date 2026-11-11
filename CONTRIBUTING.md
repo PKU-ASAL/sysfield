@@ -22,15 +22,15 @@ pnpm exec playwright install chromium
 
 可用虚拟环境安装 Python 测试依赖；不要改动系统 Python。`make test-module` 默认使用 uv，也可通过 `PYTHON=python3` 指定已装好依赖的解释器。
 
-## 启动与构建
+## 本地开发与构建
+
+先按[部署指南](deploy/README.md)启动后端与依赖（`make up`），再运行前端热更新：
 
 ```sh
-pnpm --filter @sysfield/match dev
+make dev
 ```
 
-也可使用 `make dev` 或 `make dev-match`。本仓库不再提供多应用选择参数。公开网站和评测的开发、发布与浏览器测试由独立的 `sysevolve-project-page` 仓库负责。
-
-比赛 UI 仍需认证后端；开发服务不代表可参赛的完整服务。部署见[应用部署](docs/app-deployment.md)。
+等价于 `pnpm --filter @sysfield/match dev`，默认监听 `127.0.0.1:5173`，可用 `DEV_HOST` 和 `MATCH_PORT` 覆盖。`make dev` 只提供前端热更新，不是第二套部署方式；认证后端和完整服务仍由 Compose 栈提供。公开网站和评测的开发、发布与浏览器测试由独立的 `sysevolve-project-page` 仓库负责。
 
 根 Go 模块保存赛题构建输入和测试辅助，服务模块位于 `services/match`。`go.work` 连接两个模块，但根目录 `go test ./...` 不会替代服务测试。
 
@@ -58,6 +58,7 @@ pnpm --filter @sysfield/match dev
 - API 改动同步 OpenAPI 与消费者测试。已发布 SQL 迁移和校验和只能追加，不能重写。
 - 不提交 `.env`、凭据、运行状态、私有遥测、生成缓存或测试产物。安全缺陷先联系维护者确认私密报告渠道，避免在公开 PR 中附敏感数据。
 - PR 描述说明问题、最终行为、验证结果和未验证范围；目录移动说明兼容路径与部署影响。
+- Makefile 目标按 `##@` 分区组织，并写一行“何时使用”；不要新增同义别名。新的部署或运维入口优先扩展现有分区，而不是另起一套命令。
 - 使用仓库现有 Forgejo/Gitea 工作流，不绕过保护规则或必需检查。审查后有新提交时，验证必须对应新的提交。
 
 ## 文档维护

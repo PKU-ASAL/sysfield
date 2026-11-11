@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / 'scripts'))
 
+import compose
 import import_scenarios
 import lib
 from instance import resolve_instance
@@ -25,11 +27,67 @@ OPERATIONS = {
     'restart': '重启进程；更新代码或配置请用 deploy',
     'health': '检查网页入口、会话接口与 readiness',
     'config-check': '校验 Compose 配置，不输出密钥',
+    'backup-db': '备份平台 PostgreSQL（不包含外部服务或环境资源）',
 }
 
 
 def _run(command: list[str]) -> None:
     subprocess.run(command, check=True)
+
+
+def _env_file(path: Path) -> Path:
+    return path.expanduser().resolve()
+
+
+def _run_sysbox_step(args: argparse.Namespace, action: str) -> None:
+    command = [sys.executable, str(REPO_ROOT / 'scripts' / 'sysbox_setup.py'), action,
+               '--env-file', str(_env_file(args.env_file))]
+    if args.project:
+        command += ['--project', args.project]
+    if getattr(args, 'identity', None):
+        command += ['--identity', str(args.identity.expanduser().resolve())]
+    _run(command)
+
+
+def _make_operation(ctx, operation: str) -> None:
+    _run(['make', '--no-print-directory', '-C', str(REPO_ROOT), operation,
+          f'PROJECT={ctx.project}', f'ENV_FILE={ctx.env_file}'])
+
+
+def _sysbox_image(ctx) -> str:
+    result = compose.run(ctx, 'config', '--format', 'json', capture_output=True)
+    try:
+        return json.loads(result.stdout)['services']['sysbox-api']['image']
+    except (KeyError, TypeError):
+        raise ValueError('Compose 配置缺少 sysbox-api 服务或镜像') from None
+
+
+def _ensure_sysbox_image(image: str, *, pull: bool) -> None:
+    present = subprocess.run(['docker', 'image', 'inspect', image],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if present:
+        return
+    if not pull:
+        raise ValueError(f'缺少 Sysbox 镜像 {image}；先拉取镜像或去掉 --no-pull')
+    _run(['docker', 'pull', image])
+
+
+def cmd_sysbox(args: argparse.Namespace) -> None:
+    if args.action != 'bootstrap':
+        _run_sysbox_step(args, args.action)
+        return
+    ctx = resolve_instance(project=args.project, env_file=args.env_file,
+                           caller_cwd=Path.cwd(), environ=os.environ)
+    image = _sysbox_image(ctx)
+    print(f'Sysbox 镜像：{image}')
+    _ensure_sysbox_image(image, pull=not args.no_pull)
+    _run_sysbox_step(args, 'prepare')
+    compose.preflight(ctx, services=('sysbox-api',))
+    compose.run(ctx, 'up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '120', 'sysbox-api')
+    _run_sysbox_step(args, 'enroll')
+    _run_sysbox_step(args, 'check')
+    _make_operation(ctx, 'up')
+    _make_operation(ctx, 'health')
 
 
 def cmd_operation(args: argparse.Namespace) -> None:
@@ -112,9 +170,8 @@ def main() -> None:
     for name, description in OPERATIONS.items():
         operation = sub.add_parser(name, help=description)
         operation.add_argument('--profiles', nargs='*', default=None, help='选择服务层；空列表仅启动基础服务')
-        if name != 'health':
-            operation.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
-            operation.add_argument('--env-file', help='环境配置路径（默认仓库 .env）')
+        operation.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
+        operation.add_argument('--env-file', help='环境配置路径（默认仓库 .env）')
         if name in {'up', 'deploy', 'down', 'status', 'logs', 'restart'}:
             operation.add_argument('--service', nargs='+', help='一个或多个 Compose 服务名')
         if name == 'logs':
@@ -158,6 +215,24 @@ def main() -> None:
         item.add_argument('--project')
         item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
         item.set_defaults(func=cmd_script, script=f'{name}.py')
+
+    sysbox = sub.add_parser('sysbox', help='Sysbox 宿主身份初始化与首次启动')
+    sysbox_actions = sysbox.add_subparsers(dest='action', required=True)
+    for action, description in [('check', '只读检查初始化阶段、缺失项与冲突'),
+                                ('prepare', '生成签名宿主配置，不注册身份'),
+                                ('enroll', '注册并安装宿主身份，不覆盖已存在身份')]:
+        item = sysbox_actions.add_parser(action, help=description)
+        item.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
+        item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
+        if action == 'enroll':
+            item.add_argument('--identity', type=Path,
+                              help='显式指定本实例此前注册的身份文件；不会轮换身份')
+        item.set_defaults(func=cmd_sysbox)
+    bootstrap = sysbox_actions.add_parser('bootstrap', help='首次启动：准备、注册 Sysbox 身份并启动全栈')
+    bootstrap.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
+    bootstrap.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
+    bootstrap.add_argument('--no-pull', action='store_true', help='只在镜像已存在时启动；不自动拉取')
+    bootstrap.set_defaults(func=cmd_sysbox)
 
     migration = sub.add_parser('migrate-config', help='离线转换旧配置并保留实例/卷身份，不执行部署')
     migration.add_argument('--source', type=Path, required=True)

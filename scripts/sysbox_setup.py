@@ -694,10 +694,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'prepare', 'enroll'])
     parser.add_argument('--env-file', type=Path, default=ROOT / '.env')
+    parser.add_argument('--project', help='Compose project override; defaults to the environment file')
     parser.add_argument('--identity', type=Path, help='explicit previously enrolled identity; never rotated')
     args = parser.parse_args()
     try:
-        ctx = resolve_instance(project=None, env_file=args.env_file, caller_cwd=Path.cwd(), environ=os.environ)
+        ctx = resolve_instance(project=args.project, env_file=args.env_file, caller_cwd=Path.cwd(), environ=os.environ)
         cfg = json.loads(run(ctx, 'config', '--format', 'json', capture_output=True).stdout)
         image = cfg['services']['sysbox-api']['image']
         settings = resolved_settings(ctx, cfg)

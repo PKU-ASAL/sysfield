@@ -19,6 +19,25 @@ def make_dry_run(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_help_is_grouped_and_hides_duplicate_dev_alias() -> None:
+    result = subprocess.run(["make", "--no-print-directory", "help"], cwd=ROOT, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    for section in ("快速开始", "日常运维", "比赛与赛题", "开发与验证", "端到端验收"):
+        assert section in result.stdout
+    assert "bootstrap" in result.stdout
+    assert "e2e-closed-loop" in result.stdout
+    assert "dev-match" not in result.stdout
+
+
+def test_bootstrap_target_runs_the_single_cli_entrypoint() -> None:
+    result = subprocess.run(["make", "--no-print-directory", "--dry-run", "bootstrap",
+                             "PROJECT=demo", f"ENV_FILE={ROOT / 'tests/e2e/env/e2e.env'}", "NO_PULL=1"],
+                            cwd=ROOT, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert "./sysfield sysbox bootstrap" in result.stdout
+    assert "--no-pull" in result.stdout
+
+
 def test_unit_suite_selects_only_unit_command() -> None:
     result = make_dry_run("SUITE=unit")
     assert result.returncode == 0, result.stderr
