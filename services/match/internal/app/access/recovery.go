@@ -90,7 +90,15 @@ func (u *UseCase) restorePeerWithinScope(ctx context.Context, peerID string) err
 		// nothing registered by this round to take back.
 		return nil
 	}
-	registerErr := u.dataplane.RegisterPeer(ctx, lease.PeerAccess())
+	dataplane, err := u.dataplaneForLease(ctx, lease)
+	if err != nil {
+		return err
+	}
+	register := func() error { return dataplane.RegisterPeer(ctx, lease.PeerAccess()) }
+	if scoped, ok := dataplane.(ScopedDataplane); ok {
+		register = func() error { return scoped.RegisterScopedPeer(ctx, lease.PeerAccess()) }
+	}
+	registerErr := register()
 
 	// Registration may have taken effect even when its response was lost, and
 	// the lease may have stopped being valid while it was in flight. Re-read on
@@ -124,7 +132,7 @@ func (u *UseCase) withdraw(ctx context.Context, peerID string) error {
 	if err := u.leases.RevokePeer(ctx, peerID); err != nil {
 		errs = append(errs, err)
 	}
-	if err := u.dataplane.DeregisterPeer(ctx, peerID); err != nil {
+	if err := u.deregisterPeer(ctx, peerID); err != nil {
 		// The address must not be released: the data plane still holds the peer,
 		// so reusing the address would make the next team's registration fail
 		// against it, and a row already marked deregistered is never retried.
