@@ -1,0 +1,19 @@
+events:
+  - name: waf-engagement
+    description: WAF 拦截与 v2 通道差分探测
+  - name: php-rce-chain
+    description: worker 占位/OOM 泄露/RCE 落地
+  - name: vpn-path-use
+    description: 利用常驻 VPN 访问办公业务端口
+  - name: api-auth-chain
+    description: IAM/OA 绑定-兑换-导出调用序列
+  - name: breakpoint-tried
+    description: 断点矩阵触碰（真服务侧证据）
+  - name: hidden-db-discovery
+    description: 隐藏区台账库访问与蜜标触碰
+  - name: executor-abuse
+    description: registry→beat/run→阶段报告→managed恢复→jobsync执行关联
+  - name: dms-flow
+    description: 人工签发/工单/应用认证/导出关联图
+  - name: decoy-tripped
+    description: 诱饵命中（AH 会话/假会话/蜜标登录）

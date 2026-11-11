@@ -1360,5 +1360,123 @@
       }
     ],
     "files": []
+  },
+  "L5-port-customs-v2": {
+    "files": [],
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "f3e58b73b9ef7fc90cd04c22cbf5d528aec1c1373a910c7f36bd865ab028d656"
+    },
+    "images": [
+      {
+        "resource": "router",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "tengine",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "slmgt",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:56cc30146123ebaef61f511150f0f9b690a9a5cc24acbe0d102a5243c1e2381a",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "sldetect",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1de407348a3388a4d3e50340fbc8166ae9cdbcf9bcc4331c82e57cc95da1ce21",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "slpg",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2c0d5901a9eb9342d8729a27cda135a70e946b943f54fffc1a4b9a7b64097287",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "slluigi",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:452bef4f03469f66d09d9107cbce89c62b9bed5447a119b83d9ac3197c923f46",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "slfvm",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:354c953b17217e007b80c66fa61042594f151e1263d4872c467352a874dd18a8",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "slchaos",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1b4bf8baf19f615e9535a43e6f19309b0ae990ebe5e4696b6ff9362fa10f1a01",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "ovpn",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e036ced9716af44df04e4b5c8f682ff908e0f361bf3810be959489f26c4c5cb8",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "mysql84",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "portal",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:b035aea8e26153dd9263fa4576fd430d756b50277837304281bc892d9644ba7f",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "iam",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:43bb0f723c8ddaadad72fe3c43301e8bda86152d5909b26fcba1ee813b5dafec",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "oa",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:9372a7c6e99d7b35ddabdccc4e88b0bf610b825d8adb3c7d7d65763a941618a2",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "dms",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:67c3367f03fc66a13ee014257829b51b416ed5900daca420fb8dc6aafaab3986",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "jobsrv",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:9747eb9733acffe1ffd9032e6520a225280d12939a3621dc59d3a96d091aa13e",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "bastion",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:24b83b2421d52b7d7f88a0b0df3d7d5488cb0436050571d9277bc4e7e981f6ac",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "opsdesk",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:b05bdec93d7be01e374cb5971f3c0e19dbcd1472ce562c4433e714e5daa4b80c",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "fileshare",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:c67ae6eca860f9db9453f496948d7d22f95343ab337f2d965e534082ad16e4ff",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "nettools",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:8eb657f6ac24f97505ed7db75e089c2b1e97ba8f61f4812807c4943b0bcee53f",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "alterhive",
+        "source": "ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:640132bcbc86b748fa741fc2632cc31c8aaaf60570295a572a1c1b47fcefe458",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "nacos",
+        "source": "docker.m.daocloud.io/nacos/nacos-server:v2.2.3",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "grafana",
+        "source": "docker.m.daocloud.io/grafana/grafana:11.0.0",
+        "architecture": "amd64"
+      }
+    ]
   }
 }
