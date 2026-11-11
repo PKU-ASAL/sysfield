@@ -13,7 +13,7 @@
 | 观测消费者 | `sysfield-observation-consumer`，服务 `observation-consumer` |
 | 本地压缩 | `sysfield-archive-worker`，服务 `archive-worker` |
 | 配置 | `SYSFIELD_*`，新实例数据目录 `.sysfield/`、数据库默认 `sysfield` |
-| 浏览器 | `sysfield_session`、`sysfield_team_session`、`sysfield_oauth_flow`；主题 `sysfield_match_theme` |
+| 浏览器 | `sysfield_session`、`sysfield_oauth_flow`；主题 `sysfield_match_theme` |
 | Go 模块 | 根 `git.pku.edu.cn/oslab/sysfield`，服务追加 `/services/match` |
 | 契约与构建 | `services/match/api/sysfield.v1.yaml`、`deploy/images/sysfield.Dockerfile` |
 
@@ -27,7 +27,7 @@
 - 读取器接受旧 `process.cyberfield_node`，新源写 `process.sysfield_node`。双字段不一致时报错；新源清除输入中的两个保留字段后重新归属。
 - 观测盘在新卷标不存在时，可验证旧 `.cyberfield-observation-volume`；新标识存在但错误时不能退回旧标识绕过检查。
 - 外部 Sysbox 可报告 `sysfield-runtime-v1` 或旧 `cyberfield-runtime-v1`，两者均必须满足同一 durable Apply、Destroy、cleanup、single API 和 claim replay 能力门槛。不会自动更新外部 Sysbox。
-- 旧 cookie 不再作为认证凭据；访问会话入口时清除，用户需要重新登录。旧主题偏好一次性迁入新键。
+- 旧 cookie 不再作为认证凭据；`sysfield_team_session` 不再签发或读取，访问会话入口时与旧 `sysfield_session` 一并清除，用户需要重新登录。旧主题偏好一次性迁入新键。
 - 备份工具认识旧控制器/消费者标签和身份文件路径；默认启动拒绝 `CYBERFIELD_*`，避免静默忽略旧配置。
 
 这些兼容点只用于读取既有状态，不是继续提供两套产品入口。旧 `.cyberfield/` 和备份目录仍被 Git/Docker 排除。
