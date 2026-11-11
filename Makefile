@@ -36,25 +36,92 @@ BUNDLE ?=
 IMAGES ?= all
 PYTHON ?= uv run --with pytest --with pyyaml python
 
-.PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
-	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
+.PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt dev \
+	bootstrap config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
+	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
 
-help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
-	@awk 'BEGIN {FS = ":.*## "; print "sysfield-match — make <command> [SERVICE=web]\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-30s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+##@ 快速开始
+help: ## 查看命令；按使用场景分组
+	@awk 'BEGIN {FS = ":.*## "; print "sysfield-match — make <command>\n"} /^##@ / {printf "\n%s\n", substr($$0, 5); next} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-30s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
+bootstrap: config-check ## 首次部署：初始化 Sysbox 身份并启动全栈（NO_PULL=1 只用本地镜像）
+	./sysfield sysbox bootstrap --project "$(PROJECT)" --env-file "$(ENV_FILE)" $(if $(filter 1,$(NO_PULL)),--no-pull)
+
+##@ 日常运维
+config-check: ## 只校验 Compose 配置，不启动或写入
+	$(COMPOSE) config --quiet
+
+up: config-check ## 启动或更新全栈；SERVICE 可缩小范围（包含依赖）
+	$(COMPOSE) up -d --build $(SERVICE)
+
+down: ## 停止全栈并保留数据卷；SERVICE 指定时只停止服务
+	$(COMPOSE) $(if $(strip $(SERVICE)),stop $(SERVICE),down)
+
+status: ## 查看容器状态（含已停止服务）
+	$(COMPOSE) ps -a $(SERVICE)
+
+health: ## 检查站点、会话接口与 readiness；自定义端口用 WEB_URL
+	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
+	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
+	curl --fail --silent --show-error --max-time 5 "$(WEB_URL)/ready"
+
+logs: ## 跟踪日志；可指定 SERVICE 和 TAIL=100
+	$(COMPOSE) logs --follow --tail $(TAIL) $(TARGET_SERVICES)
+
+deploy: config-check ## 只更新 api/gateway/web，不重启依赖
+	$(COMPOSE) build $(TARGET_SERVICES)
+	$(COMPOSE) up -d --no-deps --wait --wait-timeout 120 $(TARGET_SERVICES)
+	$(if $(filter api,$(TARGET_SERVICES)),$(COMPOSE) restart --no-deps web)
+	$(MAKE) health
+
+restart: ## 只重启进程，不重新构建；更新代码或配置请用 deploy
+	$(COMPOSE) restart --no-deps $(TARGET_SERVICES)
+
+reset: ## 归档本实例全部比赛并等待资源释放（保留成绩和记录）
+	./sysfield reset --project "$(PROJECT)" --env-file "$(ENV_FILE)"
+
+backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环境资源）
+	@set -eu; umask 077; mkdir -p "$(BACKUP_DIR)"; \
+	backup_file=$$(mktemp "$(BACKUP_DIR)/postgres-$$(date +%Y%m%d-%H%M%S)-XXXXXX.dump"); \
+	if $(COMPOSE) exec -T postgres sh -c 'exec pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc' > "$$backup_file"; then \
+		printf '数据库备份：%s\n' "$$backup_file"; \
+	else rm -f "$$backup_file"; exit 1; fi
+
+# 旧 clean 会删除全部数据卷；不再提供这个易误用入口。
+clean:
+	@echo 'clean 已移除：停服务用 make down；从零清理用 make reset。'
+	@exit 1
+
+##@ 比赛与赛题
+scenario-templates: ## 列出内置赛题模板
+	./sysfield scenario templates
+
+scenario-import: ## 导入赛题：S=模板名 / DIR=文件夹 / ALL=1；DRY_RUN=1 预览
+	./sysfield scenario import $(if $(strip $(DIR)),--dir "$(DIR)",$(if $(filter 1,$(ALL)),--all,--template "$(S)")) --api-url "$(API_URL)" $(if $(filter 1,$(DRY_RUN)),--dry-run)
+
+scenario: ## 赛题脚本：ACTION=up|down|status|clean S=目录名
+	./sysfield scenario $(ACTION) -s "$(S)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
+
+campaign: ## 比赛脚本：ACTION=up|down|status|clean F=配置路径
+	./sysfield campaign $(ACTION) -f "$(F)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
+
+##@ 开发与验证
 build: build-api build-web ## 本地构建前后端（首次需 pnpm install --frozen-lockfile）
 build-api:
 	cd services/match && go build ./...
 build-web:
 	$(PNPM) -r --if-present build
 
-check: ## Go、前端与文档链接检查
+check: ## Go vet、前端 lint/格式/类型与文档链接检查
 	cd services/match && go vet ./...
 	$(PNPM) -r --if-present lint
 	$(PNPM) --filter @sysfield/match format:check
 	$(PNPM) -r --if-present check
 	node scripts/check_docs_links.mjs
+
+fmt: ## 格式化 Go 和前端源码
+	gofmt -w services/match/cmd services/match/internal services/match/tests tests
+	npm --prefix apps/match run format
 
 SUITE ?=
 ifeq ($(SUITE),)
@@ -116,13 +183,13 @@ endif
 # A host has only one WireGuard data plane; aggregate suites must be serial.
 .NOTPARALLEL: test
 
-test: $(TEST_TARGETS) ## 按 SUITE 选择测试；未指定时运行本地默认测试
+test: $(TEST_TARGETS) ## 按 SUITE 跑测试；未指定时运行本地默认测试
 test-unit:
 	cd services/match && go test ./...
-test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository 集成测试
+test-integration:
 	@test -n "$(SYSFIELD_TEST_DATABASE_URL)" || { echo 'SYSFIELD_TEST_DATABASE_URL 未设置；拒绝连接未知数据库' >&2; exit 2; }
 	cd services/match && SYSFIELD_TEST_DATABASE_URL="$(SYSFIELD_TEST_DATABASE_URL)" go test ./internal/adapter/postgres -count=1
-test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
+test-db: ## 启动一次性 tmpfs PostgreSQL、运行集成测试并删除容器
 	@set -eu; \
 	test_project="$(TEST_PROJECT_PREFIX)-$$$$"; \
 	compose() { SYSFIELD_AUTH_ORIGIN=http://127.0.0.1:39888 SYSFIELD_DATA_DIR="/tmp/$$test_project-state" SYSFIELD_MASTER_KEY="test-only-master-key-0123456789abcdef" SYSFIELD_WG_CONTROL_TOKEN="test-only-control-token-0123456789" COMPOSE_PROFILES=test COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
@@ -134,17 +201,25 @@ test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	SYSFIELD_DATA_DIR="/tmp/$$test_project-state" SYSFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait postgres-test; \
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
 	$(MAKE) test-integration SYSFIELD_TEST_DATABASE_URL="postgres://sysfield:sysfield@127.0.0.1:$$test_port/sysfield_test?sslmode=disable"
-test-module:
+test-module: ## 运行 Python 与 E2E harness 单元测试
 	$(PYTHON) -m pytest tests/python tests/e2e/unit -q
-test-contract:
+test-contract: ## 校验 OpenAPI 与消费者契约
 	cd services/match && go test ./tests/contract/... -count=1
 test-browser: ## 构建前端并运行浏览器测试
 	$(PNPM) --filter @sysfield/match test:browser
 
-e2e-flow: ## 核心主链路 E2E：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
+# Frontend development does not read instance credentials.
+DEV_HOST ?= 127.0.0.1
+MATCH_PORT ?= 5173
+
+dev: ## 启动前端热更新；后端和依赖由 make up 提供
+	$(PNPM) --filter @sysfield/match dev --host $(call shell_quote,$(DEV_HOST)) --port $(MATCH_PORT) --strictPort
+
+##@ 端到端验收
+e2e-flow: ## 核心主链路：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
 	$(PYTHON) -m pytest tests/e2e/test_flow.py -v
 
-e2e-closed-loop: ## 单套件闭环 E2E：CLI 导入→邀请认证→双红队三题切换/全队检查点→蓝队观测导出→凭据重置→归档清理（需 Sysbox/Tetragon；建议 ≥2 worker）
+e2e-closed-loop: ## 单套件闭环：导入→邀请认证→双红队三题切换/全队检查点→蓝队观测导出→凭据重置→归档清理（需 Sysbox/Tetragon；建议 ≥2 worker）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_closed_loop.py -v
 
@@ -152,17 +227,17 @@ e2e-scenario-release: ## 前置 AND 解锁、统一关闭/开放和真实接入�
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_scenario_release.py -v
 
-e2e-boundaries: ## 可见性/窗口/失败所有权边界 E2E：entry-only、admin-only、未开赛、Apply 失败保留所有权
+e2e-boundaries: ## 可见性/窗口/失败所有权边界：entry-only、admin-only、未开赛、Apply 失败保留所有权
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_boundaries.py -v
 
-e2e-access: ## 接入隔离与恢复 E2E：数据面重启恢复、跨队隔离、放宽配置仍隔离
+e2e-access: ## 接入隔离与恢复：数据面重启恢复、跨队隔离、放宽配置仍隔离
 	$(PYTHON) -m pytest tests/e2e/test_access.py -v
 
-e2e-observability: ## 真实 Tetragon、文件、Loki、网关与进程指标 E2E
+e2e-observability: ## 真实 Tetragon、文件、Loki、网关与进程指标
 	$(PYTHON) -m pytest tests/e2e/test_observability.py -v
 
-e2e-recovery: ## 隔离状态恢复与观测证据恢复 E2E
+e2e-recovery: ## 隔离状态恢复与观测证据恢复
 	$(PYTHON) -m pytest tests/e2e/test_recovery.py -v
 
 e2e-live-preflight: ## 检查 live E2E 配置、token 文件和目标健康状态
@@ -180,69 +255,6 @@ e2e-vm-preflight: ## 检查 Firecracker VM E2E 的显式运行前置条件
 e2e-vm: e2e-vm-preflight ## 运行 Firecracker VM 专项 E2E（必须显式启用）
 	./scripts/test-e2e-vm.sh --env-file "$(VM_CONFIG)" $(ARGS)
 
-e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
-	$(PYTHON) scripts/e2e_cleanup.py
-
-fmt: ## 格式化 Go 和前端源码
-	gofmt -w services/match/cmd services/match/internal services/match/tests tests
-	npm --prefix apps/match run format
-
-config-check: ## 校验 Compose 配置，不输出密钥
-	$(COMPOSE) config --quiet
-
-up: config-check ## 首次启动全栈；SERVICE 可缩小范围（包含依赖）
-	$(COMPOSE) up -d --build $(SERVICE)
-
-deploy: config-check ## 重建并更新前后端、认证网关；不重启依赖
-	$(COMPOSE) build $(TARGET_SERVICES)
-	$(COMPOSE) up -d --no-deps --wait --wait-timeout 120 $(TARGET_SERVICES)
-	$(if $(filter api,$(TARGET_SERVICES)),$(COMPOSE) restart --no-deps web)
-	$(MAKE) health
-
-down: ## 停止全栈并保留数据卷；SERVICE 指定时只停止服务
-	$(COMPOSE) $(if $(strip $(SERVICE)),stop $(SERVICE),down)
-
-status: ## 查看容器状态（含已停止服务）
-	$(COMPOSE) ps -a $(SERVICE)
-
-logs: ## 跟踪应用日志；可指定 SERVICE 和 TAIL=100
-	$(COMPOSE) logs --follow --tail $(TAIL) $(TARGET_SERVICES)
-
-restart: ## 重启应用进程，不构建；配置或代码更新请用 deploy
-	$(COMPOSE) restart --no-deps $(TARGET_SERVICES)
-
-health: ## 检查网页入口、会话接口与 readiness；自定义端口用 WEB_URL
-	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
-	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
-	curl --fail --silent --show-error --max-time 5 "$(WEB_URL)/ready"
-
-backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环境资源）
-	@set -eu; umask 077; mkdir -p "$(BACKUP_DIR)"; \
-	backup_file=$$(mktemp "$(BACKUP_DIR)/postgres-$$(date +%Y%m%d-%H%M%S)-XXXXXX.dump"); \
-	if $(COMPOSE) exec -T postgres sh -c 'exec pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc' > "$$backup_file"; then \
-		printf '数据库备份：%s\n' "$$backup_file"; \
-	else rm -f "$$backup_file"; exit 1; fi
-
-scenario-templates: ## 列出内置赛题模板
-	./sysfield scenario templates
-
-scenario-import: ## 仅导入赛题：S=模板名 / DIR=文件夹 / ALL=1；DRY_RUN=1 预览
-	./sysfield scenario import $(if $(strip $(DIR)),--dir "$(DIR)",$(if $(filter 1,$(ALL)),--all,--template "$(S)")) --api-url "$(API_URL)" $(if $(filter 1,$(DRY_RUN)),--dry-run)
-
-scenario: ## 赛题脚本：ACTION=up|down|status|clean S=目录名
-	./sysfield scenario $(ACTION) -s "$(S)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
-campaign: ## 比赛脚本：ACTION=up|down|status|clean F=配置路径
-	./sysfield campaign $(ACTION) -f "$(F)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
-
-reset: ## 归档本实例全部比赛并等待资源释放（保留成绩和记录）
-	./sysfield reset --project "$(PROJECT)" --env-file "$(ENV_FILE)"
-
-# 旧 clean 会删除全部数据卷；不再提供这个易误用入口。
-clean:
-	@echo 'clean 已移除：停服务用 make down；从零清理用 make reset。'
-	@exit 1
-
-.PHONY: e2e-adversarial e2e-offensive-full e2e-resource-execution e2e-admin-environment-control e2e-observation-export
 e2e-adversarial: ## 真实红蓝共享 Match Docker/Sysbox/WireGuard 验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_adversarial_shared.py -v
@@ -263,10 +275,6 @@ e2e-office-intranet-reset: ## L3 办公内网 reset 换代验收：gen0 解题 �
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_reset.py -v
 
-release-rehearsal: ## 使用显式旧/新镜像和隔离命令执行发布、备份、升级、回退演练
-	@test -n "$(RELEASE_OLD_IMAGE)" -a -n "$(RELEASE_NEW_IMAGE)" -a -n "$(RELEASE_PROJECT)" -a -n "$(RELEASE_ENV_FILE)" -a -n "$(RELEASE_BACKUP)" || { echo 'Set RELEASE_OLD_IMAGE, RELEASE_NEW_IMAGE, RELEASE_PROJECT, RELEASE_ENV_FILE and RELEASE_BACKUP' >&2; exit 2; }
-	$(PYTHON) scripts/release_rehearsal.py --old-image "$(RELEASE_OLD_IMAGE)" --new-image "$(RELEASE_NEW_IMAGE)" --project "$(RELEASE_PROJECT)" --env-file "$(RELEASE_ENV_FILE)" --backup "$(RELEASE_BACKUP)" --old-command "$(RELEASE_OLD_COMMAND)" --new-command "$(RELEASE_NEW_COMMAND)" --rollback-command "$(RELEASE_ROLLBACK_COMMAND)"
-
 e2e-resource-execution: ## 现代资源执行隔离与 API 重启验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_resource_execution.py -v
@@ -283,12 +291,9 @@ e2e-capacity: ## 同一真实队伍负载的 1/2/4 worker 采样，须显式 SYS
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to the verified runtime image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_CAPACITY=1 $(PYTHON) -m pytest tests/e2e/test_capacity.py -v
 
-# Frontend development does not read instance credentials.
-DEV_HOST ?= 127.0.0.1
-MATCH_PORT ?= 5173
-.PHONY: dev dev-match
+e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
+	$(PYTHON) scripts/e2e_cleanup.py
 
-dev: ## 启动根路径比赛前端开发服务
-	$(PNPM) --filter @sysfield/match dev --host $(call shell_quote,$(DEV_HOST)) --port $(MATCH_PORT) --strictPort
-
-dev-match: dev ## 单独开发比赛前端（后端需另行运行）
+release-rehearsal: ## 使用显式旧/新镜像和隔离命令执行发布、备份、升级、回退演练
+	@test -n "$(RELEASE_OLD_IMAGE)" -a -n "$(RELEASE_NEW_IMAGE)" -a -n "$(RELEASE_PROJECT)" -a -n "$(RELEASE_ENV_FILE)" -a -n "$(RELEASE_BACKUP)" || { echo 'Set RELEASE_OLD_IMAGE, RELEASE_NEW_IMAGE, RELEASE_PROJECT, RELEASE_ENV_FILE and RELEASE_BACKUP' >&2; exit 2; }
+	$(PYTHON) scripts/release_rehearsal.py --old-image "$(RELEASE_OLD_IMAGE)" --new-image "$(RELEASE_NEW_IMAGE)" --project "$(RELEASE_PROJECT)" --env-file "$(RELEASE_ENV_FILE)" --backup "$(RELEASE_BACKUP)" --old-command "$(RELEASE_OLD_COMMAND)" --new-command "$(RELEASE_NEW_COMMAND)" --rollback-command "$(RELEASE_ROLLBACK_COMMAND)"
