@@ -367,3 +367,21 @@ export interface SubmissionHistory {
   next_cursor?: string;
   complete_since: string;
 }
+
+export interface AdminSubmissionHistory {
+  items: {
+    id: string;
+    submitted_at: string;
+    team_id: string;
+    team_name: string;
+    assignment_id: string;
+    scenario_name: string;
+    scenario_revision_id: string;
+    generation?: number;
+    checkpoint?: number;
+    status: "correct" | "incorrect" | "already_solved";
+    score_delta: number;
+  }[];
+  next_cursor?: string;
+  complete_since: string;
+}

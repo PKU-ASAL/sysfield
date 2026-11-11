@@ -236,3 +236,54 @@ test("closed campaigns retain read-only progress and history", async ({
     page.getByRole("button", { name: "提交 Flag", exact: true }),
   ).toHaveCount(0);
 });
+
+test("admin campaign overview shows shared submission history beneath team scores", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/v1/campaigns/l1/submissions", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: "admin-1",
+            submitted_at: "2026-01-02T10:00:00Z",
+            team_id: "team-a",
+            team_name: "第一队",
+            assignment_id: "a1",
+            scenario_name: "边界门户",
+            scenario_revision_id: "rev-1",
+            generation: 0,
+            checkpoint: 1,
+            status: "correct",
+            score_delta: 100,
+          },
+        ],
+        complete_since: completeSince,
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1");
+  await expect(page.getByText("选手提交历史", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Flag 提交历史" }),
+  ).toContainText("第一队");
+  await expect(
+    page.getByRole("table", { name: "Flag 提交历史" }),
+  ).toContainText("边界门户");
+  const positions = await page.evaluate(() => {
+    const top = (value: string) => {
+      const node = [
+        ...document.querySelectorAll("[data-slot='card-title']"),
+      ].find((item) => item.textContent === value);
+      return node?.getBoundingClientRect().top ?? -1;
+    };
+    return {
+      trend: top("得分趋势"),
+      teams: top("队伍成绩"),
+      submissions: top("选手提交历史"),
+    };
+  });
+  expect(positions.submissions).toBeGreaterThan(positions.teams);
+  expect(positions.teams).toBeGreaterThan(positions.trend);
+});

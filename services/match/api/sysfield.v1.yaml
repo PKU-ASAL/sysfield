@@ -1507,6 +1507,52 @@ paths:
                 $ref: '#/components/schemas/CampaignDetail'
         '404':
           description: 无该 campaign
+  /v1/campaigns/{campaign_id}/submissions:
+    get:
+      operationId: listCampaignSubmissions
+      summary: 管理员查看比赛提交历史
+      description: 仅管理员可读，返回本场比赛所有可见 assignment 的判定记录，按提交时间和记录 ID 倒序分页。不会返回 flag、摘要或内部 objective 名称；complete_since 之前无法恢复的错误提交不在记录中。
+      security:
+      - OAuthSession: []
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - name: cursor
+        in: query
+        description: 本场比赛的续页游标；省略表示最新一页。
+        schema: {type: string, maxLength: 1024}
+      responses:
+        '200':
+          description: 管理员提交历史
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, complete_since]
+                properties:
+                  complete_since: {type: string, format: date-time}
+                  next_cursor: {type: string}
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      required: [id, submitted_at, team_id, team_name, assignment_id, scenario_name, scenario_revision_id, status, score_delta]
+                      properties:
+                        id: {type: string}
+                        submitted_at: {type: string, format: date-time}
+                        team_id: {type: string}
+                        team_name: {type: string}
+                        assignment_id: {type: string}
+                        scenario_name: {type: string}
+                        scenario_revision_id: {type: string}
+                        generation: {type: integer, minimum: 0}
+                        checkpoint: {type: integer, minimum: 1}
+                        status: {type: string, enum: [correct, incorrect, already_solved]}
+                        score_delta: {type: integer, minimum: 0}
+        '400': {description: Invalid cursor or cursor for another campaign}
+        '401': {description: Authentication required}
+        '403': {description: Administrator role required}
+        '503': {description: Submission history unavailable}
   /v1/campaigns/{campaign_id}/assignments:
     get:
       operationId: listAssignments

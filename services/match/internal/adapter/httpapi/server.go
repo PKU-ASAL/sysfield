@@ -220,6 +220,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/matches/{match_id}/observer", srv.requireAdmin(srv.handleSetMatchObserver))
 	mux.HandleFunc("DELETE /v1/campaigns/{campaign_id}/matches/{match_id}/observer", srv.requireAdmin(srv.handleRevokeMatchObserver))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireOperator(srv.handleListAssignments))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/submissions", srv.requireAdmin(srv.handleAdminSubmissions))
 	mux.HandleFunc("POST /v1/campaigns", srv.requireOperator(srv.handleBuildCampaign))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.requireOperator(srv.handleArchiveCampaign))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/exports", srv.requireAdmin(srv.handleCreateArchivedExport))

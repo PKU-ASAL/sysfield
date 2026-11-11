@@ -18,6 +18,7 @@ type Result struct {
 }
 type Store interface {
 	Submissions(context.Context, identity.Principal, string, *SubmissionCursor) (Submissions, error)
+	AdminSubmissions(context.Context, identity.Principal, string, *AdminSubmissionCursor) (AdminSubmissions, error)
 	Progress(context.Context, identity.Principal, string) (Progress, error)
 	Submit(context.Context, []byte, identity.Principal, string, string) (Result, error)
 }

@@ -24,6 +24,7 @@ import {
 import { ScoreTrend } from "../../components/score-trend";
 import { Blank, Choice, Refresh, ResourceState } from "../../components/page";
 import { useResource } from "../../hooks/use-resource";
+import { AdminSubmissionHistory } from "./admin-submission-history";
 
 export default function ScoreboardView({
   campaignId,
@@ -137,6 +138,9 @@ export default function ScoreboardView({
           </ResourceState>
         </CardContent>
       </Card>
+      {campaignId && !contestant && (
+        <AdminSubmissionHistory campaignId={campaignId} />
+      )}
     </div>
   );
 }
