@@ -102,6 +102,11 @@ func run() error {
 		return fmt.Errorf("SYSFIELD_MASTER_KEY must be at least 32 bytes (generate with `openssl rand -hex 32`); got %d", len(cfg.masterKey))
 	}
 
+	subnets, err := subnetinventory.New(os.Getenv("SYSFIELD_SUBNET_INVENTORY_URLS"))
+	if err != nil {
+		return fmt.Errorf("SYSFIELD_SUBNET_INVENTORY_URLS: %w", err)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -127,7 +132,7 @@ func run() error {
 		return err
 	}
 
-	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnetinventory.ExcludedIndexes)
+	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnets.ExcludedIndexes)
 
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
