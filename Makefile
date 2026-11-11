@@ -211,7 +211,7 @@ logs: ## 跟踪应用日志；可指定 SERVICE 和 TAIL=100
 restart: ## 重启应用进程，不构建；配置或代码更新请用 deploy
 	$(COMPOSE) restart --no-deps $(TARGET_SERVICES)
 
-health: ## 检查网页入口及其 OAuth 后端；自定义端口用 WEB_URL
+health: ## 检查网页入口、会话接口与 readiness；自定义端口用 WEB_URL
 	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
 	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
 	curl --fail --silent --show-error --max-time 5 "$(WEB_URL)/ready"

@@ -74,6 +74,23 @@ participant slots. Advance only after exact journal-confirmed suspension and
 all peers deregistered. Commit generation, flags, history, checkpoint and event
 atomically; succeed only when ready. No synchronous reset fallback.
 
+Local passwords, team tokens and optional OIDC share one internal account and
+server-side browser session. A team token lasts only until the campaign closes;
+its browser session is scoped to one campaign/team and cannot elevate. Team
+invitations are single-use and digest-only, bounded by 24 hours and the campaign
+close. Activation issues the token once. Resetting credentials revokes the old
+token, its sessions and the team's agent credentials and issues a new invitation;
+revoking sessions alone leaves the token redeemable. Suspended accounts cannot
+log in through any method.
+
+Every processed flag submission is an append-only audit row; a correct award and
+its audit commit in one transaction. Entry-level denials are counted, not written
+as business audit rows, and no row stores a plaintext flag. Administrator team
+progress is one consistent snapshot per page: checkpoints are scoring
+objectives, observer lanes project the paired red seat, and the CSV covers only
+the current page. See [submission audit](docs/submission-audit.md) and
+[team progress](docs/team-progress.md).
+
 ## Runtime and observation
 
 Commit lifecycle state and its event in one PostgreSQL transaction. CAS losers

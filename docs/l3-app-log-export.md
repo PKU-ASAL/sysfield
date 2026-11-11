@@ -156,4 +156,4 @@ PY
 原始日志和数据库明细可能包含 URI 参数、用户名、口令尝试和请求头等敏感内容。
 目录/文件使用私有权限；对外共享请另做脱敏副本。原始文件只当数据处理，不执行其中内容。
 
-命令从仓库根执行。默认平台数据库容器为 `sysfield-postgres-1`；其他实例请显式使用 `--platform-db CONTAINER_NAME`，不要让新平台的采集器连接旧实例。
+命令从仓库根执行。默认平台数据库容器名为 `COMPOSE_PROJECT_NAME` + `-postgres-1`（未设置时回退 `sysfield-postgres-1`；新实例示例 `sysfield-match-postgres-1`）；其他实例请显式使用 `--platform-db CONTAINER_NAME`，不要让新平台的采集器连接旧实例。

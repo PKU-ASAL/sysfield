@@ -4294,7 +4294,8 @@ components:
     TeamSession:
       type: apiKey
       in: cookie
-      name: sysfield_team_session
+      name: sysfield_session
+      description: Unified browser session scoped to one campaign team.
     OAuthSession:
       type: apiKey
       in: cookie

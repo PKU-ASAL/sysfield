@@ -72,20 +72,22 @@ contestant_observation: assignment
 
 ## 仓库支持状态与退役
 
-仓库保留 21 个 bundle，其中 9 个默认模板（含 3 个待运行验收的 Windows/libvirt 场景）、10 个实验 / 测试变体、2 个退役场景。当前模板是默认导入清单，不代表已在目标宿主完成运行验收。
+仓库保留 24 个 bundle：11 个当前模板（8 个 Docker、3 个 Windows/libvirt VM）、8 个实验变体、1 个显式目录赛事场景、2 个测试场景、2 个退役场景。当前模板是默认导入清单，不代表已在目标宿主完成运行验收。
 
 | 状态 | 目录 / 短名 | 使用方式 |
 | --- | --- | --- |
-| 当前模板 | `L1-struts2`、`L2-struts2-records`、`L2-edge-portal-records`、`L3-ecommerce`、`L3-skylark`、`L3-manufacturing-prod` | `scenario templates` 列出，`import --all` 导入当前 9 个模板（含下列 Windows 场景） |
-| 实验变体 | `vm-test-*` 共 7 个、`mixed-test-L2-struts2-records` | 仅显式目录导入；先准备并核验宿主 VM / 混合后端制品 |
+| 当前模板（Docker） | `L1-struts2`、`L2-struts2-records`、`L2-edge-portal-records`、`L3-ecommerce`、`L3-skylark`、`L3-manufacturing-prod`、`L3-manufacturing-prod-v2`、`L3-office-intranet` | `scenario templates` 列出；`import --all` 导入全部 11 个模板（含下列 3 个 VM 模板） |
+| 当前模板（Windows/libvirt VM） | `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain`（分别对应 `vm-test-L2-windows-ad-audit`、`vm-test-L2-windows-ad-member-pivot`、`vm-test-L3-windows-ad-deploy-chain`） | 同上；另需匹配 Windows PR #48 的 API/agent 镜像与 VM 制品，不代表真机验收 |
+| 显式目录赛事场景 | `L5-port-customs` | 不在 `scenario templates`；用 `scenario import --dir` 或 `scenario up -s L5-port-customs` 显式使用 |
+| 实验变体 | 非模板 `vm-test-*` 共 7 个、`mixed-test-L2-struts2-records` | 仅显式目录导入；先准备并核验宿主 VM / 混合后端制品 |
 | 测试场景 | `L0-firecracker-smoke`、`L1-firecracker-web` | 仅显式目录导入；用于后端 smoke / Firecracker 验证 |
 | 已退役 | `archive-test-L3-five-tier`、`archive-test-L3-tree-alpha` | 不再通过模板短名导入或名称建赛；源码保留供审计与复现 |
 
 首批两道退役题缺少可靠的外部镜像构建与获取流程。旧短名 `L3-five-tier` / `L3-tree-alpha` 和旧目录名会返回退役说明，不会静默指向另一道题。确需复现时可显式使用 `scenario import --dir campaigns/scenarios/archive-test-L3-five-tier`，CLI 会显示退役提示；发布成功不表示运行制品已就绪。归档名称是仓库维护约定，不是服务端针对已发布 revision 的访问控制。
 
-归档只重命名目录，不改 bundle 内部内容，不删除已发布 revision、比赛、成绩或观测。旧比赛的 status / down / clean 仍使用原比赛 ID；比赛内退休赛题须走独立的管理员操作与 cleanup 流程。7 个 VM 变体暂不随 Docker 版本自动退役，需逐项核验；恢复当前模板前须补齐制品 digest、准备步骤及 flag、接入、观测、清理验收。
+归档只重命名目录，不改 bundle 内部内容，不删除已发布 revision、比赛、成绩或观测。旧比赛的 status / down / clean 仍使用原比赛 ID；比赛内退休赛题须走独立的管理员操作与 cleanup 流程。7 个非模板 VM 变体暂不随 Docker 版本自动退役，需逐项核验；恢复当前模板前须补齐制品 digest、准备步骤及 flag、接入、观测、清理验收。
 
-完整问题与优先级见 [2026-10-17 集成审查](archive/reviews/2026-10-17-dev-integration.md)。
+当时的问题与优先级见 [2026-10-17 集成审查](archive/reviews/2026-10-17-dev-integration.md)。
 
 
 ## 运行变体与历史版本选择
