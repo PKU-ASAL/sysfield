@@ -746,7 +746,11 @@ resource "sysbox_node" "portal" {
   }
   provider "docker" {
     entrypoint = []
-    command    = ["/bin/sh", "-c", "while :; do /usr/local/bin/portal-entrypoint.sh; sleep 3; done"]
+    command    = ["/bin/sh", "/tmp/run-with-log.sh", "/bin/sh", "-c", "while :; do /usr/local/bin/portal-entrypoint.sh; sleep 3; done"]
+  }
+  provisioner "file" {
+    source      = "files/run-with-log.sh"
+    destination = "/tmp/run-with-log.sh"
   }
 }
 
@@ -825,7 +829,11 @@ resource "sysbox_node" "ovpn-gw" {
   }
   provider "docker" {
     entrypoint = []
-    command    = ["/bin/sh", "-c", "while :; do sh /tmp/bootstrap.sh; sleep 3; done"]
+    command    = ["/bin/sh", "/tmp/run-with-log.sh", "/bin/sh", "-c", "while :; do sh /tmp/bootstrap.sh; sleep 3; done"]
+  }
+  provisioner "file" {
+    source      = "files/run-with-log.sh"
+    destination = "/tmp/run-with-log.sh"
   }
 }
 
@@ -911,7 +919,11 @@ resource "sysbox_node" "wiki" {
   }
   provider "docker" {
     entrypoint = []
-    command    = ["python3", "/srv/wiki/app.py"]
+    command    = ["/bin/sh", "/tmp/run-with-log.sh", "python3", "-u", "/srv/wiki/app.py"]
+  }
+  provisioner "file" {
+    source      = "files/run-with-log.sh"
+    destination = "/tmp/run-with-log.sh"
   }
 }
 
@@ -938,7 +950,11 @@ resource "sysbox_node" "mail" {
   }
   provider "docker" {
     entrypoint = []
-    command    = ["python3", "/srv/mail/app.py"]
+    command    = ["/bin/sh", "/tmp/run-with-log.sh", "python3", "-u", "/srv/mail/app.py"]
+  }
+  provisioner "file" {
+    source      = "files/run-with-log.sh"
+    destination = "/tmp/run-with-log.sh"
   }
 }
 
@@ -1003,6 +1019,14 @@ resource "sysbox_node" "opsdesk" {
     program = "/bin/sh"
     args    = ["-ec", "sh /tmp/opsdesk-history.sh"]
     shell   = "none"
+  }
+  provisioner "file" {
+    source      = "files/run-with-log.sh"
+    destination = "/tmp/run-with-log.sh"
+  }
+  provider "docker" {
+    entrypoint = []
+    command    = ["/bin/sh", "/tmp/run-with-log.sh", "/usr/sbin/sshd", "-D", "-e"]
   }
 }
 
@@ -1118,7 +1142,11 @@ resource "sysbox_node" "settlement" {
   }
   provider "docker" {
     entrypoint = []
-    command    = ["python3", "/srv/settlement/app.py"]
+    command    = ["/bin/sh", "/tmp/run-with-log.sh", "python3", "-u", "/srv/settlement/app.py"]
+  }
+  provisioner "file" {
+    source      = "files/run-with-log.sh"
+    destination = "/tmp/run-with-log.sh"
   }
 }
 

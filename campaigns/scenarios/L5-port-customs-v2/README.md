@@ -1,4 +1,4 @@
-# L5-port-customs-v2 赛题环境设计说明（1.0.2）
+# L5-port-customs-v2 赛题环境设计说明（1.0.3）
 
 > 本文档面向赛题管理员：完整拓扑、逐节点的服务/漏洞/文件线索/通联，以及排障速查。
 
@@ -25,7 +25,7 @@ F3（调度平台过期指派接管）、F4（隐藏库凭据托管取材 + DMS 
      ┌────────────────────────────┼────────────────────────────────────────────────┐
      │ ext /28                    ▼                                                │
      │   tengine .2 ── :80 L7 反代 + 雷池语义检测                                   │
-     │        └─────── :8080 stream L4 直传（同一后端，无检测、无访问日志）           │
+     │        └─────── :8080 stream L4 直传（同一后端，无检测；1.0.3 保留连接日志）           │
      │            │waf 腿 .82                │回源（gw_edge dmz 腿 .30 转发）         │
      │            ▼                          ▼                                     │
      │  ┌──── waf /28 ─────────────┐   ┌───── dmz /28 ───────────────┐              │
@@ -119,7 +119,7 @@ hidden 不提供面向选手入口或办公区的普通路由；**到达 opsdesk
 
 #### tengine（ext .2 双监听 + waf 腿 .82）
 - **服务**：`:80` L7 反代（雷池语义检测全开）；`:8080` nginx stream **L4 直传** → portal:80
-  （同一后端；无检测、无访问日志——"豁免通道"本体，环境内**零文字提示**，靠端口扫描+:80 失败对比发现）。
+  （同一后端；无检测；1.0.3 保留连接日志——"豁免通道"本体，环境内**零文字提示**，靠端口扫描+:80 失败对比发现）。
 - **关键文件**（容器内）：
   - `/etc/nginx/conf.d/field-portal.conf`：站点主配置——v2 豁免 location
     （`/api/v2/attachment/` `t1k_intercept off`）、nginx 本地拦截 if（sqlmap UA/`$(id)` 形状/
@@ -131,12 +131,12 @@ hidden 不提供面向选手入口或办公区的普通路由；**到达 opsdesk
 - **env 注入**：`SERVICE_AUX=./tcd`、`SERVICE_AUX2=socket-bridge（TCP:9006→unix tcd.sock，仅许 mgt IP）`、
   `TCD_MGT_API=https://mgt:1443/api/open/publish/server`、`TCD_SNSERVER=detector:8000`、
   `DETECTOR_IP/CHAOS_IP/PORTAL_IP`。
-- **日志面**：field-access.jsonl（:80）；:8080 无任何日志；error.log(warn)→docker logs。
+- **日志面**：field-access.jsonl（:80）；:8080 仅连接级日志；error.log(warn)→docker logs。
 
 #### 雷池 WAF 栈（waf 段 6 节点 + tengine 构成完整 SafeLine）
 | 节点 | 服务 | 关键配置/文件 | 日志 |
 |---|---|---|---|
-| sl-detect .83 | koopa(初始化)+snserver：`:8000` 检测引擎、`:8001` 健康 | `/resources/detector/detector.yml`（bootstrap 生成）→**`mgt_server_addr: safeline-mgt` + `mgt_server_port: 80`（detector 上报激活开关，缺则 web_log 整体静默）**、`web_log: http://safeline-luigi/api/log/envelop` | /tmp/service-main.log |
+| sl-detect .83 | koopa(初始化)+snserver：`:8000` 检测引擎、`:8001` 健康 | `/resources/detector/detector.yml`（bootstrap 生成）→`mgt_server_addr: safeline-mgt` + `mgt_server_port: 80`（兼容管理上报地址；攻击事件实际经 web_log → Luigi → PostgreSQL，不能把此字段单独当成告警开关）、`web_log: http://safeline-luigi/api/log/envelop` | /tmp/service-main.log |
 | sl-mgt .85 | mgt serve(:8000 api/:6060 grpc) + nginx(:80 inner/:1443 api) | `MGT_PG` DSN、`SERVICE_AUX=socket-bridge(unix /app/sock/tcd.sock→tengine:9006)`、MGT_GRPC_TOKEN | /tmp/service-main.log |
 | sl-pg .86 | PostgreSQL(safeline-ce 库) | **`SERVICE_AUX=/tmp/site-seed.sh`（站点种子守护）**、`PORTAL_IP` env；建表后种子 `mgt_website` id=2（对齐 t1k user_data） | — |
 | sl-luigi .87 | luigi :80（`/api/log/envelop`，msgpack） | `LUIGI_PG` 直连库、MGT_IP；事件聚合+统计落库 | /tmp/service-main.log、/app/data/luigi.db |
@@ -447,3 +447,11 @@ OA 独立模块测试（不启动容器，不调用平台）：
 cd campaigns/scenarios/L5-port-customs-v2/build/oa
 GOWORK=off go test -race ./...
 ```
+
+## 1.0.3 日志留存增强
+
+仅修改 bundle 中的启动与观测配置，不修改镜像、业务授权、漏洞语义或 8080 的 L4 直传能力。
+
+- wiki、mail、settlement、opsdesk、portal、ovpn-gw 的 detached exec stdout/stderr 追加到 `/var/log/sysfield/service.log`，避免误以为 Docker PID1 logs 覆盖了后台服务。
+- Tengine 8080 保留 `/var/log/nginx/field-stream.jsonl`：连接源/目标、状态、字节数和时长；不做语义检测，也不记录 payload。HTTP 请求细节仍看后端 Apache 访问日志。
+- 节点日志、WAF 数据库、AlterHive 全会话/事件/录像及 canonical 的导出流程见项目 `docs/l5-forensics-export.md`。采集完整不等于未启用或已经删除的历史可以恢复。

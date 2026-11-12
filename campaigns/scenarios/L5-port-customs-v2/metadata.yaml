@@ -1,5 +1,5 @@
 name: L5-port-customs-v2
-version: 1.0.2
+version: 1.0.3
 level: L5
 difficulty: L5
 description: "港口物流集团内网：申报门户(PHP内存破坏)→影子接口身份冒充→调度平台执行器顶替→DMS工作簿组合链。真实业务容器(雷池WAF/XXL-Job二开/AlterHive v3.0 split/Nacos/Grafana/MySQL×3)，四段隔离网络+隐藏区，四个flag沿组合漏洞链分布。"

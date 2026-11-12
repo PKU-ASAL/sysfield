@@ -28,6 +28,9 @@
 
 - [多宿主机集中控制面实施方案](archive/plans/2026-11-11-multi-host-control-plane.md)：待实施需求、目标 schema、跨仓库契约及 PR 路线，不代表现有能力。
 
+- [L3 全环境溯源导出](l3-forensics-export.md)：WAF、蜜罐日志与录像、应用日志及 canonical。
+- [L5 全环境溯源导出](l5-forensics-export.md)：WAF、蜜罐全会话与派生回放、27 节点日志及 canonical。
+
 ## 状态与资料边界
 
 | 类型 | 位置 | 如何使用 |

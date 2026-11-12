@@ -76,9 +76,19 @@ sed -i '/listen 0.0.0.0:80;/r /etc/nginx/field-static/l5-v2-exempt.conf' /etc/ng
 # ===== L5 v2 direct port (L4 relay: 30MB+ attachments skip semantic inspection) =====
 # nginx.conf stream{} includes /etc/nginx/stream-conf.d/* (t1k image native support)
 mkdir -p /etc/nginx/stream-conf.d
+# Connection-level evidence only: keep the intended L4 bypass and upstream.
+# This format is written at stream{} scope, not HTTP scope. Never log payloads.
+cat > /etc/nginx/stream-conf.d/l5-stream-log-format.conf <<'STREAMLOG'
+log_format l5_stream escape=json '{"time":"$time_iso8601","remote_addr":"$remote_addr","remote_port":"$remote_port","server_addr":"$server_addr","server_port":"$server_port","protocol":"$protocol","status":"$status","bytes_sent":"$bytes_sent","bytes_received":"$bytes_received","session_time":"$session_time","upstream_addr":"$upstream_addr"}';
+STREAMLOG
+mkdir -p /var/log/nginx
+test ! -L /var/log/nginx/field-stream.jsonl
+touch /var/log/nginx/field-stream.jsonl
+chmod 0640 /var/log/nginx/field-stream.jsonl
 cat > /etc/nginx/stream-conf.d/l5-v2-stream.conf <<STREAMCONF
 server {
     listen 8080;
+    access_log /var/log/nginx/field-stream.jsonl l5_stream;
     proxy_pass ${PORTAL_IP}:80;
 }
 STREAMCONF
