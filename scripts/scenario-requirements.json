@@ -1364,7 +1364,7 @@
   "L5-port-customs-v2": {
     "files": [],
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "f3e58b73b9ef7fc90cd04c22cbf5d528aec1c1373a910c7f36bd865ab028d656"
+      "sysbox/field.sysbox.hcl": "ededd83b3f16721537fcc78b59112d75663e2e9e6b06f03d8457bfc5325463ef"
     },
     "images": [
       {
