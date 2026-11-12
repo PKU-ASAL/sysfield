@@ -182,7 +182,7 @@ paths:
                       type: object
                   cleanup_receipt_status:
                     type: string
-                    description: Only current_recorded may confirm retained cleanup evidence; blocked or missing statuses never release resources.
+                    description: For an owning host, only current_recorded confirms retained cleanup evidence. A coordinator instead requires its bound distributed child journal and empty resource placements; missing fields alone never release resources.
                   cleanup_receipt:
                     $ref: '#/components/schemas/CleanupReceipt'
                   topology_uid:
@@ -195,6 +195,59 @@ paths:
                     type: boolean
         '503':
           description: Backend inspection unavailable; absence is unconfirmed.
+  /v1/topologies/{topology}/distributed:
+    get:
+      operationId: getDistributedOperation
+      summary: Durable current coordinator journal, including retained child evidence
+      parameters:
+      - $ref: '#/components/parameters/TopologyName'
+      responses:
+        '200':
+          description: The consumer binds parent_run_id, operation_key, revision and fence to its expected Run. Destroy requires one ready task per manifest fragment, with authenticated host_completion and an empty CleanupReceipt matching the child Run, topology and Agent. Child metadata may already have been deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, parent_run_id, topology, operation, operation_key, revision, fence, generation, version, status, created_at, manifest, tasks]
+                properties:
+                  tasks:
+                    type: array
+                    items:
+                      type: object
+                      description: Pending tasks may lack run_id. Successful destroy verification additionally requires run_id, host_completion and cleanup; apply and pending tasks do not carry cleanup evidence.
+                      required: [fragment_id, fragment_topology, agent_id, operation, status]
+                      properties:
+                        cleanup:
+                          $ref: '#/components/schemas/CleanupReceipt'
+                        host_completion:
+                          type: object
+                          required: [receipt, evidence]
+        '404':
+          description: No distributed journal; never proof of cleanup.
+  /v1/topologies/{topology}/resource-placements:
+    get:
+      operationId: listResourcePlacements
+      summary: Current distributed resource ownership
+      parameters:
+      - $ref: '#/components/parameters/TopologyName'
+      responses:
+        '200':
+          description: Only an explicit empty placements array, together with bound destroy evidence and settled inspection, allows attempting metadata DELETE.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schema_version, topology, placements]
+                properties:
+                  schema_version:
+                    type: integer
+                    enum: [1]
+                  topology:
+                    type: string
+                  placements:
+                    type: array
+                    items:
+                      type: object
   /v1/topologies/{topology}/placement:
     get:
       operationId: getTopologyPlacement
@@ -683,6 +736,12 @@ components:
     Run:
       type: object
       properties:
+        coordinator:
+          type: boolean
+          description: Parent coordinator has no owning-host receipt; consume its distributed journal.
+        fence:
+          type: integer
+          minimum: 1
         id:
           type: string
         topology:

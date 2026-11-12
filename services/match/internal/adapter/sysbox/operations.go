@@ -111,6 +111,8 @@ func (c *Client) observeOperation(ctx context.Context, externalRef, expectedTopo
 		LeaseOwner     string          `json:"lease_owner"`
 		Target         string          `json:"target"`
 		Cleanup        *cleanupReceipt `json:"cleanup"`
+		Coordinator    bool            `json:"coordinator"`
+		Fence          int64           `json:"fence"`
 	}
 	if err := decodeOperation(resp.Body, &wire); err != nil {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: observe operation %s: decode: %w", externalRef, err)
@@ -128,7 +130,15 @@ func (c *Client) observeOperation(ctx context.Context, externalRef, expectedTopo
 	case "running":
 		state = reconcile.OperationStateRunning
 	case "done":
-		if kind == "destroy" {
+		if kind == "destroy" && wire.Coordinator {
+			op, err := c.distributedCleanup(ctx, expectedTopology)
+			if err != nil {
+				return reconcile.OperationObservation{}, err
+			}
+			if wire.Error != "" || wire.ErrorCode != "" || wire.AgentID != "" || wire.Target != "" || op.ParentRunID != wire.ID || op.OperationKey != wire.OperationKey || op.Revision != wire.Revision || op.Fence != wire.Fence {
+				return reconcile.OperationObservation{}, fmt.Errorf("sysbox: distributed destroy completion identity mismatch")
+			}
+		} else if kind == "destroy" {
 			receipt := wire.Cleanup
 			if wire.Error != "" || wire.ErrorCode != "" || wire.StartedAt.IsZero() || wire.StartedAt.Before(wire.QueuedAt) || wire.Target != "" || !receipt.valid(expectedTopology) || receipt.RunID != wire.ID || receipt.AgentID != wire.AgentID || !receipt.QueuedAt.Equal(wire.QueuedAt) || receipt.Revision != wire.Revision || receipt.Attempt != wire.Attempt || receipt.LeaseOwner != wire.LeaseOwner || receipt.ObservedAt.Before(wire.StartedAt) {
 				return reconcile.OperationObservation{}, fmt.Errorf("sysbox: destroy completion lacks matching cleanup receipt")
