@@ -43,17 +43,20 @@ type UseCase struct {
 	// sweepMu plus the two cursors keep a bounded background sweep making
 	// progress: a round that runs out of budget on its first items resumes past
 	// them instead of spending every round on the same head.
-	sweepMu      sync.Mutex
-	revokeCursor string
-	expiryCursor string
-	coordinator  coordination.Coordinator
-	assignments  AssignmentReader
-	campaigns    CampaignStateReader
-	scenarios    ScenarioReader
-	topologies   TopologyObserver
-	leases       AccessLeaseStore
-	dataplane    Dataplane
-	clock        Clock
+	sweepMu        sync.Mutex
+	revokeCursor   string
+	expiryCursor   string
+	coordinator    coordination.Coordinator
+	assignments    AssignmentReader
+	campaigns      CampaignStateReader
+	scenarios      ScenarioReader
+	topologies     TopologyObserver
+	leases         AccessLeaseStore
+	dataplane      Dataplane
+	placements     PlacementReader
+	placementStore PlacementStore
+	gateways       GatewayResolver
+	clock          Clock
 }
 
 // New builds a UseCase over the given ports.
@@ -171,7 +174,12 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 	if task == "" {
 		task = rev.Metadata["task"]
 	}
-	serverPublicKey, endpoint, err := u.dataplane.Info(ctx)
+	gateway, placement, err := u.grantGateway(ctx, topologyName, assignment.Generation)
+	if err != nil {
+		return Grant{}, err
+	}
+	dataplane := gateway.Dataplane
+	serverPublicKey, endpoint, err := dataplane.Info(ctx)
 	if err != nil {
 		return Grant{}, fmt.Errorf("access: data plane info: %w", err)
 	}
@@ -182,14 +190,15 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 	// Persist the address before touching the data plane, so every possible peer is revocable.
 	lease, err := u.leases.ReserveLease(ctx, coreaccess.AccessLease{
 		AssignmentID: assignmentID, PeerID: profile.PeerPublicKey, Generation: assignment.Generation,
+		Topology: topologyName, AgentID: placement.AgentID, GatewayID: gateway.ID, GatewayURL: gateway.ControlURL, GatewayEndpoint: endpoint,
 		DestinationCIDRs: allowedIPs, GrantedAt: u.clock.Now(), ExpiresAt: c.WindowCloseAt, State: coreaccess.LeaseGranted,
 	})
 	if err != nil {
 		return Grant{}, fmt.Errorf("access: reserve lease: %w", err)
 	}
 	profile.TunnelIP = lease.TunnelIP
-	register := func() error { return u.dataplane.RegisterPeer(ctx, lease.PeerAccess()) }
-	if scoped, ok := u.dataplane.(ScopedDataplane); ok {
+	register := func() error { return dataplane.RegisterPeer(ctx, lease.PeerAccess()) }
+	if scoped, ok := dataplane.(ScopedDataplane); ok {
 		register = func() error { return scoped.RegisterScopedPeer(ctx, lease.PeerAccess()) }
 	}
 	if err = register(); err != nil {
@@ -198,7 +207,7 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 		defer cancel()
 		cleanupErr := u.leases.RevokePeer(cleanupCtx, lease.PeerID)
 		if cleanupErr == nil {
-			cleanupErr = u.dataplane.DeregisterPeer(cleanupCtx, lease.PeerID)
+			cleanupErr = u.deregisterPeer(cleanupCtx, lease.PeerID)
 			if cleanupErr == nil {
 				cleanupErr = u.leases.MarkDeregistered(cleanupCtx, []string{lease.PeerID})
 			}

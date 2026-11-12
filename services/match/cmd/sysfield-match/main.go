@@ -96,8 +96,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil {
+	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil && os.Getenv("SYSFIELD_GATEWAYS_JSON") == "" {
 		return err
+	}
+	var gateways *wireguard.Registry
+	if raw := os.Getenv("SYSFIELD_GATEWAYS_JSON"); raw != "" {
+		gateways, err = wireguard.NewRegistry(raw, &http.Client{Timeout: 10 * time.Second})
+		if err != nil {
+			return err
+		}
+		if os.Getenv("SYSFIELD_VM_ENABLED") == "true" {
+			gateways.WithRequiredScope()
+		}
 	}
 	if len(cfg.masterKey) < 32 {
 		return fmt.Errorf("SYSFIELD_MASTER_KEY must be at least 32 bytes (generate with `openssl rand -hex 32`); got %d", len(cfg.masterKey))
@@ -169,6 +179,9 @@ func run() error {
 	}
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
+	if gateways != nil {
+		accessUseCase.WithPlacementRouting(sysboxClient, accessStore, gateways)
+	}
 	loop.WithAccessReleaser(accessUseCase)
 	activator := activate.New(accessStore, store, accessUseCase, time.Now, cfg.readyTTL)
 	serviceTokenPath := os.Getenv("SYSFIELD_SERVICE_IDENTITY_PATH")

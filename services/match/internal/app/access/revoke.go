@@ -56,7 +56,7 @@ func (u *UseCase) revokeAccess(ctx context.Context, assignmentID string) error {
 	// Only a confirmed deletion releases the address for another peer.
 	var errs []error
 	for _, peerID := range peerIDs {
-		if err := u.dataplane.DeregisterPeer(ctx, peerID); err != nil {
+		if err := u.deregisterPeer(ctx, peerID); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -96,7 +96,7 @@ func (u *UseCase) ReconcileRevocations(ctx context.Context) error {
 		u.revokeCursor = peerID
 		item, cancel := context.WithTimeout(ctx, sweepItemTimeout)
 		work := func(runCtx context.Context) error {
-			err := u.dataplane.DeregisterPeer(runCtx, peerID)
+			err := u.deregisterPeer(runCtx, peerID)
 			if err == nil {
 				err = u.leases.MarkDeregistered(runCtx, []string{peerID})
 			}
@@ -144,7 +144,7 @@ func (u *UseCase) RevokePeerWithinScope(ctx context.Context, peerID string) erro
 	if err := u.leases.RevokePeer(ctx, peerID); err != nil {
 		return err
 	}
-	if err := u.dataplane.DeregisterPeer(ctx, peerID); err != nil {
+	if err := u.deregisterPeer(ctx, peerID); err != nil {
 		return err
 	}
 	return u.leases.MarkDeregistered(ctx, []string{peerID})

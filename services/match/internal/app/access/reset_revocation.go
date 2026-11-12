@@ -38,7 +38,7 @@ func (inner ScopedMutations) RevokeForReset(ctx context.Context, assignmentID st
 		if lease.AssignmentID != assignmentID || lease.PeerID == "" {
 			return fmt.Errorf("access: invalid reset revocation inventory")
 		}
-		if err := u.dataplane.DeregisterPeer(ctx, lease.PeerID); err != nil {
+		if err := u.deregisterPeer(ctx, lease.PeerID); err != nil {
 			return fmt.Errorf("access: reset peer deregistration: %w", err)
 		}
 		if err := u.leases.MarkDeregistered(ctx, []string{lease.PeerID}); err != nil {
