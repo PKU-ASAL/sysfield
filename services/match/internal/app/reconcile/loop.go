@@ -33,6 +33,7 @@ type Loop struct {
 	applyTTL        time.Duration
 	applyStore      ApplyOperationStore
 	applyExecutor   *ApplyOperationExecutor
+	runtimeInputs   RuntimeInputsProvider
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port

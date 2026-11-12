@@ -241,3 +241,9 @@ python3 scripts/archive_export.py \
 
 
 分布式检查与清理证据见[分布式检查与清理证据](distributed-runtime.md)。
+
+按 worker 选择接入网关见[按 worker 选择接入网关](worker-gateways.md)。
+
+绑定 Assignment 的私有输入见[绑定 Assignment 的私有输入](assignment-inputs.md)。
+
+多节点子网库存见[多节点子网库存](subnet-inventory.md)。

@@ -33,21 +33,21 @@ does not move deployed VM artifacts.
 
 ## Start
 
-First complete the [base instance configuration](../README.md), including the
+First complete the [base instance configuration](../../README.md), including the
 absolute data root, database credentials, master key, service identities and
-observation storage. Copy `env.vm.example` to a private `deploy/vm/.env.vm` and
+observation storage. Copy `env.vm.example` to a private `deploy/optional/vm/.env.vm` and
 review its host paths. This overlay file does not replace the base `.env`.
 Run from the repository root, using the same instance identity in both files:
 
 ```sh
 docker compose \
-  --env-file .env --env-file deploy/vm/.env.vm \
+  --env-file .env --env-file deploy/optional/vm/.env.vm \
   --profile access --profile observe \
-  -f deploy/compose.yaml -f deploy/vm/compose.vm.yml config
+  -f deploy/compose.yaml -f deploy/optional/vm/compose.vm.yml config
 docker compose \
-  --env-file .env --env-file deploy/vm/.env.vm \
+  --env-file .env --env-file deploy/optional/vm/.env.vm \
   --profile access --profile observe \
-  -f deploy/compose.yaml -f deploy/vm/compose.vm.yml up -d
+  -f deploy/compose.yaml -f deploy/optional/vm/compose.vm.yml up -d
 ```
 
 The first command is a non-mutating configuration review. The explicit access
@@ -75,7 +75,7 @@ as checking Sysbox readiness; the guest vsock probe alone cannot prove routing.
 
 ## sysfield-match administrator resource view
 
-Add `-f deploy/vm/compose.sysfield.vm.yml` after the sysfield-match base Compose
+Add `-f deploy/optional/vm/compose.sysfield.vm.yml` after the sysfield-match base Compose
 file when starting the `api` service, or explicitly set `SYSFIELD_VM_ENABLED=true`
 for a native process. The default is disabled. This enables the administrator
 endpoint `GET /v1/assignments/{assignment_id}/resources` and its node resource
@@ -118,10 +118,10 @@ Combine all three files when checking or running the Windows scenario:
 
 ```sh
 docker compose \
-  --env-file .env --env-file deploy/vm/.env.vm \
+  --env-file .env --env-file deploy/optional/vm/.env.vm \
   --profile access --profile observe \
-  -f deploy/compose.yaml -f deploy/vm/compose.vm.yml \
-  -f deploy/vm/compose.sysfield.vm.yml config
+  -f deploy/compose.yaml -f deploy/optional/vm/compose.vm.yml \
+  -f deploy/optional/vm/compose.sysfield.vm.yml config
 ```
 
 The default VM route pools include both `10.224.0.0/12` (Windows AD) and

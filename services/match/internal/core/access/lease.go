@@ -24,6 +24,11 @@ const (
 // active; State mirrors that projection for callers that do not want to test
 // the timestamp.
 type AccessLease struct {
+	Topology         string
+	AgentID          string
+	GatewayID        string
+	GatewayURL       string
+	GatewayEndpoint  string
 	Generation       int
 	TunnelIP         string
 	DestinationCIDRs []string
@@ -49,4 +54,15 @@ type PeerAccess struct {
 
 func (l AccessLease) PeerAccess() PeerAccess {
 	return PeerAccess{PublicKey: l.PeerID, TunnelIP: l.TunnelIP, DestinationCIDRs: append([]string(nil), l.DestinationCIDRs...), ExpiresAt: l.ExpiresAt}
+}
+
+type TopologyPlacement struct {
+	Topology   string
+	AgentID    string
+	Protocol   string
+	GatewayID  string
+	GatewayURL string
+	Generation int
+	BoundAt    time.Time
+	ObservedAt time.Time
 }

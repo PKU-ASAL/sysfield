@@ -32,7 +32,7 @@ def test_web_healthchecks_control_plane_readiness():
 
 
 def test_dsh_image_pins_a_coherent_release_and_checks_headless_plugin():
-    text=(ROOT/'deploy/dsh/Dockerfile').read_text()
+    text=(ROOT/'deploy/tools/dsh/Dockerfile').read_text()
     assert '@deepseek-ai/dsh@0.1.5-rc.3' in text
     assert 'dsh-sandbox-local' in text
     assert 'requireFromDsh.resolve' in text

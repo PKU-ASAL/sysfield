@@ -29,6 +29,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/dashboards"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/httpapi"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/privateinputs"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/subnetinventory"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/sysbox"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/uaaa"
@@ -95,11 +96,31 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil {
+	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil && os.Getenv("SYSFIELD_GATEWAYS_JSON") == "" {
 		return err
+	}
+	var gateways *wireguard.Registry
+	if raw := os.Getenv("SYSFIELD_GATEWAYS_JSON"); raw != "" {
+		gateways, err = wireguard.NewRegistry(raw, &http.Client{Timeout: 10 * time.Second})
+		if err != nil {
+			return err
+		}
+		if os.Getenv("SYSFIELD_VM_ENABLED") == "true" {
+			gateways.WithRequiredScope()
+		}
 	}
 	if len(cfg.masterKey) < 32 {
 		return fmt.Errorf("SYSFIELD_MASTER_KEY must be at least 32 bytes (generate with `openssl rand -hex 32`); got %d", len(cfg.masterKey))
+	}
+
+	privateInputs, err := privateinputs.New(os.Getenv("SYSFIELD_RUNTIME_INPUTS_JSON"))
+	if err != nil {
+		return fmt.Errorf("SYSFIELD_RUNTIME_INPUTS_JSON: %w", err)
+	}
+
+	subnets, err := subnetinventory.New(os.Getenv("SYSFIELD_SUBNET_INVENTORY_URLS"))
+	if err != nil {
+		return fmt.Errorf("SYSFIELD_SUBNET_INVENTORY_URLS: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -127,7 +148,7 @@ func run() error {
 		return err
 	}
 
-	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnetinventory.ExcludedIndexes)
+	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnets.ExcludedIndexes)
 
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
@@ -146,6 +167,7 @@ func run() error {
 	// scenario store plus the campaign store back the build use case, and the
 	// access store plus the sysbox client back the access use case.
 	loop := reconcile.NewLoop(store, sysboxClient, reconcile.ClockFunc(time.Now), cfg.masterKey)
+	loop.WithRuntimeInputs(privateInputs)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL)
@@ -157,6 +179,9 @@ func run() error {
 	}
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
+	if gateways != nil {
+		accessUseCase.WithPlacementRouting(sysboxClient, accessStore, gateways)
+	}
 	loop.WithAccessReleaser(accessUseCase)
 	activator := activate.New(accessStore, store, accessUseCase, time.Now, cfg.readyTTL)
 	serviceTokenPath := os.Getenv("SYSFIELD_SERVICE_IDENTITY_PATH")

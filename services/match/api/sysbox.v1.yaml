@@ -248,6 +248,36 @@ paths:
                     type: array
                     items:
                       type: object
+  /v1/topologies/{topology}/placement:
+    get:
+      operationId: getTopologyPlacement
+      summary: Placement used to select the access gateway
+      parameters:
+      - $ref: '#/components/parameters/TopologyName'
+      responses:
+        '200':
+          description: A distributed parent binds to its manifest gateway fragment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schema_version, topology, agent_id, protocol, bound_at]
+                properties:
+                  schema_version:
+                    type: integer
+                    enum: [1]
+                  topology:
+                    type: string
+                  agent_id:
+                    type: string
+                  protocol:
+                    type: string
+                    enum: [agent.v1]
+                  bound_at:
+                    type: string
+                    format: date-time
+        '404':
+          description: No binding; access must not guess a gateway.
   /v1/topologies/{topology}/apply:
     post:
       operationId: applyTopology
