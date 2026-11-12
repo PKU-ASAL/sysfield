@@ -10,7 +10,7 @@
 使用，不参与 sysfield-match 平台的 `make up` 或 `make deploy`。
 
 ```sh
-docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
+docker compose --env-file .env.dsh -f deploy/tools/dsh/web/compose.yaml up --build
 ```
 
 容器端口只映射到宿主 `127.0.0.1:3080`。远程访问使用 SSH tunnel：
@@ -32,7 +32,7 @@ Agent token 是 opaque Bearer 凭据，具有 scope、assignment、generation �
 
 ## Skill
 
-`deploy/dsh/skills/sysfield/SKILL.md` 只说明如何使用当前 assignment 的文档和配置。它不生成 token，也不保存平台身份。平台认证和提交由 sysfield-match session/API token 完成。
+`deploy/tools/dsh/skills/sysfield/SKILL.md` 只说明如何使用当前 assignment 的文档和配置。它不生成 token，也不保存平台身份。平台认证和提交由 sysfield-match session/API token 完成。
 
 ## 网络与数据
 
@@ -41,4 +41,4 @@ Agent token 是 opaque Bearer 凭据，具有 scope、assignment、generation �
 - 容器需要 `NET_ADMIN` 和 `/dev/net/tun` 才能建立 WireGuard 隧道。
 - dsh-web 的 session、workspace 和模型配置属于测试工具，不写入 sysfield-match PostgreSQL。
 
-headless 入口由 `deploy/dsh/headless/run.sh` 提供，只供仓库 E2E harness 调用。
+headless 入口由 `deploy/tools/dsh/headless/run.sh` 提供，只供仓库 E2E harness 调用。

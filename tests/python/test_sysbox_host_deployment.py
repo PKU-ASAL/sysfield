@@ -51,7 +51,7 @@ def test_worker_configuration_and_identity_contain_no_admin_material():
 
 
 def test_vm_provider_mounts_do_not_reintroduce_worker_privileges():
-    services = yaml.safe_load((ROOT / 'deploy/vm/compose.vm.yml').read_text())['services']
+    services = yaml.safe_load((ROOT / 'deploy/optional/vm/compose.vm.yml').read_text())['services']
     assert set(services) == {'sysbox-host'}
     assert services['sysbox-host']['devices']
 

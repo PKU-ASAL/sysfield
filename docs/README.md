@@ -22,9 +22,11 @@
 - [并发提交与审计](submission-audit.md)：队伍预算、短事务、持久记录和管理员查询。
 - [比赛 UI 组件](../apps/match/src/components/ui/README.md)：本地目录、引用与来源。
 - [观测源集成](../integrations/tetragon/README.md)、[采集策略](../deploy/config/tetragon/README.md)：固定版本源与覆盖范围。
-- [VM 部署](../deploy/vm/README.md)、[WireGuard VM 范围](../deploy/vm/README.wireguard.md)：可选部署，不能用默认镜像标签推断能力。
+- [VM 部署](../deploy/optional/vm/README.md)、[WireGuard VM 范围](../deploy/optional/vm/README.wireguard.md)：可选部署，不能用默认镜像标签推断能力。
 - [E2E 验收](../tests/e2e/README.md)：与单元/浏览器预览测试不同的宿主要求。
-- [独立工具容器](../deploy/dsh/web/README.md)：不属于平台控制面。
+- [独立工具容器](../deploy/tools/dsh/web/README.md)：不属于平台控制面。
+
+- [多宿主机集中控制面实施方案](archive/plans/2026-11-11-multi-host-control-plane.md)：待实施需求、目标 schema、跨仓库契约及 PR 路线，不代表现有能力。
 
 ## 状态与资料边界
 

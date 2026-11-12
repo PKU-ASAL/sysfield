@@ -241,3 +241,5 @@ python3 scripts/archive_export.py \
 
 
 绑定 Assignment 的私有输入见[绑定 Assignment 的私有输入](assignment-inputs.md)。
+
+多节点子网库存见[多节点子网库存](subnet-inventory.md)。

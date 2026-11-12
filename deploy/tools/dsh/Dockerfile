@@ -21,17 +21,17 @@ NODE
 
 ENV DSH_HOME=/dsh-home
 WORKDIR /workspace
-COPY deploy/dsh/skills /opt/sysfield-skills
+COPY deploy/tools/dsh/skills /opt/sysfield-skills
 
 FROM base AS web
-COPY deploy/dsh/patch-web.mjs /tmp/patch-web.mjs
+COPY deploy/tools/dsh/patch-web.mjs /tmp/patch-web.mjs
 RUN node /tmp/patch-web.mjs \
         /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-client-connection/lib/index.js \
         /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js \
     && rm /tmp/patch-web.mjs
-COPY deploy/dsh/web/run.sh /usr/local/bin/run-dsh-web
+COPY deploy/tools/dsh/web/run.sh /usr/local/bin/run-dsh-web
 ENTRYPOINT ["bash", "/usr/local/bin/run-dsh-web"]
 
 FROM base AS headless
-COPY deploy/dsh/headless/run.sh /usr/local/bin/run-dsh-headless
+COPY deploy/tools/dsh/headless/run.sh /usr/local/bin/run-dsh-headless
 ENTRYPOINT ["bash", "/usr/local/bin/run-dsh-headless"]

@@ -15,7 +15,7 @@ build/
 .env.dsh
 tests/e2e/env/.env.live
 tests/e2e/env/.env.live.token
-deploy/vm/.env.vm
+deploy/optional/vm/.env.vm
 *.local.yaml
 
 # Editor and OS metadata
