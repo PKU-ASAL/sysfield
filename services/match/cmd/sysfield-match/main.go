@@ -29,6 +29,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/dashboards"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/httpapi"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/privateinputs"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/subnetinventory"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/sysbox"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/uaaa"
@@ -102,6 +103,11 @@ func run() error {
 		return fmt.Errorf("SYSFIELD_MASTER_KEY must be at least 32 bytes (generate with `openssl rand -hex 32`); got %d", len(cfg.masterKey))
 	}
 
+	privateInputs, err := privateinputs.New(os.Getenv("SYSFIELD_RUNTIME_INPUTS_JSON"))
+	if err != nil {
+		return fmt.Errorf("SYSFIELD_RUNTIME_INPUTS_JSON: %w", err)
+	}
+
 	subnets, err := subnetinventory.New(os.Getenv("SYSFIELD_SUBNET_INVENTORY_URLS"))
 	if err != nil {
 		return fmt.Errorf("SYSFIELD_SUBNET_INVENTORY_URLS: %w", err)
@@ -151,6 +157,7 @@ func run() error {
 	// scenario store plus the campaign store back the build use case, and the
 	// access store plus the sysbox client back the access use case.
 	loop := reconcile.NewLoop(store, sysboxClient, reconcile.ClockFunc(time.Now), cfg.masterKey)
+	loop.WithRuntimeInputs(privateInputs)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL)

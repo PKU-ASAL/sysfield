@@ -40,7 +40,7 @@ func (l *Loop) reconstructApplyInputs(ctx context.Context, op RuntimeOperation) 
 		return nil, err
 	}
 	record.Assignment.Generation = op.Generation
-	return (&executor{masterKey: l.masterKey}).applyInputs(record, index), nil
+	return l.applyInputs(ctx, record, index)
 }
 func (l *Loop) stepRuntime(ctx context.Context, op RuntimeOperation) error {
 	if op.Intent == RuntimeIntentApply {
@@ -76,7 +76,10 @@ func (l *Loop) createDurable(ctx context.Context, exec *executor, r AssignmentRe
 		}
 		return err
 	}
-	inputs := exec.applyInputs(r, index)
+	inputs, err := l.applyInputs(ctx, r, index)
+	if err != nil {
+		return err
+	}
 	deadline := r.Assignment.ReadyDeadlineAt
 	if l.applyTTL > 0 {
 		providerDeadline := l.clock.Now().Add(l.applyTTL)
