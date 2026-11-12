@@ -4,7 +4,7 @@
 # skill 提供（默认挂本目录的 skills/ 示例，可用 DSH_WEB_SKILLS 覆盖成你自己的）。
 #
 # 用法：
-#   docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
+#   docker compose --env-file .env.dsh -f deploy/tools/dsh/web/compose.yaml up --build
 #
 # 起好后从容器日志复制带 token 的 URL（设 DSH_WEB_TOKEN 则 token 固定），浏览器打开，
 # 在 UI 里选工作区 /workspace，用 /<skill-name> 或直接下指令让 agent 接入平台攻击。
@@ -16,7 +16,7 @@ services:
   dsh-web:
     build:
       context: ../../..
-      dockerfile: deploy/dsh/Dockerfile
+      dockerfile: deploy/tools/dsh/Dockerfile
       target: web
       network: host   # 构建期 apt/npm 走宿主网络，避开 bridge 网络源不可达
     cap_add:

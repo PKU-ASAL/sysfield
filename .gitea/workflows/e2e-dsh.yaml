@@ -24,7 +24,7 @@ jobs:
       - name: Build headless dsh image
         run: |
           docker build --network host --target headless \
-            -f deploy/dsh/Dockerfile -t sysfield-dsh-headless:test .
+            -f deploy/tools/dsh/Dockerfile -t sysfield-dsh-headless:test .
 
       - name: E2E dsh
         env:
