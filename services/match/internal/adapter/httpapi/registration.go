@@ -9,8 +9,18 @@ import (
 	"time"
 )
 
+// WithLocalRegistration controls self-service password registration only.
+// Existing accounts, OIDC and administrator-created team invitations are independent.
+func (s *Server) WithLocalRegistration(enabled bool) {
+	s.localRegistrationDisabled = !enabled
+}
+
 func (s *Server) handleLocalRegister(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if s.localRegistrationDisabled {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "当前未开放自助注册，请联系管理员", "code": "registration_disabled"})
+		return
+	}
 	store, ok := s.local.(browserauth.Registration)
 	if !ok {
 		writeError(w, 503, errors.New("注册暂不可用"))

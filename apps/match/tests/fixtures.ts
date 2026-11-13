@@ -47,6 +47,7 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
     route.fulfill({
       json: {
         enabled: true,
+        local_registration_enabled: true,
         user: {
           id: "test-user-id",
           student_id: "test-user",

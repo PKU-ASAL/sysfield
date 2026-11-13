@@ -29,6 +29,7 @@ export function AdminManagementPage() {
       key={auth.user.id}
       isSuperAdmin={auth.user.role === "super_admin"}
       oidc={auth.mode !== "local"}
+      registrationEnabled={auth.local_registration_enabled === true}
     />
   ) : (
     <Page title="用户管理" description="管理员授权由超级管理员维护。">
@@ -49,9 +50,11 @@ interface UserRow {
 function AdminManagementContent({
   isSuperAdmin,
   oidc,
+  registrationEnabled,
 }: {
   isSuperAdmin: boolean;
   oidc: boolean;
+  registrationEnabled: boolean;
 }) {
   const admins = useResource(`platform-admins:${isSuperAdmin}:${oidc}`, () =>
     isSuperAdmin && oidc
@@ -91,6 +94,8 @@ function AdminManagementContent({
           <CardTitle>平台注册邀请码</CardTitle>
           <CardDescription>
             单次使用，24 小时有效；用于批准新账号，不是比赛码。
+            {!registrationEnabled &&
+              "当前自助注册已关闭，注册邀请码暂不可核销；队伍激活邀请不受影响。"}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
