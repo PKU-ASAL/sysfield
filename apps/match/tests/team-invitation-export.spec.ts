@@ -1,0 +1,230 @@
+import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { mock, campaign } from "./fixtures";
+
+test("preview creates nothing; import returns hidden invitations to the roster and exports all rows", async ({
+  page,
+}) => {
+  await mock(page);
+  let imported = false;
+  let writes = 0;
+  const teams = Array.from({ length: 14 }, (_, i) => ({
+    id: `t-${i}`,
+    name: i === 0 ? "=SUM(1,2)" : `队伍${i}`,
+    email: i === 0 ? 'a"b@example.com' : "",
+    activated: false,
+  }));
+  await page.route("**/v1/campaigns/l1", (r) =>
+    r.fulfill({ json: { ...campaign, teams: imported ? teams : [] } }),
+  );
+  await page.route("**/v1/campaigns/l1/teams/import/preview", (r) =>
+    r.fulfill({ json: { rows: teams } }),
+  );
+  await page.route("**/v1/campaigns/l1/teams/import", (r) => {
+    writes++;
+    imported = true;
+    return r.fulfill({
+      json: {
+        campaign_id: "l1",
+        total: teams.length,
+        imported: teams.length,
+        invitations: Object.fromEntries(
+          teams.map((t) => [t.id, `test-invite-${t.id}`]),
+        ),
+      },
+    });
+  });
+  await page.goto("/admin/campaigns/l1/participants");
+  await page.getByRole("button", { name: "添加队伍" }).click();
+  await page.getByRole("menuitem", { name: "批量导入" }).click();
+  await page.getByLabel("上传文件").setInputFiles({
+    name: "teams.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("队名,邮箱\n队伍0,\n"),
+  });
+  await page.getByRole("button", { name: "预览导入" }).click();
+  await expect(
+    page.getByRole("dialog").getByRole("cell", { name: "队伍13", exact: true }),
+  ).toBeVisible();
+  expect(writes).toBe(0);
+  await page.getByRole("button", { name: "完成导入", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "批量导入队伍" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("cell", { name: 'a"b@example.com', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/test-invite/)).toHaveCount(0);
+  const first = page
+    .getByRole("row")
+    .filter({ has: page.getByText("t-0", { exact: true }) });
+  await first.getByRole("button", { name: "显示邀请链接" }).click();
+  await expect(first.getByText(/test-invite-t-0/)).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      JSON.stringify({
+        local: { ...localStorage },
+        session: { ...sessionStorage },
+      }),
+    ),
+  ).not.toContain("test-invite");
+  await page.getByPlaceholder("筛选队伍名称").fill("队伍1");
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出名单与邀请" }).click();
+  const download = await pending;
+  const csv = await readFile((await download.path())!, "utf8");
+  expect(csv).toContain("队伍ID,队伍名,邮箱,激活邀请链接\r\n");
+  expect(csv).toContain('"\'=SUM(1,2)","a""b@example.com"');
+  expect(csv).toContain(
+    "t-13,队伍13,,http://127.0.0.1:4179/auth/activate#invitation=test-invite-t-13",
+  );
+  expect(writes).toBe(1);
+  await page.reload();
+  await expect(page.getByText("原链接不可读取").first()).toBeVisible();
+  const afterReload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出名单与邀请" }).click();
+  const emptyCsv = await readFile((await (await afterReload).path())!, "utf8");
+  expect(emptyCsv).not.toContain("test-invite");
+  expect(emptyCsv).toContain("t-13,队伍13,,\r\n");
+  await expect(
+    page.getByRole("status").filter({ hasText: "14 支队伍的邀请链接不可获取" }),
+  ).toBeVisible();
+  expect(writes).toBe(1);
+});
+
+test("partial import keeps successful invitations; leaving the roster discards them", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/v1/campaigns/l1/teams/import", (r) =>
+    r.fulfill({
+      json: {
+        campaign_id: "l1",
+        total: 2,
+        imported: 1,
+        failures: ["第 2 行：队名重复"],
+        invitations: { "team-a": "partial-invite" },
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/participants");
+  await page.getByRole("button", { name: "添加队伍" }).click();
+  await page.getByRole("menuitem", { name: "批量导入" }).click();
+  await page.getByLabel("队伍名单").fill("第一队,\n重复队,\n");
+  await page.getByRole("button", { name: "预览导入" }).click();
+  await page.getByRole("button", { name: "完成导入" }).click();
+  const dialog = page.getByRole("dialog", { name: "批量导入队伍" });
+  await expect(dialog).toContainText("第 2 行：队名重复");
+  await dialog.getByRole("button", { name: "完成", exact: true }).click();
+  await page.getByRole("button", { name: "显示邀请链接" }).click();
+  await expect(page.getByText(/partial-invite/)).toBeVisible();
+  await page.getByRole("link", { name: "对局", exact: true }).click();
+  await page.getByRole("link", { name: "队伍", exact: true }).click();
+  await expect(page.getByText("原链接不可读取")).toBeVisible();
+  await expect(page.getByText(/partial-invite/)).toHaveCount(0);
+});
+
+test("administrator standings and trend resolve team IDs to current roster names", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/v1/scoreboard", (r) =>
+    r.fulfill({
+      json: {
+        standings: [
+          {
+            pos: 1,
+            name: "[l1] team-a",
+            campaign_id: "l1",
+            score: 10,
+            members: [],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/v1/scoreboard/history", (r) =>
+    r.fulfill({
+      json: {
+        series: [
+          {
+            name: "[l1] team-a",
+            campaign_id: "l1",
+            points: [{ t: 1700000000, score: 10 }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/scoreboard");
+  await expect(
+    page.getByRole("cell", { name: "第一队", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("[l1] team-a", { exact: true })).toHaveCount(0);
+  await page.goto("/admin/scoreboard");
+  await expect(
+    page.getByRole("cell", { name: "第一队", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("[l1] team-a", { exact: true })).toHaveCount(0);
+});
+
+test("export waits for the imported roster and preserves invitations across a failed refresh", async ({
+  page,
+}) => {
+  await mock(page);
+  let imported = false;
+  let failRefresh = true;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const added = { id: "team-b", name: "第二队", email: "b@example.com" };
+  await page.route("**/v1/campaigns/l1", async (r) => {
+    if (imported && failRefresh) {
+      await gate;
+      failRefresh = false;
+      return r.fulfill({ status: 503, json: { error: "名单同步暂不可用" } });
+    }
+    return r.fulfill({
+      json: {
+        ...campaign,
+        teams: imported ? [...campaign.teams, added] : campaign.teams,
+      },
+    });
+  });
+  await page.route("**/v1/campaigns/l1/teams/import", (r) => {
+    imported = true;
+    return r.fulfill({
+      json: {
+        campaign_id: "l1",
+        imported: 1,
+        total: 1,
+        invitations: { "team-b": "retained-invite" },
+      },
+    });
+  });
+  await page.goto("/admin/campaigns/l1/participants");
+  await page.getByRole("button", { name: "添加队伍" }).click();
+  await page.getByRole("menuitem", { name: "批量导入" }).click();
+  await page.getByLabel("队伍名单").fill("第二队,b@example.com");
+  await page.getByRole("button", { name: "预览导入" }).click();
+  await page.getByRole("button", { name: "完成导入" }).click();
+  await expect(page.getByRole("dialog", { name: "批量导入队伍" })).toHaveCount(
+    0,
+  );
+  const exportButton = page.getByRole("button", { name: "导出名单与邀请" });
+  await expect(exportButton).toBeDisabled();
+  release();
+  await expect(
+    page.getByText("名单同步暂不可用", { exact: true }),
+  ).toBeVisible();
+  await expect(exportButton).toBeDisabled();
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "b@example.com" })).toBeVisible();
+  await expect(exportButton).toBeEnabled();
+  const download = page.waitForEvent("download");
+  await exportButton.click();
+  expect(await readFile((await (await download).path())!, "utf8")).toContain(
+    "team-b,第二队,b@example.com,http://127.0.0.1:4179/auth/activate#invitation=retained-invite",
+  );
+});

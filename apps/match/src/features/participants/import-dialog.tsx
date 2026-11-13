@@ -1,6 +1,5 @@
 import { enrollmentBlockReason } from "./enrollment";
 import { useState } from "react";
-import { Copy } from "lucide-react";
 import { useCampaign } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
 import type { ImportTeamsResult, PreviewTeamsResult } from "../../types";
@@ -31,9 +30,11 @@ export function ImportDialog({
   open,
   onOpenChange,
   blockedReason,
+  onImported,
 }: {
   open: boolean;
   blockedReason?: string;
+  onImported: (result: ImportTeamsResult) => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const { campaign, refresh } = useCampaign();
@@ -45,8 +46,8 @@ export function ImportDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
   const rows = preview?.rows ?? [];
-  function changeOpen(next: boolean) {
-    if (pending) return;
+  function changeOpen(next: boolean, completed = false) {
+    if (pending && !completed) return;
     onOpenChange(next);
     if (!next) {
       setCsv("");
@@ -86,9 +87,14 @@ export function ImportDialog({
         `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/import`,
         { csv, idempotency_key: importKey },
       );
-      setResult(r);
-      setStep("result");
+      onImported(r);
       refresh();
+      if (r.failures?.length) {
+        setResult(r);
+        setStep("result");
+      } else {
+        changeOpen(false, true);
+      }
     } catch (e) {
       setError(e as Error);
     } finally {
@@ -96,7 +102,7 @@ export function ImportDialog({
     }
   }
   return (
-    <Dialog open={open} onOpenChange={changeOpen}>
+    <Dialog open={open} onOpenChange={(open) => changeOpen(open)}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>批量导入队伍</DialogTitle>
@@ -105,7 +111,7 @@ export function ImportDialog({
               ? "粘贴名单或上传 CSV / TXT 文件；每行“队名,邮箱”，建立一支队伍。"
               : step === "preview"
                 ? `检查 ${rows.length} 行名单后确认导入。最终结果以服务端返回为准。`
-                : "请检查导入结果和新生成的激活邀请链接。"}
+                : "请检查未完成的行；成功创建的队伍和邀请已同步到队伍列表。"}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4">
@@ -138,6 +144,7 @@ export function ImportDialog({
                       if (file) {
                         try {
                           setCsv(await file.text());
+                          setImportKey(crypto.randomUUID());
                           setError(undefined);
                         } catch (e) {
                           setError(e as Error);
@@ -201,7 +208,7 @@ export function ImportDialog({
                   disabled={pending || !rows.length || !!blockedReason}
                   onClick={submit}
                 >
-                  {pending ? "导入中…" : "确认导入"}
+                  {pending ? "导入中…" : "完成导入"}
                 </Button>
               </DialogFooter>
             </>
@@ -223,47 +230,6 @@ export function ImportDialog({
                   {failure}
                 </p>
               ))}
-              {result.invitations &&
-                Object.keys(result.invitations).length > 0 && (
-                  <div className="flex flex-col gap-2 rounded-md border p-3">
-                    <p className="text-sm font-medium">
-                      新生成的队伍激活邀请链接
-                    </p>
-                    {Object.entries(
-                      Object.fromEntries(
-                        Object.entries(result.invitations).map(([id, raw]) => [
-                          id,
-                          window.location.origin +
-                            "/auth/activate#invitation=" +
-                            raw,
-                        ]),
-                      ),
-                    ).map(([teamId, token]) => (
-                      <div
-                        key={teamId}
-                        className="flex items-center gap-2 text-sm"
-                      >
-                        <span className="w-24 shrink-0 truncate font-mono text-xs">
-                          {teamId}
-                        </span>
-                        <Input
-                          readOnly
-                          value={token}
-                          aria-label={`${teamId} 的队伍 token`}
-                          className="min-w-0 flex-1"
-                        />
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={`复制 ${teamId} 的队伍 token`}
-                          onClick={() => navigator.clipboard.writeText(token)}
-                        >
-                          <Copy />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               <DialogFooter>
                 {result.failures?.length ? (
                   <Button variant="outline" onClick={() => setStep("input")}>

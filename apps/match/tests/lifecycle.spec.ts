@@ -10,7 +10,7 @@ test("partial import retains input and exposes row failures", async ({
   await page.getByRole("menuitem", { name: "批量导入" }).click();
   await page.getByLabel("队伍名单").fill("2000010001,张三\n2000010002,李四");
   await page.getByRole("button", { name: "预览导入" }).click();
-  await page.getByRole("button", { name: "确认导入" }).click();
+  await page.getByRole("button", { name: "完成导入" }).click();
   await expect(
     page.getByText("第 2 行：学号格式错误", { exact: true }),
   ).toBeVisible();
@@ -148,7 +148,7 @@ test("unavailable enrollment rejects the import with one message", async ({
   await page.getByRole("menuitem", { name: "批量导入" }).click();
   await page.getByLabel("队伍名单").fill("2000010001,张三\n2000010002,李四");
   await page.getByRole("button", { name: "预览导入" }).click();
-  await page.getByRole("button", { name: "确认导入" }).click();
+  await page.getByRole("button", { name: "完成导入" }).click();
   await expect(
     page.getByText("比赛当前不接受报名", { exact: true }),
   ).toHaveCount(1);
