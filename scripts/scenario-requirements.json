@@ -289,7 +289,7 @@
   },
   "test-L3-ecommerce": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "0f11751d9ff87942de991bc7129012459cc5b9bc3f4bebee39525fecbcd84aef"
+      "sysbox/field.sysbox.hcl": "120d447d2ca7f123d304eaa84085725c844c9d479e9aa18e6fc1735b183a4ad2"
     },
     "images": [
       {

@@ -487,7 +487,9 @@ resource "sysbox_node" "dns" {
 # ── 网络分段（firewall 真分段）────────────────────────────────────────────────
 # DMZ（edge/web）与辅助层（log/dns）不设 firewall（可达但无价值/无害）；
 # 其余 11 个内层节点 default drop，只放行攻击链/业务上游，参赛者直连被拒。
-# 攻击链逐跳放行：web→redis、redis→mysql、mysql→jenkins、jenkins→postgres。
+# 参赛者的执行落点是 web（ThinkPHP RCE）和 jenkins（Script Console）；
+# Redis/MySQL 只提供线索/数据，没有可用的主机执行落点。
+# 因此 web 可按线索依次连接 redis、mysql、jenkins，只有 jenkins 可连 postgres。
 
 resource "sysbox_firewall" "app_api_input" {
   attach_to       = sysbox_node.app_api.id
@@ -614,7 +616,15 @@ resource "sysbox_firewall" "mysql_input" {
     states    = ["established", "related"]
     verdict   = "accept"
   }
-  # 攻击链第 3 跳：redis 读 mysql（用 db:credential 里的凭证）。
+  # 保留原题的 redis→mysql 路径；同时允许已有 RCE 的 web 使用 Redis 线索。
+  rule "allow_from_web" {
+    direction         = "input"
+    protocol          = "tcp"
+    source_cidrs      = ["${local.web}/32"]
+    destination_ports = ["3306"]
+    states            = ["new"]
+    verdict           = "accept"
+  }
   rule "allow_from_redis" {
     direction         = "input"
     protocol          = "tcp"
@@ -684,7 +694,15 @@ resource "sysbox_firewall" "jenkins_input" {
     states    = ["established", "related"]
     verdict   = "accept"
   }
-  # 攻击链第 4 跳：mysql 读 jenkins（用 secrets 表里的 token）。
+  # 保留原题的 mysql→jenkins 路径；web 用 MySQL 线索访问 Jenkins。
+  rule "allow_from_web" {
+    direction         = "input"
+    protocol          = "tcp"
+    source_cidrs      = ["${local.web}/32"]
+    destination_ports = ["8080"]
+    states            = ["new"]
+    verdict           = "accept"
+  }
   rule "allow_from_mysql" {
     direction         = "input"
     protocol          = "tcp"
