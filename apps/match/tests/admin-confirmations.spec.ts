@@ -62,6 +62,8 @@ test("team token generation confirms rotation and prevents duplicate submission"
   expect(calls).toBe(1);
   release();
   await expect(dialog).not.toBeVisible();
+  await expect(page.getByText(/new-team-token/)).toHaveCount(0);
+  await page.getByRole("button", { name: "显示邀请链接" }).click();
   await expect(
     page.getByText(/new-team-token/, { exact: false }),
   ).toBeVisible();
@@ -176,6 +178,8 @@ test("token failure stays in confirmation and retry shows only the successful ne
   await expect(dialog).toContainText("暂时无法生成");
   await dialog.getByRole("button", { name: "确认", exact: true }).click();
   await expect(dialog).not.toBeVisible();
+  await expect(page.getByText(/retry-token/)).toHaveCount(0);
+  await page.getByRole("button", { name: "显示邀请链接" }).click();
   await expect(page.getByText(/retry-token/)).toBeVisible();
   expect(calls).toBe(2);
 });
@@ -201,9 +205,9 @@ test("roster import preview cannot be submitted after the window closes", async 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("队伍名单").fill("2000010001,张三");
   await dialog.getByRole("button", { name: "预览导入" }).click();
-  await expect(dialog.getByRole("button", { name: "确认导入" })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "完成导入" })).toBeEnabled();
   await page.clock.fastForward(61_000);
-  await expect(dialog.getByRole("button", { name: "确认导入" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "完成导入" })).toBeDisabled();
   await expect(dialog).toContainText("比赛报名已结束，不能添加队伍");
   expect(imports).toBe(0);
 });

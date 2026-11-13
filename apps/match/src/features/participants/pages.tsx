@@ -12,10 +12,18 @@ import {
   Plus,
   ChevronDown,
   Upload,
+  Download,
 } from "lucide-react";
 import { useCampaign } from "../campaigns/context";
 import { ImportDialog } from "./import-dialog";
 import { adminApi } from "../../lib/api";
+import {
+  activeInvitation,
+  invitationCSV,
+  downloadInvitations,
+  type TeamInvitation,
+} from "./invitation-export";
+import type { ImportTeamsResult } from "../../types";
 import type { AddTeamResult, AccessCodeResult } from "../../types";
 import { Page, ResourceState, Failure } from "../../components/page";
 import {
@@ -51,7 +59,17 @@ import type { ColumnDef } from "@tanstack/react-table";
 import type { CampaignTeam } from "../../types";
 
 export function ParticipantsPage() {
-  const { campaign, refresh } = useCampaign();
+  const { campaign } = useCampaign();
+  return <ParticipantsContent key={campaign.id} />;
+}
+
+function ParticipantsContent() {
+  const {
+    campaign,
+    refresh,
+    pending: rosterPending,
+    error: rosterError,
+  } = useCampaign();
   const [renaming, setRenaming] = useState<CampaignTeam>();
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -61,12 +79,13 @@ export function ParticipantsPage() {
   const [creationKey, setCreationKey] = useState(() => crypto.randomUUID());
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<Error>();
-  const [joinTokens, setJoinTokens] = useState<
-    Record<string, { token: string; expires_at: string }>
-  >({});
+  const [joinTokens, setJoinTokens] = useState<Record<string, TeamInvitation>>(
+    {},
+  );
   const [visibleTokens, setVisibleTokens] = useState<Record<string, boolean>>(
     {},
   );
+  const [exportMessage, setExportMessage] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [confirming, setConfirming] = useState<{
     team: CampaignTeam;
@@ -74,6 +93,9 @@ export function ParticipantsPage() {
   }>();
   const enrollmentReason = enrollmentBlockReason(campaign, now);
   const teams = campaign.teams;
+  const teamIDs = new Set(teams.map((team) => team.id));
+  const awaitingRoster = Object.keys(joinTokens).some((id) => !teamIDs.has(id));
+  const exportBlocked = rosterPending || !!rosterError || awaitingRoster;
   const tokenUnavailable =
     campaign.state === "archived" ||
     now >= Date.parse(campaign.window_close_at);
@@ -82,6 +104,42 @@ export function ParticipantsPage() {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  function imported(result: ImportTeamsResult) {
+    const expiresAt = new Date(
+      Math.min(
+        Date.now() + 24 * 3600 * 1000,
+        Date.parse(campaign.window_close_at),
+      ),
+    ).toISOString();
+    const invitations = Object.fromEntries(
+      Object.entries(result.invitations ?? {}).map(([id, raw]) => [
+        id,
+        {
+          token: window.location.origin + "/auth/activate#invitation=" + raw,
+          expires_at: expiresAt,
+        },
+      ]),
+    );
+    setJoinTokens((current) => ({ ...current, ...invitations }));
+    setVisibleTokens((current) => ({
+      ...current,
+      ...Object.fromEntries(Object.keys(invitations).map((id) => [id, false])),
+    }));
+    setExportMessage("");
+    notify(`已导入 ${result.imported} / ${result.total} 支队伍`);
+  }
+
+  function exportRoster() {
+    if (exportBlocked) return;
+    const { csv, missing } = invitationCSV(teams, joinTokens, Date.now());
+    downloadInvitations(campaign.id, csv);
+    setExportMessage(
+      missing
+        ? `已导出 ${teams.length} 支队伍；${missing} 支队伍的邀请链接不可获取，对应单元格留空。`
+        : `已导出 ${teams.length} 支队伍及激活邀请。`,
+    );
+  }
 
   async function issueToken(teamId: string) {
     if (tokenUnavailable || Date.now() >= Date.parse(campaign.window_close_at))
@@ -102,7 +160,7 @@ export function ParticipantsPage() {
         expires_at: result.expires_at,
       },
     }));
-    setVisibleTokens((current) => ({ ...current, [teamId]: true }));
+    setVisibleTokens((current) => ({ ...current, [teamId]: false }));
     notify("领取链接已生成");
   }
 
@@ -130,7 +188,6 @@ export function ParticipantsPage() {
             </Button>
             <p className="text-xs text-muted-foreground">
               {row.original.activated ? "已激活" : "待激活"}
-              {row.original.email ? ` · ${row.original.email}` : ""}
             </p>
             {row.original.name && (
               <p className="font-mono text-xs text-muted-foreground">
@@ -141,16 +198,24 @@ export function ParticipantsPage() {
         ),
       },
       {
+        accessorKey: "email",
+        header: "邮箱",
+        cell: ({ row }) => row.original.email || "未填写",
+      },
+      {
         id: "actions",
         header: "激活邀请",
         cell: ({ row }) => {
           const team = row.original;
-          const token = joinTokens[team.id];
+          const token = activeInvitation(joinTokens[team.id], now);
           return (
             <div className="flex flex-wrap items-center gap-1">
               {token ? (
                 <div className="flex items-center gap-1">
-                  <span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
+                  <span
+                    className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs"
+                    title={visibleTokens[team.id] ? token.token : undefined}
+                  >
                     {visibleTokens[team.id] ? token.token : "••••••••••••"}
                   </span>
                   <Button
@@ -212,28 +277,33 @@ export function ParticipantsPage() {
                   </Tooltip>
                 </div>
               ) : (
-                <Tooltip>
-                  <TooltipTrigger render={<span className="inline-flex" />}>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={tokenUnavailable}
-                      title={
-                        tokenUnavailable
-                          ? "比赛已结束，无法生成激活邀请"
-                          : "生成邀请链接"
-                      }
-                      onClick={() => setConfirming({ team, kind: "token" })}
-                    >
-                      生成激活邀请
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {tokenUnavailable
-                      ? "比赛已结束，无法生成激活邀请"
-                      : "生成邀请链接"}
-                  </TooltipContent>
-                </Tooltip>
+                <>
+                  <span className="text-xs text-muted-foreground">
+                    原链接不可读取
+                  </span>
+                  <Tooltip>
+                    <TooltipTrigger render={<span className="inline-flex" />}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={tokenUnavailable}
+                        title={
+                          tokenUnavailable
+                            ? "比赛已结束，无法生成激活邀请"
+                            : "生成邀请链接"
+                        }
+                        onClick={() => setConfirming({ team, kind: "token" })}
+                      >
+                        生成激活邀请
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {tokenUnavailable
+                        ? "比赛已结束，无法生成激活邀请"
+                        : "生成邀请链接"}
+                    </TooltipContent>
+                  </Tooltip>
+                </>
               )}
               <Button
                 size="icon"
@@ -249,7 +319,7 @@ export function ParticipantsPage() {
         },
       },
     ],
-    [joinTokens, visibleTokens, tokenUnavailable],
+    [joinTokens, visibleTokens, tokenUnavailable, now],
   );
 
   return (
@@ -257,34 +327,63 @@ export function ParticipantsPage() {
       title="队伍"
       description="管理本场比赛的参赛队伍与激活邀请。"
       actions={
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button disabled={!!enrollmentReason} title={enrollmentReason} />
-            }
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={!teams.length || exportBlocked}
+            onClick={exportRoster}
+            title="导出本场比赛全部队伍"
           >
-            <Plus data-icon="inline-start" />
-            添加队伍
-            <ChevronDown data-icon="inline-end" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-40">
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => setCreating(true)}>
-                <Plus />
-                新建队伍
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setImporting(true)}>
-                <Upload />
-                批量导入
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            <Download data-icon="inline-start" />
+            导出名单与邀请
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  disabled={!!enrollmentReason}
+                  title={enrollmentReason}
+                />
+              }
+            >
+              <Plus data-icon="inline-start" />
+              添加队伍
+              <ChevronDown data-icon="inline-end" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-40">
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={() => setCreating(true)}>
+                  <Plus />
+                  新建队伍
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setImporting(true)}>
+                  <Upload />
+                  批量导入
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       }
     >
       {enrollmentReason && (
         <p role="status" className="text-sm text-muted-foreground">
           {enrollmentReason}
+        </p>
+      )}
+      <p className="text-sm text-muted-foreground">
+        邀请链接仅在当前页面临时保留，请在刷新或离开前导出。无法获取的链接在 CSV
+        中留空；导出不会重新生成邀请。
+      </p>
+      {exportMessage && <p role="status">{exportMessage}</p>}
+      {awaitingRoster && (
+        <p role="status">
+          新队伍名单尚未同步，邀请已临时保留；同步完成后可导出。
+          {!rosterPending && (
+            <Button variant="outline" onClick={refresh}>
+              同步名单
+            </Button>
+          )}
         </p>
       )}
       <AccessPanel />
@@ -301,7 +400,8 @@ export function ParticipantsPage() {
           <DialogHeader>
             <DialogTitle>新建队伍</DialogTitle>
             <DialogDescription>
-              创建后会返回该队伍的可复用登录凭证；原文只在当前响应中显示。
+              创建后生成一次性激活邀请；队伍确认激活后领取登录
+              Token。请在离开页面前导出邀请。
             </DialogDescription>
           </DialogHeader>
           <form
@@ -339,7 +439,7 @@ export function ParticipantsPage() {
                   }));
                   setVisibleTokens((current) => ({
                     ...current,
-                    [r.team_id]: true,
+                    [r.team_id]: false,
                   }));
                 }
                 setCreating(false);
@@ -440,6 +540,7 @@ export function ParticipantsPage() {
       <ImportDialog
         open={importing}
         onOpenChange={setImporting}
+        onImported={imported}
         blockedReason={enrollmentReason}
       />
       {confirming && (
