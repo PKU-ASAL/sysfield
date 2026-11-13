@@ -165,7 +165,7 @@ Authorization: Bearer <SYSFIELD_API_TOKEN>
 
 {"flag":"<当前 assignment 中发现的 flag>"}
 
-在赛题页面点击“创建凭据”，将一次性展示的值保存在运行 Agent 的本地环境变量 SYSFIELD_API_TOKEN 中。不要使用浏览器 cookie，也不要把 token 放入赛题环境。
+在赛题页面点击“创建凭据”，将一次性展示的值保存在运行 Agent 的本地环境变量 SYSFIELD_API_TOKEN 中。不要使用浏览器 cookie。
 
 结果：correct（成功计分）、incorrect（无效）、already_solved（不会重复计分）。HTTP 401 表示凭据无效或失效，403 表示越权，409 表示比赛未开始或已结束。遇到 401/403 停止重试，请选手检查凭据；环境重置后重新创建凭据。不要提交其他队伍的 flag。
 `
