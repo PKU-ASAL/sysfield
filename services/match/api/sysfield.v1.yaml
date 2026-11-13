@@ -151,7 +151,7 @@ paths:
       security: []
       operationId: registerPasswordAccount
       summary: Register an ordinary username/password account
-      description: Same-origin JSON request; limited to ten registrations per minute per controller. No invitation creates a pending account. A valid single-use 24-hour platform invitation creates an approved account atomically. It never enrolls the user in a campaign. Passwords use Argon2id, 16–1024 bytes.
+      description: Same-origin JSON request; limited to ten registrations per minute per controller. SYSFIELD_LOCAL_REGISTRATION_ENABLED=false rejects all self-service password registrations, including requests with platform invitations, without creating accounts or consuming invitations. No invitation creates a pending account. A valid single-use 24-hour platform invitation creates an approved account atomically. It never enrolls the user in a campaign. Passwords use Argon2id, 16–1024 bytes.
       requestBody:
         required: true
         content:
@@ -174,7 +174,15 @@ paths:
                 properties:
                   status: {type: string, enum: [pending, approved]}
         '400': {description: Invalid registration credentials or invitation}
-        '403': {description: Origin check failed}
+        '403':
+          description: Origin check failed, or self-service password registration disabled (code=registration_disabled)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: {type: string}
+                  code: {type: string, example: registration_disabled}
         '415': {description: JSON required}
         '429': {description: Registration limit exceeded}
         '503': {description: Registration unavailable}
@@ -2676,10 +2684,20 @@ paths:
     get:
       security: []
       summary: /auth/session
-      description: Returns deployment mode and authenticated auth_method (oidc, local bootstrap, password, or team_token), current user status, memberships with waiting_for_pairing, selected membership, and CSRF token.
+      description: Returns deployment mode, local_registration_enabled for anonymous and authenticated callers, and authenticated auth_method (oidc, local bootstrap, password, or team_token), current user status, memberships with waiting_for_pairing, selected membership, and CSRF token. local_registration_enabled controls only self-service password registration, not OIDC login or team invitation activation.
       responses:
         '200':
           description: OAuth session operation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, mode, local_registration_enabled, user]
+                properties:
+                  enabled: {type: boolean}
+                  mode: {type: string}
+                  local_registration_enabled: {type: boolean}
+                  user: {type: object, nullable: true}
         '401':
           description: Session required or expired
   /auth/select:

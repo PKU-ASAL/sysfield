@@ -8,6 +8,7 @@ for (const mode of ["register", "change"] as const) {
       route.fulfill({
         json: {
           enabled: true,
+          local_registration_enabled: true,
           mode: "local",
           csrf_token: "csrf-fixture",
           memberships: [],

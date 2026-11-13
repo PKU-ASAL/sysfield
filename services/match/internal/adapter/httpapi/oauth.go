@@ -206,11 +206,11 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	a, err := s.browserSession(r)
 	if errors.Is(err, query.ErrNotFound) {
 		if _, cookieErr := r.Cookie(sessionCookie); cookieErr == nil {
-			writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
+			writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "local_registration_enabled": !s.localRegistrationDisabled, "user": nil})
 			return
 		}
 
-		writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
+		writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "local_registration_enabled": !s.localRegistrationDisabled, "user": nil})
 		return
 	}
 	if err != nil {
@@ -240,7 +240,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "auth_method": a.Mode, "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
+	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "local_registration_enabled": !s.localRegistrationDisabled, "auth_method": a.Mode, "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
 }
 func (s *Server) requireBrowserWrite(w http.ResponseWriter, r *http.Request) (browserauth.Session, bool) {
 	a, err := s.browserSession(r)

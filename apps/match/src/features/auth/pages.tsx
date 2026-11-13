@@ -122,7 +122,9 @@ export function AuthContinue() {
         auth.user
           ? "选择比赛"
           : isLocal
-            ? "使用用户名和密码登录或注册。"
+            ? auth.local_registration_enabled === true
+              ? "使用用户名和密码登录或注册。"
+              : "使用用户名和密码登录。"
             : "使用用户名和密码，或通过学校账号认证。"
       }
     >
@@ -137,7 +139,9 @@ export function AuthContinue() {
         {auth.error && <Failure error={auth.error} retry={auth.refresh} />}
         {!auth.user || callbackError ? (
           <>
-            <PasswordAccountForm />
+            <PasswordAccountForm
+              registrationEnabled={auth.local_registration_enabled === true}
+            />
             <TeamTokenForm returnTo={returnTo} />
             {!isLocal && (
               <Button

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,49 @@ import (
 	"testing"
 	"time"
 )
+
+func TestDisabledRegistrationRejectsWithoutCallingStore(t *testing.T) {
+	for _, mode := range []string{"local", "oidc"} {
+		for _, invitation := range []string{"", "valid-platform-invitation"} {
+			store := &registrationStub{}
+			s := &Server{authMode: mode, origin: "https://example.test", local: store}
+			s.WithLocalRegistration(false)
+			r := httptest.NewRequest("POST", "/auth/local/register", strings.NewReader(`{"username":"player","password":"long-password-for-test","invitation":"`+invitation+`"}`))
+			r.Header.Set("Origin", s.origin)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			s.handleLocalRegister(w, r)
+			if w.Code != 403 || store.calls != 0 || !strings.Contains(w.Body.String(), "registration_disabled") || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("mode=%s code=%d calls=%d body=%s", mode, w.Code, store.calls, w.Body.String())
+			}
+		}
+	}
+}
+
+func TestSessionReportsRegistrationPolicy(t *testing.T) {
+	for _, mode := range []string{"local", "oidc"} {
+		for _, enabled := range []bool{true, false} {
+			for _, signedIn := range []bool{true, false} {
+				store := &localTestStore{saved: browserauth.Session{TokenHash: opaqueHash("session"), Mode: "password", User: browserauth.User{ID: "user", Status: "approved"}, ExpiresAt: time.Now().Add(time.Hour)}}
+				s := &Server{authMode: mode, sessions: store}
+				s.WithLocalRegistration(enabled)
+				r := httptest.NewRequest("GET", "/auth/session", nil)
+				if signedIn {
+					r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "session"})
+				}
+				w := httptest.NewRecorder()
+				s.handleAuthSession(w, r)
+				var body map[string]any
+				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				if w.Code != 200 || body["local_registration_enabled"] != enabled {
+					t.Fatalf("mode=%s signedIn=%v body=%s", mode, signedIn, w.Body.String())
+				}
+			}
+		}
+	}
+}
 
 type registrationStub struct {
 	browserauth.LocalCredentials

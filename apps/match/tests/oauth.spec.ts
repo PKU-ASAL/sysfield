@@ -498,7 +498,14 @@ test("password registration distinguishes platform invitation from campaign code
 }) => {
   await mock(page);
   await page.route("**/auth/session", (route) =>
-    route.fulfill({ json: { enabled: true, mode: "oidc", user: null } }),
+    route.fulfill({
+      json: {
+        enabled: true,
+        local_registration_enabled: true,
+        mode: "oidc",
+        user: null,
+      },
+    }),
   );
   await page.route("**/auth/local/register", async (route) => {
     expect(route.request().postDataJSON()).toEqual({

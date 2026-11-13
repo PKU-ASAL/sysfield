@@ -5,6 +5,32 @@ import (
 	"testing"
 )
 
+func TestLocalRegistrationConfig(t *testing.T) {
+	t.Setenv("SYSFIELD_AUTH_MODE", "local")
+	t.Setenv("LOCAL_ADMIN_USERNAME", "admin")
+	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example.test")
+	t.Setenv("OAUTH_CLIENT_ID", "")
+	for _, tc := range []struct {
+		value   string
+		want    bool
+		invalid bool
+	}{
+		{"", true, false}, {"true", true, false}, {"false", false, false}, {"disabled", false, true},
+	} {
+		t.Setenv("SYSFIELD_LOCAL_REGISTRATION_ENABLED", tc.value)
+		cfg, err := loadConfig()
+		if tc.invalid {
+			if err == nil {
+				t.Fatal("invalid registration config accepted")
+			}
+			continue
+		}
+		if err != nil || cfg.localRegistrationEnabled != tc.want {
+			t.Fatalf("value=%q enabled=%v err=%v", tc.value, cfg.localRegistrationEnabled, err)
+		}
+	}
+}
+
 func TestParseAuthModeRequiresExplicitChoice(t *testing.T) {
 	for _, mode := range []string{"", "auto", "LOCAL"} {
 		if _, err := parseAuthMode(mode); err == nil {
