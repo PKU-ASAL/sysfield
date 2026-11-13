@@ -246,14 +246,4 @@ func TestSubmissionHistoryContract(t *testing.T) {
 	for _, secret := range []string{"flag", "digest", "objective_key"} {
 		require.NotContains(t, fields, secret)
 	}
-	admin := paths["/v1/campaigns/{campaign_id}/submissions"].(map[string]any)["get"].(map[string]any)
-	adminResponse := admin["responses"].(map[string]any)["200"].(map[string]any)
-	adminSchema := adminResponse["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
-	adminFields := adminSchema["properties"].(map[string]any)["items"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
-	for _, field := range []string{"team_id", "team_name", "assignment_id", "scenario_name", "scenario_revision_id"} {
-		require.Contains(t, adminFields, field)
-	}
-	for _, secret := range []string{"flag", "digest", "objective_key"} {
-		require.NotContains(t, adminFields, secret)
-	}
 }

@@ -21,13 +21,18 @@ import {
 } from "../../components/ui/table";
 import type { FlagProgress, SubmissionHistory } from "../../types";
 
-const labels = {
+const labels: Record<string, string> = {
   correct: "正确",
   incorrect: "错误",
   already_solved: "已解答",
+  denied: "已拒绝",
+  closed: "比赛已关闭",
+  locked: "环境未解锁",
 };
 
-type HistoryItem = SubmissionHistory["items"][number];
+type HistoryItem = Omit<SubmissionHistory["items"][number], "status"> & {
+  status: string;
+};
 type AdminHistoryItem = HistoryItem & {
   team_name: string;
   assignment_id: string;

@@ -65,7 +65,6 @@ type slaSource interface {
 
 type scoringService interface {
 	Submissions(context.Context, identity.Principal, string, string) (scoring.Submissions, error)
-	AdminSubmissions(context.Context, identity.Principal, string, string) (scoring.AdminSubmissions, error)
 	Progress(context.Context, identity.Principal, string) (scoring.Progress, error)
 	Submit(context.Context, identity.Principal, string, string) (scoring.Result, error)
 }

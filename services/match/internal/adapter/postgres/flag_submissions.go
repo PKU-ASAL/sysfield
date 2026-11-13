@@ -31,7 +31,7 @@ func (s *ScoringStore) Submissions(ctx context.Context, p identity.Principal, id
 		out.CompleteSince = time.Now().UTC()
 	}
 	var beforeTime any
-	var beforeID string
+	var beforeID any
 	if cursor != nil {
 		if cursor.AssignmentID != id {
 			return out, scoring.ErrInvalidCursor
