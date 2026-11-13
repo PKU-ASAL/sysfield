@@ -237,53 +237,29 @@ test("closed campaigns retain read-only progress and history", async ({
   ).toHaveCount(0);
 });
 
-test("admin campaign overview shows shared submission history beneath team scores", async ({
+test("admin overview uses team progress instead of a duplicate submission history panel", async ({
   page,
 }) => {
   await mock(page);
-  await page.route("**/v1/campaigns/l1/submissions", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            id: "admin-1",
-            submitted_at: "2026-01-02T10:00:00Z",
-            team_id: "team-a",
-            team_name: "第一队",
-            assignment_id: "a1",
-            scenario_name: "边界门户",
-            scenario_revision_id: "rev-1",
-            generation: 0,
-            checkpoint: 1,
-            status: "correct",
-            score_delta: 100,
-          },
-        ],
-        complete_since: completeSince,
-      },
-    }),
+  await page.route("**/v1/campaigns/l1/team-progress*", (route) =>
+    route.fulfill({ json: { snapshot_at: completeSince, teams: [] } }),
   );
-  await page.goto("/admin/campaigns/l1");
-  await expect(page.getByText("选手提交历史", { exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("table", { name: "Flag 提交历史" }),
-  ).toContainText("第一队");
-  await expect(
-    page.getByRole("table", { name: "Flag 提交历史" }),
-  ).toContainText("边界门户");
-  const positions = await page.evaluate(() => {
-    const top = (value: string) => {
-      const node = [
-        ...document.querySelectorAll("[data-slot='card-title']"),
-      ].find((item) => item.textContent === value);
-      return node?.getBoundingClientRect().top ?? -1;
-    };
-    return {
-      trend: top("得分趋势"),
-      teams: top("队伍成绩"),
-      submissions: top("选手提交历史"),
-    };
+  let historyReads = 0;
+  await page.route("**/v1/campaigns/l1/submissions", (route) => {
+    historyReads++;
+    return route.fulfill({
+      json: { items: [], complete_since: completeSince },
+    });
   });
-  expect(positions.submissions).toBeGreaterThan(positions.teams);
-  expect(positions.teams).toBeGreaterThan(positions.trend);
+  await page.goto("/admin/campaigns/l1");
+  await expect(page.getByText("队伍成绩", { exact: true })).toBeVisible();
+  await expect(page.getByText("选手提交历史", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("table", { name: "Flag 提交历史" })).toHaveCount(
+    0,
+  );
+  expect(historyReads).toBe(0);
+  await page.getByRole("tab", { name: "队伍进度" }).click();
+  await expect(
+    page.getByText("暂无符合条件的队伍", { exact: true }),
+  ).toBeVisible();
 });

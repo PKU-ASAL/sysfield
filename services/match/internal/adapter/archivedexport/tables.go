@@ -1,5 +1,33 @@
 package archivedexport
 
+import (
+	"errors"
+	"io"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func writeTableRows(w io.Writer, rows pgx.Rows, name string) error {
+	count := 0
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		if _, err := w.Write(append(raw, '\n')); err != nil {
+			return err
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if name == "flag_submission_history_metadata" && count != 1 {
+		return errors.New("audit history metadata is missing or ambiguous")
+	}
+	return nil
+}
+
 // Each query is fixed at build time so an export cannot select secrets or use
 // a caller-supplied table or path. JSONL keeps large event tables streamable.
 var exportTables = []struct{ name, query string }{
@@ -23,6 +51,7 @@ var exportTables = []struct{ name, query string }{
 	{"assignment_events", `SELECT to_jsonb(e) FROM assignment_events e JOIN assignments a ON a.id=e.assignment_id WHERE a.campaign_id=$1 ORDER BY e.id`},
 	{"reset_requests", `SELECT to_jsonb(r) FROM reset_requests r JOIN assignments a ON a.id=r.assignment_id WHERE a.campaign_id=$1 ORDER BY r.created_at,r.id`},
 	{"flag_submissions", `SELECT to_jsonb(s)-'input_digest' FROM flag_submissions s WHERE campaign_id=$1 ORDER BY occurred_at,id`},
+	{"flag_submission_history_metadata", `SELECT jsonb_build_object('campaign_id',$1::text,'complete_since',applied_at) FROM public.schema_migrations WHERE name='030_submission_audit.sql'`},
 	{"scoring_events", `SELECT to_jsonb(e) FROM scoring_events e WHERE e.campaign_id=$1 ORDER BY e.id`},
 	{"score_awards", `SELECT to_jsonb(a) FROM score_awards a WHERE a.campaign_id=$1 ORDER BY a.awarded_at,a.event_id`},
 	{"observation_references", `SELECT to_jsonb(o) FROM observations o JOIN assignments a ON a.id=o.assignment_id WHERE a.campaign_id=$1 ORDER BY o.assignment_id,o.occurred_at`},

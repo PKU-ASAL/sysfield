@@ -186,6 +186,10 @@ export function SubmissionStatus({ assignmentId }: { assignmentId: string }) {
         <ResourceState resource={history}>
           {history.data && (
             <>
+              <p className="text-xs text-muted-foreground">
+                完整提交记录始于 {fmtTime(history.data.complete_since)}
+                ；此前仅恢复已有的正确或重复提交事件，记录可能不完整。
+              </p>
               {history.data.items.length === 0 ? (
                 <p className="py-3 text-sm text-muted-foreground">
                   暂无提交记录

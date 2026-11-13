@@ -21,4 +21,6 @@ func TestSubmissionCursor(t *testing.T) {
 	empty, err := DecodeSubmissionCursor("", "assignment")
 	require.NoError(t, err)
 	require.Nil(t, empty)
+	_, err = DecodeSubmissionCursor(EncodeSubmissionCursor(SubmissionCursor{AssignmentID: "assignment", SubmittedAt: want.SubmittedAt, ID: "not-a-uuid"}), "assignment")
+	require.ErrorIs(t, err, ErrInvalidCursor)
 }

@@ -7,7 +7,7 @@ import type { CampaignDetail } from "../../types";
 interface CampaignContext {
   campaign: CampaignDetail;
   refresh: () => void;
-  pending: boolean;
+  refreshing: boolean;
   error?: Error;
 }
 const Context = createContext<CampaignContext | null>(null);
@@ -34,7 +34,7 @@ export function CampaignBoundary() {
           value={{
             campaign: resource.data,
             refresh: resource.refresh,
-            pending: resource.pending,
+            refreshing: resource.refreshing,
             error: resource.error,
           }}
         >

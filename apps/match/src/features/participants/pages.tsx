@@ -67,7 +67,7 @@ function ParticipantsContent() {
   const {
     campaign,
     refresh,
-    pending: rosterPending,
+    refreshing: rosterPending,
     error: rosterError,
   } = useCampaign();
   const [renaming, setRenaming] = useState<CampaignTeam>();

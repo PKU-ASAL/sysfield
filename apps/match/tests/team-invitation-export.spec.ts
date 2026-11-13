@@ -2,6 +2,43 @@ import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { mock, campaign } from "./fixtures";
 
+test("background roster refresh disables export until current team details arrive", async ({
+  page,
+}) => {
+  await mock(page);
+  let reads = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/v1/campaigns/l1", async (r) => {
+    reads++;
+    if (reads > 1) await gate;
+    return r.fulfill({
+      json: {
+        ...campaign,
+        teams: [
+          {
+            id: "team-a",
+            name: reads > 1 ? "更新队名" : "第一队",
+            email: "a@example.com",
+          },
+        ],
+      },
+    });
+  });
+  await page.clock.install();
+  await page.goto("/admin/campaigns/l1/participants");
+  const exportButton = page.getByRole("button", { name: "导出名单与邀请" });
+  await expect(exportButton).toBeEnabled();
+  await page.clock.fastForward(16000);
+  await expect.poll(() => reads).toBe(2);
+  await expect(exportButton).toBeDisabled();
+  release();
+  await expect(page.getByText("更新队名", { exact: true })).toBeVisible();
+  await expect(exportButton).toBeEnabled();
+});
+
 test("preview creates nothing; import returns hidden invitations to the roster and exports all rows", async ({
   page,
 }) => {

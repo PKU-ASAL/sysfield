@@ -138,9 +138,10 @@ test("prestart rule editor sends only contract fields", async ({ page }) => {
   });
 });
 
-test("flag submission refreshes prerequisite availability without a page reload", async ({
+test("agent progress refreshes prerequisite availability without a page reload", async ({
   page,
 }) => {
+  await page.clock.install();
   await mock(page, "contestant");
   let solved = false;
   let refreshed = false;
@@ -168,13 +169,10 @@ test("flag submission refreshes prerequisite availability without a page reload"
       },
     });
   });
-  await page.route("**/a1/submit", (r) => {
-    solved = true;
-    return r.fulfill({ json: { status: "correct", awarded_score: 100 } });
-  });
   await page.goto("/campaigns/l1/challenges/a1");
-  await page.getByLabel("Flag", { exact: true }).fill("last-objective");
-  await page.getByRole("button", { name: "提交 Flag", exact: true }).click();
+  await expect(page.getByText("提交状态", { exact: true })).toBeVisible();
+  solved = true;
+  await page.clock.fastForward(16000);
   await expect.poll(() => refreshed).toBe(true);
   await page.getByRole("link", { name: "返回赛题", exact: true }).click();
   await expect(page.getByText("请先完成此对局的全部前置赛题")).toHaveCount(0);

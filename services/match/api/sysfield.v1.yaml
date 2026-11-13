@@ -1187,7 +1187,7 @@ paths:
                 type: object
                 required: [items, complete_since]
                 properties:
-                  complete_since: {type: string, format: date-time}
+                  complete_since: {type: string, format: date-time, description: Application time of migration 030_submission_audit.sql; remains stable even when the history is empty. Older recovered scoring events do not imply complete recording.}
                   next_cursor: {type: string}
                   items:
                     type: array

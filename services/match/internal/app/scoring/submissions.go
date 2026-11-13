@@ -3,8 +3,10 @@ package scoring
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
@@ -49,6 +51,12 @@ func DecodeSubmissionCursor(value, assignmentID string) (*SubmissionCursor, erro
 	}
 	var cursor SubmissionCursor
 	if json.Unmarshal(raw, &cursor) != nil || cursor.AssignmentID != assignmentID || cursor.SubmittedAt.IsZero() || cursor.ID == "" {
+		return nil, ErrInvalidCursor
+	}
+	if len(cursor.ID) != 36 || cursor.ID[8] != '-' || cursor.ID[13] != '-' || cursor.ID[18] != '-' || cursor.ID[23] != '-' {
+		return nil, ErrInvalidCursor
+	}
+	if rawID, err := hex.DecodeString(strings.ReplaceAll(cursor.ID, "-", "")); err != nil || len(rawID) != 16 {
 		return nil, ErrInvalidCursor
 	}
 	return &cursor, nil
