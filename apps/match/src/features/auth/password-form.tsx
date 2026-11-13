@@ -7,7 +7,24 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Failure } from "../../components/page";
 
-export function PasswordAccountForm() {
+export function PasswordAccountForm({
+  registrationEnabled,
+}: {
+  registrationEnabled: boolean;
+}) {
+  return (
+    <PasswordAccountFields
+      key={String(registrationEnabled)}
+      registrationEnabled={registrationEnabled}
+    />
+  );
+}
+
+function PasswordAccountFields({
+  registrationEnabled,
+}: {
+  registrationEnabled: boolean;
+}) {
   const [register, setRegister] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -114,20 +131,27 @@ export function PasswordAccountForm() {
       <Button type="submit" disabled={pending}>
         {register ? "注册账号" : "登录"}
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        disabled={pending}
-        onClick={() => {
-          setRegister(!register);
-          setError(undefined);
-          setMessage("");
-          setPassword("");
-          setInvitation("");
-        }}
-      >
-        {register ? "已有账号，返回登录" : "注册新账号"}
-      </Button>
+      {registrationEnabled && (
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => {
+            setRegister(!register);
+            setError(undefined);
+            setMessage("");
+            setPassword("");
+            setInvitation("");
+          }}
+        >
+          {register ? "已有账号，返回登录" : "注册新账号"}
+        </Button>
+      )}
+      {!registrationEnabled && (
+        <p className="text-sm text-muted-foreground">
+          当前未开放自助注册，请联系管理员或使用队伍邀请激活。
+        </p>
+      )}
     </form>
   );
 }

@@ -20,7 +20,7 @@ function Toolbar({
   value: string;
   onChange: (value: string) => void;
   selector?: React.ReactNode;
-  refresh: { pending: boolean; updated?: number; refresh: () => void };
+  refresh: { refreshing: boolean; updated?: number; refresh: () => void };
 }) {
   return (
     <div className="flex flex-wrap items-center gap-3">

@@ -21,6 +21,8 @@ func TestArchivedExportContainsVerifiedCanonicalObservations(t *testing.T) {
 	defer pool.Close()
 	ctx := t.Context()
 	f := seedFixture(t, ctx, pool, campaign.StateClosed, time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, `INSERT INTO flag_submissions(campaign_id,team_id,subject_id,assignment_id,generation,input_digest,result,score_delta) VALUES($1,$2,'test-user',$3,0,repeat('0',64),'incorrect',0)`, f.CampaignID, f.TeamID, f.AssignmentID)
+	require.NoError(t, err)
 	var adminID string
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('export admin','admin','approved') RETURNING id`).Scan(&adminID))
 	topology, err := campaign.DeriveTopologyName(f.CampaignID, f.TeamID, f.RevisionID, 0)
@@ -80,6 +82,17 @@ func TestArchivedExportContainsVerifiedCanonicalObservations(t *testing.T) {
 	}
 	require.Contains(t, found, "manifest.json")
 	require.Contains(t, found, "data/score_awards.jsonl")
+	require.Contains(t, found["data/flag_submissions.jsonl"], `"incorrect"`)
+	require.Contains(t, found["data/flag_submission_history_metadata.jsonl"], `"complete_since"`)
+	var metadata struct {
+		CampaignID    string    `json:"campaign_id"`
+		CompleteSince time.Time `json:"complete_since"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(found["data/flag_submission_history_metadata.jsonl"]), &metadata))
+	var boundary time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT applied_at FROM public.schema_migrations WHERE name='030_submission_audit.sql'`).Scan(&boundary))
+	require.Equal(t, f.CampaignID, metadata.CampaignID)
+	require.True(t, boundary.Equal(metadata.CompleteSince))
 	require.Contains(t, found, "data/assignment_events.jsonl")
 	require.Contains(t, found, "observations/"+topology+"/manifest.json")
 	require.Contains(t, found, "observations/"+topology+"/events-00000000000000000001.jsonl")
@@ -108,6 +121,8 @@ func TestArchivedExportFailsOnMissingCanonicalObservation(t *testing.T) {
 	defer pool.Close()
 	ctx := t.Context()
 	f := seedFixture(t, ctx, pool, campaign.StateClosed, time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, `INSERT INTO flag_submissions(campaign_id,team_id,subject_id,assignment_id,generation,input_digest,result,score_delta) VALUES($1,$2,'test-user',$3,0,repeat('0',64),'incorrect',0)`, f.CampaignID, f.TeamID, f.AssignmentID)
+	require.NoError(t, err)
 	var adminID string
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('export admin','admin','approved') RETURNING id`).Scan(&adminID))
 	topology, err := campaign.DeriveTopologyName(f.CampaignID, f.TeamID, f.RevisionID, 0)

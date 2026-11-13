@@ -19,6 +19,7 @@ export interface Membership {
 }
 export interface AuthSession {
   enabled: boolean;
+  local_registration_enabled?: boolean;
   mode?: "oidc" | "local";
   auth_method?: "oidc" | "local" | "password" | "team_token";
   user: {

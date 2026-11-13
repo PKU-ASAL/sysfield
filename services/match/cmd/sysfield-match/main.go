@@ -51,25 +51,26 @@ import (
 // plain os.Getenv — no config framework. Defaults keep a local run working
 // against the compose stack in this repository.
 type config struct {
-	oauth                  uaaa.Config
-	authMode               string
-	authOrigin             string
-	localAdminUsername     string
-	localAdminPassword     string
-	databaseURL            string
-	sysboxURL              string
-	sysboxAPIToken         string
-	wireguardURL           string
-	wireguardControlToken  string
-	prometheusURL          string
-	masterKey              []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
-	applyTTL               time.Duration
-	readyTTL               time.Duration
-	rebuildBudget          int
-	listenAddr             string
-	reconcileInterval      time.Duration
-	accessRecoveryInterval time.Duration
-	reconcileWorkers       int
+	oauth                    uaaa.Config
+	authMode                 string
+	localRegistrationEnabled bool
+	authOrigin               string
+	localAdminUsername       string
+	localAdminPassword       string
+	databaseURL              string
+	sysboxURL                string
+	sysboxAPIToken           string
+	wireguardURL             string
+	wireguardControlToken    string
+	prometheusURL            string
+	masterKey                []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
+	applyTTL                 time.Duration
+	readyTTL                 time.Duration
+	rebuildBudget            int
+	listenAddr               string
+	reconcileInterval        time.Duration
+	accessRecoveryInterval   time.Duration
+	reconcileWorkers         int
 }
 
 func main() {
@@ -264,6 +265,7 @@ func run() error {
 	}
 
 	api.WithLocalAccounts(postgres.NewLocalAccountStore(pool))
+	api.WithLocalRegistration(cfg.localRegistrationEnabled)
 
 	server := &http.Server{Addr: cfg.listenAddr, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, Handler: api}
 
@@ -365,6 +367,10 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, err
 	}
+	registrationValue := getenv("SYSFIELD_LOCAL_REGISTRATION_ENABLED", "false")
+	if registrationValue != "true" && registrationValue != "false" {
+		return config{}, errors.New("SYSFIELD_LOCAL_REGISTRATION_ENABLED must be true or false")
+	}
 	if err := configenv.ValidateOrigin(os.Getenv("SYSFIELD_AUTH_ORIGIN")); err != nil {
 		return config{}, err
 	}
@@ -419,10 +425,11 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
-		authMode:           mode,
-		authOrigin:         os.Getenv("SYSFIELD_AUTH_ORIGIN"),
-		localAdminUsername: os.Getenv("LOCAL_ADMIN_USERNAME"),
-		localAdminPassword: os.Getenv("LOCAL_ADMIN_PASSWORD"),
+		authMode:                 mode,
+		localRegistrationEnabled: registrationValue == "true",
+		authOrigin:               os.Getenv("SYSFIELD_AUTH_ORIGIN"),
+		localAdminUsername:       os.Getenv("LOCAL_ADMIN_USERNAME"),
+		localAdminPassword:       os.Getenv("LOCAL_ADMIN_PASSWORD"),
 		oauth: uaaa.Config{
 			ClientID: os.Getenv("OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_CLIENT_SECRET"),
 			Issuer:       getenv("OAUTH_ISSUER", "https://unifiedauth.pku.edu.cn"),

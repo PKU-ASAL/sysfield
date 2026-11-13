@@ -199,6 +199,14 @@ func TestScenarioReimportProgressAndScores(t *testing.T) {
 			require.NotEqual(t, oldName, newName)
 			progress, err := scores.Progress(ctx, p, next)
 			require.NoError(t, err)
+			history, err := scores.Submissions(ctx, p, next, nil)
+			require.NoError(t, err)
+			if policy == "restore" {
+				require.Len(t, history.Items, 1)
+				require.Equal(t, "correct", history.Items[0].Status)
+			} else {
+				require.Empty(t, history.Items)
+			}
 			if policy == "restore" {
 				require.Equal(t, 1, progress.Solved)
 			} else {

@@ -39,53 +39,54 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
-	teamNames          *enrollment.Names
-	teamProgress       teamprogress.Reader
-	submissions        submissionquery.Reader
-	scenarioRelease    releaseController
-	environmentControl environmentController
-	generations        generationquery.Reader
-	matches            matches.Reader
-	packageAccess      PackageAccess
-	observationWriter  observationWriter
-	observationHealth  observationHealthSource
-	readiness          func(context.Context) error
-	instanceID         string
-	runtimeID          string
-	admission          *submissionAdmission
-	budget             *requestBudget
-	authentication     authentication.Authenticator
-	credentials        *credentials.Service
-	packages           *provision.Service
-	campaigns          campaignquery.Reader
-	assignments        assignmentquery.Reader
-	participants       campaignquery.ParticipantReader
-	codes              accesscode.Store
-	observer           observer
-	inventory          resourceusage.Inventory
-	scenarios          scenarioReader
-	publisher          publisher
-	builder            builder
-	archiver           archiver
-	opener             opener
-	resetter           resetter
-	activator          assignmentActivator
-	access             accessUseCase
-	scoreboard         scoreboardSource
-	sla                slaSource
-	scoring            scoringService
-	announcements      announcements.Store
-	admins             admins.Store
-	users              userApprovalStore
-	archivedExports    archivedExportStore
-	invitations        *enrollment.Invitations
-	enrollment         enrollment.Store
-	oauth              *oauthRuntime
-	sessions           browserauth.Sessions
-	local              browserauth.LocalCredentials
-	authMode           string
-	origin             string
-	secure             bool
+	teamNames                 *enrollment.Names
+	teamProgress              teamprogress.Reader
+	submissions               submissionquery.Reader
+	scenarioRelease           releaseController
+	environmentControl        environmentController
+	generations               generationquery.Reader
+	matches                   matches.Reader
+	packageAccess             PackageAccess
+	observationWriter         observationWriter
+	observationHealth         observationHealthSource
+	readiness                 func(context.Context) error
+	instanceID                string
+	runtimeID                 string
+	admission                 *submissionAdmission
+	budget                    *requestBudget
+	authentication            authentication.Authenticator
+	credentials               *credentials.Service
+	packages                  *provision.Service
+	campaigns                 campaignquery.Reader
+	assignments               assignmentquery.Reader
+	participants              campaignquery.ParticipantReader
+	codes                     accesscode.Store
+	observer                  observer
+	inventory                 resourceusage.Inventory
+	scenarios                 scenarioReader
+	publisher                 publisher
+	builder                   builder
+	archiver                  archiver
+	opener                    opener
+	resetter                  resetter
+	activator                 assignmentActivator
+	access                    accessUseCase
+	scoreboard                scoreboardSource
+	sla                       slaSource
+	scoring                   scoringService
+	announcements             announcements.Store
+	admins                    admins.Store
+	users                     userApprovalStore
+	archivedExports           archivedExportStore
+	invitations               *enrollment.Invitations
+	enrollment                enrollment.Store
+	oauth                     *oauthRuntime
+	sessions                  browserauth.Sessions
+	local                     browserauth.LocalCredentials
+	authMode                  string
+	localRegistrationDisabled bool
+	origin                    string
+	secure                    bool
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
 	mux       *http.ServeMux
@@ -270,6 +271,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/provision", srv.requireContestant(srv.handleContestantPackage))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireFlagSubmitter(srv.handleContestantSubmit))
 	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/progress", srv.requireFlagSubmitter(srv.handleFlagProgress))
+	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/submissions", srv.requireFlagSubmitter(srv.handleFlagSubmissions))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/activate", srv.requireContestant(srv.handleContestantActivate))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
 	mux.HandleFunc("GET /v1/contestant/scoreboard", srv.requireContestant(srv.handleContestantScoreboard))

@@ -84,3 +84,26 @@ func (s *Server) handleFlagProgress(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, result)
 }
+
+func (s *Server) handleFlagSubmissions(w http.ResponseWriter, r *http.Request) {
+	if s.scoring == nil {
+		writeError(w, 503, errors.New("scoring unavailable"))
+		return
+	}
+	result, err := s.scoring.Submissions(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"), r.URL.Query().Get("cursor"))
+	if err != nil {
+		switch {
+		case errors.Is(err, scoring.ErrInvalidCursor):
+			writeError(w, 400, err)
+		case errors.Is(err, scoring.ErrNotFound):
+			writeError(w, 404, err)
+		case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrUnauthenticated):
+			writeSecurityError(w, err)
+		default:
+			writeError(w, 503, errors.New("submission history unavailable"))
+		}
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, result)
+}

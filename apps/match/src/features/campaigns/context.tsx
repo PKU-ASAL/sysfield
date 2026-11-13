@@ -7,10 +7,15 @@ import type { CampaignDetail } from "../../types";
 interface CampaignContext {
   campaign: CampaignDetail;
   refresh: () => void;
+  refreshing: boolean;
+  error?: Error;
 }
 const Context = createContext<CampaignContext | null>(null);
+export function useOptionalCampaign() {
+  return useContext(Context);
+}
 export function useCampaign() {
-  const context = useContext(Context);
+  const context = useOptionalCampaign();
   if (!context) throw new Error("Campaign context missing");
   return context;
 }
@@ -26,7 +31,12 @@ export function CampaignBoundary() {
     <ResourceState resource={resource}>
       {resource.data && (
         <Context.Provider
-          value={{ campaign: resource.data, refresh: resource.refresh }}
+          value={{
+            campaign: resource.data,
+            refresh: resource.refresh,
+            refreshing: resource.refreshing,
+            error: resource.error,
+          }}
         >
           <Outlet key={id} />
         </Context.Provider>

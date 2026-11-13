@@ -289,16 +289,7 @@ func (s *Service) build(ctx context.Context, id, campaignID string) (int64, stri
 				return err
 			}
 			defer rows.Close()
-			for rows.Next() {
-				var raw []byte
-				if err := rows.Scan(&raw); err != nil {
-					return err
-				}
-				if _, err := w.Write(append(raw, '\n')); err != nil {
-					return err
-				}
-			}
-			return rows.Err()
+			return writeTableRows(w, rows, table.name)
 		}); err != nil {
 			return 0, "", fmt.Errorf("export %s: %w", table.name, err)
 		}

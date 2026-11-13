@@ -10,6 +10,9 @@ import (
 
 type absentProgress struct{}
 
+func (absentProgress) Submissions(context.Context, identity.Principal, string, string) (scoring.Submissions, error) {
+	return scoring.Submissions{}, scoring.ErrNotFound
+}
 func (absentProgress) Submit(context.Context, identity.Principal, string, string) (scoring.Result, error) {
 	return scoring.Result{}, nil
 }
