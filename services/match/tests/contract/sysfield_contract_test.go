@@ -230,3 +230,20 @@ func TestCampaignScenarioOrdinalsAreResponseOnly(t *testing.T) {
 	require.Contains(t, retired["required"], "ordinal")
 	require.Equal(t, true, retired["properties"].(map[string]any)["ordinal"].(map[string]any)["readOnly"])
 }
+
+func TestSubmissionHistoryContract(t *testing.T) {
+	document := loadsysfieldContract(t)
+	paths := document["paths"].(map[string]any)
+	operation := paths["/v1/contestant/assignments/{assignment_id}/submissions"].(map[string]any)["get"].(map[string]any)
+	response := operation["responses"].(map[string]any)["200"].(map[string]any)
+	schema := response["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	require.ElementsMatch(t, []any{"items", "complete_since"}, schema["required"])
+	props := schema["properties"].(map[string]any)
+	items := props["items"].(map[string]any)
+	require.EqualValues(t, 20, items["maxItems"])
+	fields := items["items"].(map[string]any)["properties"].(map[string]any)
+	require.ElementsMatch(t, []any{"correct", "incorrect", "already_solved"}, fields["status"].(map[string]any)["enum"])
+	for _, secret := range []string{"flag", "digest", "objective_key"} {
+		require.NotContains(t, fields, secret)
+	}
+}

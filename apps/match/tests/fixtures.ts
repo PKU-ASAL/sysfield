@@ -78,6 +78,8 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
     const path = url.pathname;
     let body: unknown = {};
     if (path.endsWith("/progress")) body = { items: [], solved: 0, score: 0 };
+    else if (path.endsWith("/submissions"))
+      body = { items: [], complete_since: "2026-01-01T00:00:00Z" };
     else if (path === "/v1/platform/resource-history")
       body = { points: [], step_seconds: 30, contributors: [] };
     else if (path === "/v1/platform/resource-usage") body = { nodes: [] };

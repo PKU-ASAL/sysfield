@@ -17,6 +17,7 @@ type Result struct {
 	AwardedScore int
 }
 type Store interface {
+	Submissions(context.Context, identity.Principal, string, *SubmissionCursor) (Submissions, error)
 	Progress(context.Context, identity.Principal, string) (Progress, error)
 	Submit(context.Context, []byte, identity.Principal, string, string) (Result, error)
 }

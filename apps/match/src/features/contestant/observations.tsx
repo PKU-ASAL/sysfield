@@ -203,7 +203,7 @@ function BlueObservationPage({
     (entry) => entry.generation === selected,
   );
   const directoryValid =
-    !!directory.data && !directory.pending && !directory.error;
+    !!directory.data && !directory.refreshing && !directory.error;
   const canExport = directoryValid && !!generation;
   return (
     <Page
@@ -222,7 +222,7 @@ function BlueObservationPage({
         size="sm"
         variant="outline"
         className="self-start"
-        disabled={directory.pending || exporting}
+        disabled={directory.refreshing || exporting}
         onClick={directory.refresh}
       >
         <RefreshCw data-icon="inline-start" />
@@ -465,7 +465,7 @@ function ObservationContent({
               <option value="process_kprobe">内核探针</option>
             </select>
           </label>
-          <Button type="submit" disabled={stream.pending}>
+          <Button type="submit" disabled={stream.refreshing}>
             查询日志
           </Button>
           {!generation.ended_at && (
@@ -490,7 +490,7 @@ function ObservationContent({
           size="sm"
           variant="outline"
           className="self-start"
-          disabled={stream.pending}
+          disabled={stream.refreshing}
           onClick={stream.refresh}
         >
           <RefreshCw data-icon="inline-start" />
@@ -555,7 +555,7 @@ function ObservationContent({
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
-              disabled={stream.pending || history.length === 0}
+              disabled={stream.refreshing || history.length === 0}
               onClick={() => {
                 setPosition(history[history.length - 1]);
                 setHistory((current) => current.slice(0, -1));
@@ -565,7 +565,7 @@ function ObservationContent({
             </Button>
             {stream.data?.pagination.has_more ? (
               <Button
-                disabled={stream.pending || !!stream.error}
+                disabled={stream.refreshing || !!stream.error}
                 onClick={() =>
                   move({
                     start: position.start,
@@ -577,7 +577,7 @@ function ObservationContent({
               </Button>
             ) : segmentEnd < range.end ? (
               <Button
-                disabled={stream.pending || !!stream.error}
+                disabled={stream.refreshing || !!stream.error}
                 onClick={() => move({ start: segmentEnd, cursor: "" })}
               >
                 下一个时段

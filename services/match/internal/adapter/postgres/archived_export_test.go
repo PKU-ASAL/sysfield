@@ -21,6 +21,8 @@ func TestArchivedExportContainsVerifiedCanonicalObservations(t *testing.T) {
 	defer pool.Close()
 	ctx := t.Context()
 	f := seedFixture(t, ctx, pool, campaign.StateClosed, time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, `INSERT INTO flag_submissions(assignment_id,generation,status,score_delta) VALUES($1,0,'incorrect',0)`, f.AssignmentID)
+	require.NoError(t, err)
 	var adminID string
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('export admin','admin','approved') RETURNING id`).Scan(&adminID))
 	topology, err := campaign.DeriveTopologyName(f.CampaignID, f.TeamID, f.RevisionID, 0)
@@ -80,6 +82,8 @@ func TestArchivedExportContainsVerifiedCanonicalObservations(t *testing.T) {
 	}
 	require.Contains(t, found, "manifest.json")
 	require.Contains(t, found, "data/score_awards.jsonl")
+	require.Contains(t, found["data/flag_submissions.jsonl"], `"incorrect"`)
+	require.Contains(t, found["data/flag_submission_history_metadata.jsonl"], `"complete_since"`)
 	require.Contains(t, found, "data/assignment_events.jsonl")
 	require.Contains(t, found, "observations/"+topology+"/manifest.json")
 	require.Contains(t, found, "observations/"+topology+"/events-00000000000000000001.jsonl")
@@ -108,6 +112,8 @@ func TestArchivedExportFailsOnMissingCanonicalObservation(t *testing.T) {
 	defer pool.Close()
 	ctx := t.Context()
 	f := seedFixture(t, ctx, pool, campaign.StateClosed, time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, `INSERT INTO flag_submissions(assignment_id,generation,status,score_delta) VALUES($1,0,'incorrect',0)`, f.AssignmentID)
+	require.NoError(t, err)
 	var adminID string
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('export admin','admin','approved') RETURNING id`).Scan(&adminID))
 	topology, err := campaign.DeriveTopologyName(f.CampaignID, f.TeamID, f.RevisionID, 0)

@@ -51,7 +51,7 @@ export function AdversarialScenarioImportDialog(props: Callbacks) {
     <ScenarioChangeDialog
       {...props}
       choices={choices}
-      loading={catalog.pending}
+      loading={catalog.refreshing}
       loadError={catalog.error}
       loadingContent={<ResourceState resource={catalog}>{null}</ResourceState>}
     />
@@ -88,7 +88,7 @@ export function MatchScenarioAddDialog({
       match={match}
       choices={choices}
       onConflict={onConflict}
-      loading={catalog.pending}
+      loading={catalog.refreshing}
       loadError={catalog.error}
       loadingContent={<ResourceState resource={catalog}>{null}</ResourceState>}
     />

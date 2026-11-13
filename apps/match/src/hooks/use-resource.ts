@@ -15,24 +15,34 @@ export function useResource<T>(
     error?: Error;
     updated?: number;
     pending: boolean;
-  }>({ key, pending: true });
+    refreshing: boolean;
+  }>({ key, pending: true, refreshing: true });
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       setState((s) =>
-        s.key === key ? { ...s, pending: true } : { key, pending: true },
+        s.key === key
+          ? { ...s, pending: s.data === undefined, refreshing: true }
+          : { key, pending: true, refreshing: true },
       );
       try {
         const data = await loader.current();
         if (!disposed)
-          setState({ key, data, updated: Date.now(), pending: false });
+          setState({
+            key,
+            data,
+            updated: Date.now(),
+            pending: false,
+            refreshing: false,
+          });
       } catch (error) {
         if (!disposed)
           setState((s) => ({
             ...(s.key === key ? s : { key }),
             error: error instanceof Error ? error : new Error(String(error)),
             pending: false,
+            refreshing: false,
           }));
       } finally {
         if (!disposed && interval) timer = setTimeout(read, interval);
@@ -50,6 +60,7 @@ export function useResource<T>(
       ? state
       : {
           pending: true,
+          refreshing: true,
           data: undefined,
           error: undefined,
           updated: undefined,

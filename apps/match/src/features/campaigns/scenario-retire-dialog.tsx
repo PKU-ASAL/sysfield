@@ -50,7 +50,7 @@ export function ScenarioRetireDialog({
     .filter((row) => row.environments.length > 0);
   const editable = ["committed", "open"].includes(campaign.state);
   const unavailable =
-    matches.pending || !!matches.error || !matches.data || !editable;
+    matches.refreshing || !!matches.error || !matches.data || !editable;
   async function remove() {
     if (pending || unavailable) return;
     setPending(true);
@@ -93,7 +93,7 @@ export function ScenarioRetireDialog({
           </DialogDescription>
         </DialogHeader>
         <ResourceState resource={matches}>
-          {!matches.pending && !matches.error && matches.data && (
+          {!matches.refreshing && !matches.error && matches.data && (
             <div
               className="flex flex-col gap-2 text-sm"
               aria-label="移除影响范围"

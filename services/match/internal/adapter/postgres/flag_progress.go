@@ -16,28 +16,9 @@ func (s *ScoringStore) Progress(ctx context.Context, p identity.Principal, id st
 		return out, err
 	}
 	defer tx.Rollback(ctx)
-	var resource identity.Bounds
-	resource.AssignmentID = id
-	var raw []byte
-	err = tx.QueryRow(ctx, `SELECT a.campaign_id,red.team_id,a.generation,a.canary_variable FROM assignments a JOIN assignment_match_scope m ON m.assignment_id=a.id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE a.id=$1 AND a.history_visible`, id).Scan(&resource.CampaignID, &resource.TeamID, &resource.Generation, &raw)
+	raw, err := authorizeFlagStatus(ctx, tx, p, id)
 	if err != nil {
-		if err == pgx.ErrNoRows {
-			return out, scoring.ErrNotFound
-		}
 		return out, err
-	}
-	if err = authorization.Check(p, authorization.FlagSubmit, resource); err != nil {
-		return out, err
-	}
-	if p.Kind == identity.User && !p.IsAdmin() {
-		var member bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND member_user_id=$3)`, resource.CampaignID, resource.TeamID, p.SubjectID).Scan(&member)
-		if err != nil {
-			return out, err
-		}
-		if !member {
-			return out, identity.ErrForbidden
-		}
 	}
 	var flags []struct {
 		Name string `json:"name"`
@@ -61,4 +42,32 @@ func (s *ScoringStore) Progress(ctx context.Context, p identity.Principal, id st
 		out.Items = append(out.Items, item)
 	}
 	return out, tx.Commit(ctx)
+}
+
+// Both progress and attempt history use the current fixed red seat and membership.
+func authorizeFlagStatus(ctx context.Context, tx pgx.Tx, p identity.Principal, id string) ([]byte, error) {
+	var resource identity.Bounds
+	resource.AssignmentID = id
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT a.campaign_id,red.team_id,a.generation,a.canary_variable FROM assignments a JOIN assignment_match_scope m ON m.assignment_id=a.id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE a.id=$1 AND a.history_visible`, id).Scan(&resource.CampaignID, &resource.TeamID, &resource.Generation, &raw)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, scoring.ErrNotFound
+		}
+		return nil, err
+	}
+	if err = authorization.Check(p, authorization.FlagSubmit, resource); err != nil {
+		return nil, err
+	}
+	if p.Kind == identity.User && !p.IsAdmin() {
+		var member bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND member_user_id=$3)`, resource.CampaignID, resource.TeamID, p.SubjectID).Scan(&member)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			return nil, identity.ErrForbidden
+		}
+	}
+	return raw, nil
 }

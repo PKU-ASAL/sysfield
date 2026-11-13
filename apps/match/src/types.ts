@@ -343,3 +343,27 @@ export interface MatchSummary {
 export interface MatchList {
   matches: MatchSummary[];
 }
+
+export interface FlagProgress {
+  items: {
+    number: number;
+    solved: boolean;
+    score: number;
+    solved_at?: string;
+  }[];
+  solved: number;
+  score: number;
+}
+
+export interface SubmissionHistory {
+  items: {
+    id: string;
+    submitted_at: string;
+    generation?: number;
+    checkpoint?: number;
+    status: "correct" | "incorrect" | "already_solved";
+    score_delta: number;
+  }[];
+  next_cursor?: string;
+  complete_since: string;
+}

@@ -1153,6 +1153,52 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Super-admin browser session required}
         '503': {description: Instance identity unconfigured}
+  /v1/contestant/assignments/{assignment_id}/submissions:
+    get:
+      summary: Match red seat's judged flag submission history
+      description: Current red-seat browser session or scoped agent credential required. Returns visible progress-lineage attempts newest first (submission time, then ID descending), 20 per page. Never exposes submitted values, digests, or internal objective names. Older correct and duplicate events are recovered; incorrect attempts before complete_since were not recorded. Reauthorizes every page.
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      - ApiToken: []
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema: {type: string}
+      - name: cursor
+        in: query
+        description: Continuation returned for this Assignment; omit for the newest page.
+        schema: {type: string, maxLength: 1024}
+      responses:
+        '200':
+          description: Judged attempts; complete_since marks the beginning of complete recording.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, complete_since]
+                properties:
+                  complete_since: {type: string, format: date-time}
+                  next_cursor: {type: string}
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      required: [id, submitted_at, status, score_delta]
+                      properties:
+                        id: {type: string}
+                        submitted_at: {type: string, format: date-time}
+                        generation: {type: integer, minimum: 0, description: Absent when unknown in recovered history}
+                        checkpoint: {type: integer, minimum: 1, description: Ordinal checkpoint; absent for incorrect or unidentified historical attempts}
+                        status: {type: string, enum: [correct, incorrect, already_solved]}
+                        score_delta: {type: integer, minimum: 0}
+        '400': {description: Invalid cursor or cursor for a different Assignment}
+        '401': {description: Authentication required}
+        '403': {description: Scope, current seat, generation or membership does not authorize access}
+        '404': {description: Assignment unavailable}
+        '503': {description: Submission history unavailable}
   /v1/contestant/assignments/{assignment_id}/progress:
     get:
       summary: Match red seat's per-flag solve progress

@@ -130,6 +130,7 @@ export function ResourceState({
     data?: unknown;
     error?: Error;
     pending: boolean;
+    refreshing: boolean;
     refresh: () => void;
     updated?: number;
   };
@@ -158,7 +159,7 @@ export function Refresh({
   compact = false,
   label = "刷新",
 }: {
-  resource: { pending: boolean; refresh: () => void; updated?: number };
+  resource: { refreshing: boolean; refresh: () => void; updated?: number };
   compact?: boolean;
   label?: string;
 }) {
@@ -174,7 +175,7 @@ export function Refresh({
         size={compact ? "icon-sm" : "default"}
         aria-label={compact ? label : undefined}
         title={compact ? label : undefined}
-        disabled={resource.pending}
+        disabled={resource.refreshing}
         onClick={resource.refresh}
       >
         <RefreshCw data-icon={compact ? undefined : "inline-start"} />
