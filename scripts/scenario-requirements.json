@@ -1478,5 +1478,74 @@
         "architecture": "amd64"
       }
     ]
+  },
+  "test-L3-office-intranet-v2": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "910e4ace51562301d92fd47f7620f551ba0273f476a90922633772737a2ee596"
+    },
+    "images": [
+      {
+        "resource": "router",
+        "source": "ghcr.io/pku-asal/frrouting/frr:latest",
+        "architecture": "amd64",
+        "sha256": "sha256:990e83490108b686fd6df3b1cafa6bdbb2714acb00eedb9a89693946f46f45ce"
+      },
+      {
+        "resource": "nginx",
+        "source": "ghcr.io/pku-asal/cyberfield-office-v2@sha256:fe1119b36c4546d137063c37a0f57d1b396e124eb3afea22f720795b44c0c213",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "struts",
+        "source": "ghcr.io/pku-asal/cyberfield-office-v2@sha256:bd774f729bc0da6a90d74bd9eaf5af9ff5cfd3828a0641ee254c5560b6926c5d",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "drupal",
+        "source": "docker.1ms.run/vulhub/drupal:7.31",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "mysql",
+        "source": "docker.1ms.run/library/mysql:5.7",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "discuz",
+        "source": "docker.1ms.run/vulhub/discuz:x3.4",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "gitea",
+        "source": "ghcr.io/pku-asal/cyberfield-office-v2@sha256:77183d2e41ae40477993a5b9b0248dd71ed423d9e4fcb21a4354c97b28b5bff5",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "jenkins",
+        "source": "ghcr.io/pku-asal/cyberfield-office-v2@sha256:f7feb56ce7a2cf09b19670a5ce371414e477b351a72922017fbca66f98c4ab39",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "grafana",
+        "source": "ghcr.io/pku-asal/cyberfield-office-v2@sha256:f7aa018419b8ebef9852e03ec85d944451bf15ad9eea75c49573aaf7adada334",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "postgres",
+        "source": "docker.1ms.run/library/postgres:15",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "alpine",
+        "source": "ghcr.io/pku-asal/cyberfield-office-v2@sha256:c0870e0c364b814d927d02fe0466dff010043bbafcf2e279954b886216943ba9",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "archlinux",
+        "source": "docker.1ms.run/library/archlinux:base-20261004.0.606936",
+        "architecture": "amd64"
+      }
+    ],
+    "files": []
   }
 }

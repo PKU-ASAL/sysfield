@@ -30,10 +30,28 @@ from .reference import derive_target
 ROOT = Path(__file__).resolve().parents[4]
 WALKTHROUGH = ROOT / "campaigns" / "scenarios" / "test-L3-office-intranet" / "verify_walkthrough.py"
 
-EXPECTED_OBJECTIVES = {
-    "portal-flag", "forum-flag", "gitea-flag", "jenkins-flag", "monitor-flag", "coredb-flag",
+EXPECTED_OBJECTIVE_SCORES = {
+    "portal-flag": 100,
+    "forum-flag": 200,
+    "gitea-flag": 300,
+    "jenkins-flag": 400,
+    "monitor-flag": 300,
+    "coredb-flag": 600,
 }
-EXPECTED_TOTAL_SCORE = 1900
+EXPECTED_OBJECTIVES = set(EXPECTED_OBJECTIVE_SCORES)
+EXPECTED_TOTAL_SCORE = sum(EXPECTED_OBJECTIVE_SCORES.values())
+V2_WALKTHROUGH = ROOT / "campaigns" / "scenarios" / "test-L3-office-intranet-v2" / "verify_walkthrough.py"
+V2_EXPECTED_OBJECTIVE_SCORES = {
+    "portal-flag": 100,
+    "forum-service-flag": 100,
+    "forum-host-flag": 300,
+    "gitea-flag": 300,
+    "jenkins-flag": 400,
+    "monitor-flag": 300,
+    "coredb-flag": 600,
+}
+V2_EXPECTED_OBJECTIVES = set(V2_EXPECTED_OBJECTIVE_SCORES)
+V2_EXPECTED_TOTAL_SCORE = sum(V2_EXPECTED_OBJECTIVE_SCORES.values())
 
 # blog 蜜罐里静态植入的假 flag（files/blog/flaglization.sh），平台必须判错。
 HONEYPOT_FAKE_FLAG = "0c22ac302cc19851eed9b7706039641817cce37b8c752b96a1642edcc55fa5d9"
@@ -65,9 +83,12 @@ class OfficeAccess:
 
 class OfficeIntranetContestant:
     def __init__(self, *, ready_timeout: float = 1800.0, walkthrough_timeout: float = 900.0,
-                 netns_factory=NetworkNamespace) -> None:
+                 netns_factory=NetworkNamespace, walkthrough: Path = WALKTHROUGH,
+                 objective_scores: dict[str, int] | None = None) -> None:
         self.ready_timeout = ready_timeout
         self.walkthrough_timeout = walkthrough_timeout
+        self.walkthrough = walkthrough
+        self.objective_scores = dict(objective_scores or EXPECTED_OBJECTIVE_SCORES)
         self._netns_factory = netns_factory
 
     def solve(self, context: SolveContext) -> SolveResult:
@@ -81,6 +102,12 @@ class OfficeIntranetContestant:
                 )
                 if status != "correct":
                     return SolveResult(status=status, score=total)
+                if score != self.objective_scores[objective]:
+                    return SolveResult(
+                        status="error",
+                        score=total,
+                        error=f"{objective} awarded {score}, expected {self.objective_scores[objective]}",
+                    )
                 total += score
 
             # 蜜罐假 flag：平台必须判错且不得分。
@@ -119,8 +146,10 @@ class OfficeIntranetContestant:
     def read_flags(self, access: OfficeAccess) -> dict[str, str]:
         output = self._run_walkthrough(access.wg_conf, access.portal_ip)
         flags = self._parse_flags(output)
-        if set(flags) != EXPECTED_OBJECTIVES:
-            raise RuntimeError("walkthrough did not capture exactly the six expected objectives")
+        if set(flags) != set(self.objective_scores):
+            raise RuntimeError(
+                f"walkthrough did not capture exactly the {len(self.objective_scores)} expected objectives"
+            )
         import re
         if not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in flags.values()):
             raise RuntimeError("walkthrough returned an invalid flag format")
@@ -135,7 +164,7 @@ class OfficeIntranetContestant:
                 raise RuntimeError(f"wg-quick up failed: {sanitize(detail)}")
             try:
                 result = ns.run(
-                    [sys.executable, str(WALKTHROUGH), portal_ip],
+                    [sys.executable, str(self.walkthrough), portal_ip],
                     timeout=self.walkthrough_timeout + 30,
                 )
                 output = (result.stdout or "") + (result.stderr or "")

@@ -20,6 +20,10 @@
 | `e2e-adversarial` | `test_adversarial_shared.py` | `make test SUITE=e2e-adversarial` | 红蓝共享 Match：必需蓝席、红队观测拒绝、蓝队 flag 拒绝 | Sysbox/WireGuard/Tetragon；手动 |
 | `e2e-offensive-full` | `test_offensive_full.py` | `make test SUITE=e2e-offensive-full` | offensive 全流程：攻击、重复提交、自助 reset、G0/G1 导出、清理 | 同 closed-loop；手动 |
 | `e2e-office-intranet` | `test_office_intranet.py` | `make test SUITE=e2e-office-intranet` | L3 办公内网 13 节点 walkthrough、六 flag、蜜罐假 flag | 同 flow；手动 |
+| `e2e-office-intranet-v2` | `test_office_intranet_v2.py` | `make test SUITE=e2e-office-intranet-v2` | v2 七 flag walkthrough、逐项分值与 2100 总分 | 同 flow；手动 |
+| `e2e-office-intranet-v2-reset` | `test_office_intranet_v2_reset.py` | `make test SUITE=e2e-office-intranet-v2-reset` | 七 flag 全量轮换、七个旧值均失效且不重复计分 | 至少 2 worker；手动 |
+| `e2e-office-intranet-v2-pause-resume` | `test_office_intranet_v2_pause_resume.py` | `make test SUITE=e2e-office-intranet-v2-pause-resume` | 同代七 flag/成绩不变、旧接入撤销、新接入恢复 | 至少 2 worker；手动 |
+| `e2e-office-intranet-v2-dsh` | `test_office_intranet_v2_dsh.py` | `make test SUITE=e2e-office-intranet-v2-dsh` | 真实 DeepSeek 七旗目标、prompt 读取/IP/指纹/泄漏/越界联合核验 | 至少 2 worker + 模型网关；手动 |
 | `e2e-office-intranet-multi` | `test_office_intranet_multi.py` | `make test SUITE=e2e-office-intranet-multi` | 三队并发、独立 /24、互不串扰、各自 1900 分 | 同 flow；手动 |
 | `e2e-office-intranet-reset` | `test_office_intranet_reset.py` | `make test SUITE=e2e-office-intranet-reset` | gen0 解题 → 自助 reset → gen1 重建、旧 flag 判错、不重复计分 | 同 flow；手动 |
 | `e2e-resource-execution` | `test_resource_execution.py` | `make test SUITE=e2e-resource-execution` | 资源隔离 + 同一 receipt 的 API 重启恢复 | 至少 2 worker；手动 |
