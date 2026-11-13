@@ -367,7 +367,7 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	registrationValue := getenv("SYSFIELD_LOCAL_REGISTRATION_ENABLED", "true")
+	registrationValue := getenv("SYSFIELD_LOCAL_REGISTRATION_ENABLED", "false")
 	if registrationValue != "true" && registrationValue != "false" {
 		return config{}, errors.New("SYSFIELD_LOCAL_REGISTRATION_ENABLED must be true or false")
 	}

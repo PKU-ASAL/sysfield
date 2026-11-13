@@ -15,7 +15,7 @@ func TestLocalRegistrationConfig(t *testing.T) {
 		want    bool
 		invalid bool
 	}{
-		{"", true, false}, {"true", true, false}, {"false", false, false}, {"disabled", false, true},
+		{"", false, false}, {"true", true, false}, {"false", false, false}, {"disabled", false, true},
 	} {
 		t.Setenv("SYSFIELD_LOCAL_REGISTRATION_ENABLED", tc.value)
 		cfg, err := loadConfig()

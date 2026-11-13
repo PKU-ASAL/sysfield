@@ -4,7 +4,7 @@
 
 ## 设计
 
-- 新增 `SYSFIELD_LOCAL_REGISTRATION_ENABLED=true|false`，默认 true 保持已有行为，非法值阻止 API 启动。
+- 新增 `SYSFIELD_LOCAL_REGISTRATION_ENABLED=true|false`，默认 false，需显式 true 才开放自助注册，非法值阻止 API 启动。
 - 仅控制普通用户名密码自助注册，含持平台注册邀请码注册。关闭后后端返回 403、稳定错误码 `registration_disabled`，不会创建账号或核销邀请码。
 - `/auth/session` 对匿名及已登录用户返回 `local_registration_enabled`，前端在读取成功且为 true 时展示注册入口，关闭时只显示登录并提示注册已关闭。
 - 保留已有密码登录、管理员初始化、OIDC 登录、CSV 导入队伍、队伍邀请激活和队伍 token 登录。OIDC 的首次身份创建不受此开关影响。

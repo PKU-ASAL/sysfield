@@ -43,7 +43,7 @@ chmod 600 .env
 | `SYSFIELD_DATA_DIR` | 归属明确的持久绝对路径，不能指向另一实例 |
 | `SYSFIELD_WEB_PORT` | Web 入口端口，默认 `39888` |
 | `SYSFIELD_AUTH_MODE` | `local` 本地认证或 `oidc` 身份提供方登录 |
-| `SYSFIELD_LOCAL_REGISTRATION_ENABLED` | `true`（默认）或 `false`，控制普通用户名/密码自助注册；关闭时包括持平台注册邀请码注册，已有登录和队伍激活不受影响 |
+| `SYSFIELD_LOCAL_REGISTRATION_ENABLED` | `false`（默认）或 `true`，控制普通用户名/密码自助注册；关闭时包括持平台注册邀请码注册，已有登录和队伍激活不受影响 |
 | `SYSFIELD_AUTH_ORIGIN` | 唯一浏览器公开来源，两种认证模式均必填 |
 | `SYSBOX_IMAGE` | API/agent 共用的已验证镜像，部署时固定版本 |
 | `SYSFIELD_WG_ENDPOINT` | 参赛者可达的 WireGuard 地址和端口 |
@@ -57,7 +57,7 @@ chmod 600 .env
 
 **本地认证：**设置 `SYSFIELD_AUTH_MODE=local`、匹配访问地址的 `SYSFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
 
-**关闭自助注册：**在实例 `.env` 中设置 `SYSFIELD_LOCAL_REGISTRATION_ENABLED=false`，通过 `make deploy SERVICE=api` 更新并重新创建 API 容器。仅重启进程不会加载 Compose 中变更的环境变量。无需为了切换该值重建 Web；前后端首次发布此能力时仍需同版更新。前端从 `/auth/session` 读取开关，隐藏注册按钮并显示关闭提示，后端同时拒绝直接注册请求。修改恢复为 `true` 后按同样方式应用。非法值会阻止 API 启动。
+**自助注册配置：**默认关闭。在实例 `.env` 中显式设置 `SYSFIELD_LOCAL_REGISTRATION_ENABLED=true` 可开启，设为 `false` 则关闭，通过 `make deploy SERVICE=api` 更新并重新创建 API 容器。仅重启进程不会加载 Compose 中变更的环境变量。无需为了切换该值重建 Web；首次发布应包含后端准入和前端入口改动，可以先更新后端、再更新前端，不要求同时切换。旧前端不会读取开关，后端关闭后仍会显示注册入口，直到用户提交才收到拒绝。前端从 `/auth/session` 读取开关，隐藏注册按钮并显示关闭提示，后端同时拒绝直接注册请求。切换 `true` / `false` 后按同样方式应用。已有显式配置 `true` 的实例仍保持开启，不会被默认值覆盖。非法值会阻止 API 启动。
 
 该开关不限制已有账号登录、管理员初始化、CSV 创建队伍、队伍邀请激活或队伍 Token 登录，也不控制 OIDC 首次登录创建身份。管理员仍可签发平台注册邀请码，但关闭期间不能使用；恢复注册后，仍在有效期内且未核销的码可继续使用。
 

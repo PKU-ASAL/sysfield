@@ -151,7 +151,7 @@ paths:
       security: []
       operationId: registerPasswordAccount
       summary: Register an ordinary username/password account
-      description: Same-origin JSON request; limited to ten registrations per minute per controller. SYSFIELD_LOCAL_REGISTRATION_ENABLED=false rejects all self-service password registrations, including requests with platform invitations, without creating accounts or consuming invitations. No invitation creates a pending account. A valid single-use 24-hour platform invitation creates an approved account atomically. It never enrolls the user in a campaign. Passwords use Argon2id, 16–1024 bytes.
+      description: Same-origin JSON request; limited to ten registrations per minute per controller. Self-service password registration is disabled by default; explicitly setting SYSFIELD_LOCAL_REGISTRATION_ENABLED=true enables it. SYSFIELD_LOCAL_REGISTRATION_ENABLED=false rejects all self-service password registrations, including requests with platform invitations, without creating accounts or consuming invitations. No invitation creates a pending account. A valid single-use 24-hour platform invitation creates an approved account atomically. It never enrolls the user in a campaign. Passwords use Argon2id, 16–1024 bytes.
       requestBody:
         required: true
         content:
