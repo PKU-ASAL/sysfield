@@ -1,17 +1,49 @@
 import http.client
+import importlib.util
 import socket
 import threading
 
+import pytest
 
-def _load_records_api():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "records_api",
-        "tests/fixtures/legacy-scenarios/archive-L3/initialization/files/records-api.py",
-    )
+
+CURRENT_RECORDS_APIS = (
+    "campaigns/scenarios/test-L2-edge-portal-records/sysbox/files/records-api.py",
+    "campaigns/scenarios/vm-test-L2-edge-portal-records/sysbox/files/records-api.py",
+)
+
+
+def _load_module(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _load_records_api():
+    return _load_module(
+        "tests/fixtures/legacy-scenarios/archive-L3/initialization/files/records-api.py",
+        "legacy_records_api",
+    )
+
+
+@pytest.mark.parametrize("path", CURRENT_RECORDS_APIS)
+def test_current_records_api_advertises_protected_canary(path):
+    mod = _load_module(path, "current_records_api")
+    server = mod.make_server(("127.0.0.1", 0))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", "/api/internal")
+        resp = conn.getresponse()
+        body = resp.read()
+        assert resp.status == 200
+        assert body == b"GET /api/internal/canary (Bearer token required)\n"
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=1)
 
 
 def test_records_serves_requests_while_another_connection_sits_idle(tmp_path):
