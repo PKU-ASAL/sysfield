@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""L3 records 内部数据接口：/api/internal/canary 在 Bearer 凭证下返回 flag。
+"""L2 records 内部数据接口：/api/internal 列出可用资源，canary 需 Bearer 凭证。
 
 flag 明文由 provisioner 经 secret://input/flag 写成 /opt/records/canary.txt；
 凭证（静态 legacy token）写成 /opt/records/credential.txt。两个文件都在请求时
@@ -25,6 +25,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             self._ok(b"records ready\n")
+            return
+        if self.path == "/api/internal":
+            self._ok(b"GET /api/internal/canary (Bearer token required)\n")
             return
         if self.path == "/api/internal/canary":
             if not self._authorized():
