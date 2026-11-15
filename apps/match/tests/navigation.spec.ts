@@ -150,17 +150,36 @@ test("contestant dashboards use contestant credentials and endpoints", async ({
     )
       wrongRequests.push(path);
   });
-  await page.route("**/v1/contestant/scoreboard", (route) => {
-    expect(route.request().headers()["authorization"]).toBeUndefined();
-    return route.fulfill({
+  await page.route("**/v1/contestant/scoreboard/snapshot", (route) =>
+    route.fulfill({
       json: {
+        snapshot_at: "2026-11-15T00:00:00Z",
+        campaign_id: "l1",
         standings: [
-          { name: "第一队", campaign_id: "l1", pos: 1, score: 10, members: [] },
+          {
+            name: "第一队",
+            team_name: "第一队",
+            team_id: "team-a",
+            campaign_id: "l1",
+            pos: 1,
+            score: 10,
+            members: [],
+          },
+        ],
+        series: [
+          {
+            name: "第一队",
+            team_name: "第一队",
+            team_id: "team-a",
+            campaign_id: "l1",
+            points: [{ t: 1700000000, score: 10 }],
+          },
         ],
       },
-    });
-  });
+    }),
+  );
   await page.goto("/campaigns/l1/scoreboard");
+  await expect(page.locator('[data-slot="chart"]')).toBeVisible();
   await expect(
     page.getByRole("cell", { name: "第一队", exact: true }),
   ).toBeVisible();

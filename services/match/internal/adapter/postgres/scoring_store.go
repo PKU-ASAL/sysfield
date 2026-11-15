@@ -204,8 +204,11 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 }
 
 type Standing struct {
-	TeamID string
-	Score  int
+	CampaignID string
+	TeamID     string
+	TeamName   string
+	Score      int
+	ReachedAt  *time.Time
 }
 type HistoryPoint struct {
 	TeamID    string
@@ -214,7 +217,22 @@ type HistoryPoint struct {
 }
 
 func (s *ScoringStore) Standings(ctx context.Context, campaignID string) ([]Standing, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id,SUM(awarded_score) FROM included_score_awards WHERE campaign_id=$1 GROUP BY team_id ORDER BY SUM(awarded_score) DESC,team_id`, campaignID)
+	rows, err := s.pool.Query(ctx, `WITH totals AS (
+ SELECT t.campaign_id,t.team_id,t.name,COALESCE(SUM(a.awarded_score),0)::int AS score
+ FROM campaign_teams t
+ LEFT JOIN included_score_awards a ON a.campaign_id=t.campaign_id AND a.team_id=t.team_id
+ WHERE ($1='' OR t.campaign_id=$1)
+ AND EXISTS (SELECT 1 FROM match_seats seat WHERE seat.campaign_id=t.campaign_id AND seat.team_id=t.team_id AND seat.role='red')
+ GROUP BY t.campaign_id,t.team_id,t.name
+), history AS (
+ SELECT campaign_id,team_id,awarded_at,event_id,awarded_score,
+        SUM(awarded_score) OVER (PARTITION BY campaign_id,team_id ORDER BY awarded_at,event_id) AS cumulative
+ FROM included_score_awards WHERE ($1='' OR campaign_id=$1)
+)
+SELECT t.campaign_id,t.team_id,t.name,t.score,
+       (SELECT h.awarded_at FROM history h WHERE h.campaign_id=t.campaign_id AND h.team_id=t.team_id
+        AND t.score<>0 AND h.cumulative=t.score ORDER BY h.awarded_at,h.event_id LIMIT 1) AS reached_at
+FROM totals t ORDER BY t.score DESC,reached_at ASC NULLS LAST,t.team_id`, campaignID)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +240,7 @@ func (s *ScoringStore) Standings(ctx context.Context, campaignID string) ([]Stan
 	var out []Standing
 	for rows.Next() {
 		var x Standing
-		if err := rows.Scan(&x.TeamID, &x.Score); err != nil {
+		if err := rows.Scan(&x.CampaignID, &x.TeamID, &x.TeamName, &x.Score, &x.ReachedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -246,8 +264,8 @@ func (s *ScoringStore) History(ctx context.Context, campaignID string) ([]Histor
 	return out, rows.Err()
 }
 
-func (s *ScoringStore) AllTeamHistory(ctx context.Context, teamID string) ([]HistoryPoint, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM included_score_awards WHERE campaign_id||':'||team_id=$1 ORDER BY awarded_at,event_id`, teamID)
+func (s *ScoringStore) AllTeamHistory(ctx context.Context, campaignID, teamID string) ([]HistoryPoint, error) {
+	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM included_score_awards WHERE campaign_id=$1 AND team_id=$2 ORDER BY awarded_at,event_id`, campaignID, teamID)
 	if err != nil {
 		return nil, err
 	}
@@ -280,18 +298,5 @@ func (s *ScoringStore) TeamHistory(ctx context.Context, campaignID, teamID strin
 	return out, rows.Err()
 }
 func (s *ScoringStore) AllStandings(ctx context.Context) ([]Standing, error) {
-	rows, err := s.pool.Query(ctx, `SELECT campaign_id||':'||team_id,SUM(awarded_score) FROM included_score_awards GROUP BY campaign_id,team_id ORDER BY SUM(awarded_score) DESC,team_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Standing
-	for rows.Next() {
-		var x Standing
-		if err := rows.Scan(&x.TeamID, &x.Score); err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return s.Standings(ctx, "")
 }

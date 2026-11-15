@@ -390,10 +390,10 @@ test("campaign overview shows scores while challenges only shows scenarios", asy
   page,
 }) => {
   await mock(page);
-  await page.route("**/v1/scoreboard/history", (r) =>
+  await page.route(/\/v1\/scoreboard\/history(?:\?.*)?$/, (r) =>
     r.fulfill({ json: { series: [] } }),
   );
-  await page.route("**/v1/scoreboard", (r) =>
+  await page.route(/\/v1\/scoreboard\/snapshot(?:\?.*)?$/, (r) =>
     r.fulfill({ json: { standings: [] } }),
   );
   await page.goto("/admin/campaigns/l1");
