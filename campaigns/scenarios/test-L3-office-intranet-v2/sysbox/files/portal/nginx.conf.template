@@ -1,0 +1,63 @@
+# WAF map：拦截 S2-045 OGNL 特征（Content-Type 注入）与路径穿越。
+# S2-066 是文件上传路径穿越（body 内），WAF 不拦截——选手必须用新 CVE。
+map $http_content_type $waf_ct_blocked {
+    default 0;
+    "~*%\{" 1;
+    "~*#dm" 1;
+    "~*@java\.lang" 1;
+    "~*ProcessBuilder" 1;
+    "~*getRuntime" 1;
+}
+
+map $request_uri $waf_uri_blocked {
+    default 0;
+    "~*\.\./" 1;
+    "~*etc/passwd" 1;
+    "~*WEB-INF" 1;
+}
+
+map "$waf_ct_blocked:$waf_uri_blocked" $waf_early_blocked {
+    default 0;
+    "1:0" 1;
+    "0:1" 1;
+    "1:1" 1;
+}
+
+log_format cyberfield_waf escape=json
+    '{"time":"$time_iso8601","source_ip":"$remote_addr","method":"$request_method","path":"$request_uri","status":$status,"content_type":"$http_content_type","waf_content_type_blocked":"$waf_ct_blocked","waf_uri_blocked":"$waf_uri_blocked","request_time":$request_time,"user_agent":"$http_user_agent"}';
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    location /static/ {
+        try_files $uri =404;
+    }
+
+    # 内部调试代理（联调专用，待下线）：反代到应用服务器遗留后端。
+    # WAF：拦截 OGNL/路径穿越特征，逼选手用 S2-066 文件上传而非 S2-045。
+    location /internal/api/v2/ {
+        access_log /var/log/cyberfield/nginx-access.jsonl cyberfield_waf if=$waf_early_blocked;
+        if ($waf_uri_blocked = 1) {
+            return 403 "WAF: blocked";
+        }
+        if ($waf_ct_blocked = 1) {
+            return 403 "WAF: blocked";
+        }
+        proxy_pass http://127.0.0.1:8081/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 60s;
+    }
+}

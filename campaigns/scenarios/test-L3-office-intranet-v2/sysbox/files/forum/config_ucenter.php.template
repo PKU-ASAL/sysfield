@@ -1,0 +1,20 @@
+<?php
+
+
+define('UC_CONNECT', 'mysql');
+
+define('UC_DBHOST', '__DB_HOST__');
+define('UC_DBUSER', 'root');
+define('UC_DBPW', '__DB_PASS__');
+define('UC_DBNAME', 'discuz');
+define('UC_DBCHARSET', 'utf8');
+define('UC_DBTABLEPRE', '`discuz`.pre_ucenter_');
+define('UC_DBCONNECT', 0);
+
+define('UC_CHARSET', 'utf-8');
+define('UC_KEY', 'idg8J713R5ZcjaE3Uck5WfeeI98098mcreJ5dcr0N8Q9q1g0F8j1b3T2sbU8D7Zc');
+define('UC_API', 'http://localhost:18080/uc_server');
+define('UC_APPID', '1');
+define('UC_IP', '');
+define('UC_PPP', 20);
+?>

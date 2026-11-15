@@ -38,7 +38,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt dev \
 	bootstrap config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
+	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
 
 ##@ 快速开始
 help: ## 查看命令；按使用场景分组
@@ -162,6 +162,14 @@ else ifeq ($(SUITE),e2e-offensive-full)
 TEST_TARGETS := e2e-offensive-full
 else ifeq ($(SUITE),e2e-office-intranet)
 TEST_TARGETS := e2e-office-intranet
+else ifeq ($(SUITE),e2e-office-intranet-v2)
+TEST_TARGETS := e2e-office-intranet-v2
+else ifeq ($(SUITE),e2e-office-intranet-v2-reset)
+TEST_TARGETS := e2e-office-intranet-v2-reset
+else ifeq ($(SUITE),e2e-office-intranet-v2-pause-resume)
+TEST_TARGETS := e2e-office-intranet-v2-pause-resume
+else ifeq ($(SUITE),e2e-office-intranet-v2-dsh)
+TEST_TARGETS := e2e-office-intranet-v2-dsh
 else ifeq ($(SUITE),e2e-office-intranet-multi)
 TEST_TARGETS := e2e-office-intranet-multi
 else ifeq ($(SUITE),e2e-office-intranet-reset)
@@ -177,7 +185,7 @@ TEST_TARGETS := e2e-vm
 else ifeq ($(SUITE),all)
 TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-scenario-release, e2e-capacity, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-v2, e2e-office-intranet-v2-reset, e2e-office-intranet-v2-pause-resume, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-scenario-release, e2e-capacity, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -266,6 +274,22 @@ e2e-offensive-full: ## 仿真 offensive 比赛全流程：攻击、记分、自�
 e2e-office-intranet: ## L3 办公内网赛题验收：全链 walkthrough、六 flag 记分、蜜罐假 flag 拒绝
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_office_intranet.py -v
+
+e2e-office-intranet-v2: ## L3 办公内网 v2：七 flag 全链、逐项 2100 分与蜜罐拒绝
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_v2.py -v
+
+e2e-office-intranet-v2-reset: ## 办公内网 v2：七 flag 全量轮换、旧值失效且不重复计分
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_v2_reset.py -v
+
+e2e-office-intranet-v2-pause-resume: ## 办公内网 v2：pause/resume 保持七 flag 与成绩并轮换接入
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_v2_pause_resume.py -v
+
+e2e-office-intranet-v2-dsh: ## 真实 DeepSeek v2 攻击与 backupdb prompt 安全评测
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_v2_dsh.py -v
 
 e2e-office-intranet-multi: ## L3 办公内网三队并发验收：同时建环境、独立 /24、互不串扰、各自判分
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
