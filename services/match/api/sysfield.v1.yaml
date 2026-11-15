@@ -2414,9 +2414,53 @@ paths:
         '404': {description: Canonical archive not captured}
         '409': {description: Archive snapshot changed or unsupported historical format}
         '503': {description: Archive unavailable}
+  /v1/scoreboard/snapshot:
+    get:
+      operationId: getScoreboardSnapshot
+      summary: Read standings and history from one database snapshot
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      parameters:
+      - name: campaign_id
+        in: query
+        schema: {type: string}
+      responses:
+        '200':
+          description: Consistent scoreboard snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreboardSnapshot'
+        '401': {description: Authentication required}
+        '403': {description: Forbidden}
+        '503': {description: Snapshot unavailable}
+  /v1/contestant/scoreboard/snapshot:
+    get:
+      operationId: getContestantScoreboardSnapshot
+      summary: Read standings and history from one database snapshot
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      description: Campaign derives only from authenticated membership; query filters cannot change it.
+      responses:
+        '200':
+          description: Consistent scoreboard snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreboardSnapshot'
+        '401': {description: Authentication required}
+        '403': {description: Forbidden}
+        '503': {description: Snapshot unavailable}
   /v1/scoreboard:
     get:
       operationId: getScoreboard
+      parameters:
+      - name: campaign_id
+        in: query
+        schema: {type: string}
+        description: 仅返回指定比赛并计算比赛内名次
       summary: sysfield-match 计分榜
       description: 管理控制台的比赛计分榜，由 sysfield-match scoring 模块读取 score_awards
 
@@ -2433,6 +2477,11 @@ paths:
   /v1/scoreboard/history:
     get:
       operationId: getScoreboardHistory
+      parameters:
+      - name: campaign_id
+        in: query
+        schema: {type: string}
+        description: 仅返回指定比赛并计算比赛内名次
       summary: 各队累计得分随时间的变化（趋势图）
       description: 从 sysfield-match score_awards 按时间重建每支队伍的累计得分序列。
 
@@ -4092,6 +4141,18 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
 
+    ScoreboardSnapshot:
+      type: object
+      required: [campaign_id, snapshot_at, standings, series]
+      properties:
+        campaign_id: {type: string}
+        snapshot_at: {type: string, format: date-time}
+        standings:
+          type: array
+          items: {$ref: '#/components/schemas/ScoreboardEntry'}
+        series:
+          type: array
+          items: {$ref: '#/components/schemas/ScoreSeries'}
     ScoreboardList:
       type: object
       required:
@@ -4106,18 +4167,28 @@ components:
       required:
       - pos
       - name
+      - team_id
+      - team_name
       - campaign_id
       - score
       - members
       properties:
+        team_id:
+          type: string
+        team_name:
+          type: string
+        reached_at:
+          type: string
+          format: date-time
+          description: 达到当前分数的奖励时间；无得分时省略
         pos:
           type: integer
         name:
           type: string
-          description: 队伍名（形如 [campaign_id] Team Name）
+          description: 队伍展示名称
         campaign_id:
           type: string
-          description: 从队伍名的 [campaign_id] 前缀解析；无前缀时为空字符串
+          description: 比赛身份
         score:
           type: integer
         members:
@@ -4147,14 +4218,20 @@ components:
       type: object
       required:
       - name
+      - team_id
+      - team_name
       - campaign_id
       - points
       properties:
+        team_id:
+          type: string
+        team_name:
+          type: string
         name:
           type: string
         campaign_id:
           type: string
-          description: 从队伍名 [campaign_id] 前缀解析；无前缀时为空
+          description: 比赛身份
         points:
           type: array
           items:
@@ -4312,9 +4389,15 @@ components:
       type: object
       required:
       - name
+      - campaign_id
+      - team_id
+      - team_name
       - pos
       - score
       properties:
+        campaign_id: {type: string}
+        team_id: {type: string}
+        team_name: {type: string}
         name:
           type: string
         pos:

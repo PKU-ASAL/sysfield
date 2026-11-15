@@ -3,9 +3,14 @@ package dashboards
 import "time"
 
 type Standing struct {
-	Pos, AccountID, Score int
-	Name                  string
-	Members               []Member
+	Pos        int
+	CampaignID string
+	TeamID     string
+	TeamName   string
+	Name       string
+	Score      int
+	ReachedAt  *time.Time
+	Members    []Member
 }
 type Member struct {
 	Name  string

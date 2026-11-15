@@ -55,8 +55,9 @@ type resetter interface {
 }
 
 type scoreboardSource interface {
-	Standings(ctx context.Context) ([]dashboards.Standing, error)
-	TeamSolves(ctx context.Context, accountID int) ([]dashboards.Solve, error)
+	Snapshot(context.Context, string) (dashboards.Snapshot, error)
+	Standings(ctx context.Context, campaignID string) ([]dashboards.Standing, error)
+	TeamSolves(ctx context.Context, campaignID, teamID string) ([]dashboards.Solve, error)
 }
 
 type slaSource interface {

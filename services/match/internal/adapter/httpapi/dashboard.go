@@ -15,15 +15,13 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
-// source is wired (see WithDashboards) and otherwise forwards a reshaped
-// standings list — the campaign id is parsed from each team's "[campaign_id]
-// name" convention so the frontend can filter without a second lookup.
+// handleScoreboard reads standings in the requested campaign scope.
 func (s *Server) handleScoreboard(w http.ResponseWriter, r *http.Request) {
 	if s.scoreboard == nil {
 		return
 	}
 
-	standings, err := s.scoreboard.Standings(r.Context())
+	standings, err := s.scoreboard.Standings(r.Context(), r.URL.Query().Get("campaign_id"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -36,13 +34,13 @@ func (s *Server) handleScoreboard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, scoreboardList{Standings: buildScoreboardEntries(standings, filter)})
 }
 
-// parsing each team's campaign id from its "[campaign_id] name" convention.
+// Explicit campaign identities scope the response.
 // A non-empty campaignFilter keeps only that campaign's rows (the contestant
 // scoreboard uses this to hide other campaigns).
 func buildScoreboardEntries(standings []dashboards.Standing, campaignFilter string) []scoreboardEntry {
 	out := make([]scoreboardEntry, 0, len(standings))
 	for _, st := range standings {
-		cid := campaignIDFromTeamName(st.Name)
+		cid := st.CampaignID
 		if campaignFilter != "" && cid != campaignFilter {
 			continue
 		}
@@ -52,61 +50,105 @@ func buildScoreboardEntries(standings []dashboards.Standing, campaignFilter stri
 		}
 		out = append(out, scoreboardEntry{
 			Pos:        st.Pos,
-			Name:       st.Name,
+			ReachedAt:  st.ReachedAt,
+			Name:       st.TeamName,
+			TeamID:     st.TeamID,
+			TeamName:   st.TeamName,
 			CampaignID: cid,
 			Score:      st.Score,
 			Members:    members,
 		})
 	}
+	if campaignFilter != "" {
+		sort.SliceStable(out, func(i, j int) bool {
+			a, b := out[i], out[j]
+			if a.Score != b.Score {
+				return a.Score > b.Score
+			}
+			if a.ReachedAt == nil && b.ReachedAt != nil {
+				return false
+			}
+			if a.ReachedAt != nil && b.ReachedAt == nil {
+				return true
+			}
+			if a.ReachedAt != nil && !a.ReachedAt.Equal(*b.ReachedAt) {
+				return a.ReachedAt.Before(*b.ReachedAt)
+			}
+			return a.TeamID < b.TeamID
+		})
+		for i := range out {
+			out[i].Pos = i + 1
+			if i > 0 && out[i].Score == out[i-1].Score &&
+				((out[i].ReachedAt == nil && out[i-1].ReachedAt == nil) ||
+					(out[i].ReachedAt != nil && out[i-1].ReachedAt != nil && out[i].ReachedAt.Equal(*out[i-1].ReachedAt))) {
+				out[i].Pos = out[i-1].Pos
+			}
+		}
+	}
 	return out
 }
 
-// handleScoreboardHistory serves the per-team cumulative-score series the
-// scoreboard trend chart draws. It resolves the standings (for team ids and
-// names), then fetches each team's solve feed and accumulates solves by time
-// into a step series. It fails loudly on any team's fetch error — a partial
-// trend would be silently misleading.
+// Legacy history endpoint projects the same batch snapshot as the combined endpoint.
 func (s *Server) handleScoreboardHistory(w http.ResponseWriter, r *http.Request) {
-	if s.scoreboard == nil {
-		return
-	}
-
-	standings, err := s.scoreboard.Standings(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-
 	filter := r.URL.Query().Get("campaign_id")
 	if isE2EOperator(authentication.Principal(r.Context())) && !strings.HasPrefix(filter, "e2e-") {
 		writeSecurityError(w, identity.ErrForbidden)
 		return
 	}
-	series, err := s.buildScoreboardHistory(r.Context(), standings, filter)
+	out, err := s.readScoreboardSnapshot(r.Context(), filter)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, 503, errors.New("scoreboard unavailable"))
 		return
 	}
-	writeJSON(w, http.StatusOK, scoreboardHistory{Series: series})
+	writeJSON(w, 200, scoreboardHistory{Series: out.Series})
 }
 
-// buildScoreboardHistory resolves each team's solve feed into a cumulative
-// score line, oldest solve first. A non-empty campaignFilter keeps only that
-// campaign's teams (the contestant history uses this). It fails on any team's
-// fetch error — a partial trend would be silently misleading.
-func (s *Server) buildScoreboardHistory(ctx context.Context, standings []dashboards.Standing, campaignFilter string) ([]scoreSeries, error) {
-	series := make([]scoreSeries, 0, len(standings))
-	for _, st := range standings {
-		if campaignFilter != "" && campaignIDFromTeamName(st.Name) != campaignFilter {
+type scoreboardSnapshot struct {
+	CampaignID string            `json:"campaign_id"`
+	SnapshotAt time.Time         `json:"snapshot_at"`
+	Standings  []scoreboardEntry `json:"standings"`
+	Series     []scoreSeries     `json:"series"`
+}
+
+func (s *Server) readScoreboardSnapshot(ctx context.Context, filter string) (scoreboardSnapshot, error) {
+	out := scoreboardSnapshot{CampaignID: filter, Standings: []scoreboardEntry{}, Series: []scoreSeries{}}
+	if s.scoreboard == nil {
+		return out, errors.New("scoreboard unavailable")
+	}
+	snapshot, err := s.scoreboard.Snapshot(ctx, filter)
+	if err != nil {
+		return out, err
+	}
+	out.SnapshotAt = snapshot.At
+	rows := []dashboards.Standing{}
+	for _, team := range snapshot.Teams {
+		if filter != "" && team.Standing.CampaignID != filter {
 			continue
 		}
-		solves, err := s.scoreboard.TeamSolves(ctx, st.AccountID)
-		if err != nil {
-			return nil, err
-		}
-		series = append(series, buildScoreSeries(st, solves))
+		rows = append(rows, team.Standing)
+		out.Series = append(out.Series, buildScoreSeries(team.Standing, team.Solves))
 	}
-	return series, nil
+	out.Standings = buildScoreboardEntries(rows, filter)
+	return out, nil
+}
+func (s *Server) handleScoreboardSnapshot(w http.ResponseWriter, r *http.Request) {
+	filter := r.URL.Query().Get("campaign_id")
+	if isE2EOperator(authentication.Principal(r.Context())) && !strings.HasPrefix(filter, "e2e-") {
+		writeSecurityError(w, identity.ErrForbidden)
+		return
+	}
+	s.serveScoreboardSnapshot(w, r, filter)
+}
+func (s *Server) handleContestantScoreboardSnapshot(w http.ResponseWriter, r *http.Request) {
+	s.serveScoreboardSnapshot(w, r, contestantFrom(r.Context()).CampaignID)
+}
+func (s *Server) serveScoreboardSnapshot(w http.ResponseWriter, r *http.Request, filter string) {
+	out, err := s.readScoreboardSnapshot(r.Context(), filter)
+	if err != nil {
+		writeError(w, 503, errors.New("scoreboard unavailable"))
+		return
+	}
+	writeJSON(w, 200, out)
 }
 
 // buildScoreSeries accumulates one team's solves into a cumulative score line,
@@ -120,8 +162,10 @@ func buildScoreSeries(st dashboards.Standing, solves []dashboards.Solve) scoreSe
 		points = append(points, scorePoint{T: solve.Date.Unix(), Score: total})
 	}
 	return scoreSeries{
-		Name:       st.Name,
-		CampaignID: campaignIDFromTeamName(st.Name),
+		Name:       st.TeamName,
+		TeamID:     st.TeamID,
+		TeamName:   st.TeamName,
+		CampaignID: st.CampaignID,
 		Points:     points,
 	}
 }
@@ -240,18 +284,6 @@ func buildSlaService(samples []dashboards.Sample, step time.Duration) slaService
 	}
 	svc.Uptime = float64(upCount) / float64(len(samples))
 	return svc
-}
-
-// form "[campaign_id] Team Name". It returns "" when the name carries no prefix.
-func campaignIDFromTeamName(name string) string {
-	if !strings.HasPrefix(name, "[") {
-		return ""
-	}
-	end := strings.Index(name, "]")
-	if end <= 1 {
-		return ""
-	}
-	return name[1:end]
 }
 
 // parseTeamFromTopology extracts the team id from a topology name given the

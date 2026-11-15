@@ -92,7 +92,11 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
       description={`${campaign.data?.name || me.campaign_id} · ${me.name}`}
       actions={
         assignments.some((assignment) => assignment.seat_role === "red") ? (
-          <PersonalScore />
+          <PersonalScore
+            key={`${me.campaign_id}:${me.team_id}`}
+            campaignId={me.campaign_id}
+            teamId={me.team_id}
+          />
         ) : undefined
       }
     >
@@ -516,9 +520,17 @@ function Task({
   );
 }
 
-function PersonalScore() {
-  const score = useResource("personal-score", () =>
-    api.get<ContestantScore>("/v1/contestant/scores"),
+function PersonalScore({
+  campaignId,
+  teamId,
+}: {
+  campaignId: string;
+  teamId: string;
+}) {
+  const score = useResource(
+    `personal-score:${campaignId}:${teamId}`,
+    () => api.get<ContestantScore>("/v1/contestant/scores"),
+    15000,
   );
   if (score.error)
     return (
@@ -533,7 +545,7 @@ function PersonalScore() {
   return (
     <Badge variant="secondary">
       {score.data
-        ? `我的积分 ${score.data.score} · 全局名次 ${score.data.pos || "暂无"}`
+        ? `我的积分 ${score.data.score} · 比赛名次 ${score.data.pos || "暂无"}`
         : "成绩加载中…"}
     </Badge>
   );

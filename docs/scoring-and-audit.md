@@ -45,3 +45,18 @@
 “导出当前页 CSV”仅导出当前筛选与分页中的对局环境汇总，不等于全比赛取证包。字段包含 schema_version、snapshot_at、campaign_id、team_id、队名、Match、席位、Assignment、revision、generation、完成数和异常数。表格公式前缀经过转义，队名不能作为数据关联键。完整历史/证据仍使用归档导出。
 
 管理员在队伍页可更正队名，提交 expected_name 进行乐观校验；冲突要求刷新，不静默覆盖。仅 committed/open 接受更正，队伍 ID、账号绑定、席位、成绩和环境不变。`031_team_name_history.sql` 为身份事件增加修改前后值，归档包含这些名称变更事实。
+
+## 榜单一致性快照
+
+管理员使用 `GET /v1/scoreboard/snapshot?campaign_id=...`，选手使用
+`GET /v1/contestant/scoreboard/snapshot`。选手比赛范围由当前身份确定，不接受调用者切换比赛。
+响应包含 `campaign_id`、`snapshot_at`、`standings` 和 `series`。
+
+读取在只读 REPEATABLE READ 事务中建立快照，批量读取计分红席队伍和有效奖励；
+业务数据查询固定为两次，另有一次快照时间查询，不随队伍数增加。事务结束后再计算
+累计曲线、总分、达分时间和名次。零分队伍保留，不伪造奖励事件；排除的奖励不进入总分或曲线。
+历史使用完整有效奖励，不以 LIMIT 截断积分。当前没有曲线降采样或缓存，响应大小随奖励数增长。
+
+前端一次刷新取得整份快照；失败时保留上一份完整数据。旧榜单和历史接口保留，
+但两次独立 HTTP 请求仍不能共享快照。无需数据库迁移。
+

@@ -201,6 +201,9 @@ export interface ScoreboardMember {
 }
 
 export interface ScoreboardEntry {
+  team_id: string;
+  team_name: string;
+  reached_at?: string;
   pos: number;
   name: string;
   campaign_id: string;
@@ -218,6 +221,8 @@ export interface ScorePoint {
 }
 
 export interface ScoreSeries {
+  team_id: string;
+  team_name: string;
   name: string;
   campaign_id: string;
   points: ScorePoint[];
@@ -366,4 +371,11 @@ export interface SubmissionHistory {
   }[];
   next_cursor?: string;
   complete_since: string;
+}
+
+export interface ScoreboardSnapshot {
+  campaign_id: string;
+  snapshot_at: string;
+  standings: ScoreboardEntry[];
+  series: ScoreSeries[];
 }

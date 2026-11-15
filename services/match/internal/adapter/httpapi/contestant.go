@@ -69,27 +69,25 @@ func contestantSeatRole(a campaign.Assignment, teamID string) string {
 	return ""
 }
 
-// handleContestantScores returns the logged-in team's scoreboard row, matched by
-// the "[campaign_id] team_id" display-name convention. A team with no solves yet
-// yields a zero score.
+// handleContestantScores matches the authenticated campaign and team identity.
 func (s *Server) handleContestantScores(w http.ResponseWriter, r *http.Request) {
 	id := contestantFrom(r.Context())
 	if s.scoreboard == nil {
 		return
 	}
 
-	standings, err := s.scoreboard.Standings(r.Context())
+	standings, err := s.scoreboard.Standings(r.Context(), id.CampaignID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	// 内部计分账本没有成员级分数：队伍即账号，按约定展示名精确匹配。
+	// Missing/non-scoring seats retain an explicit identity without an invented rank.
 	name := "[" + id.CampaignID + "] " + id.TeamID
-	result := contestantScore{Name: name, Pos: 0, Score: 0}
+	result := contestantScore{Name: name, CampaignID: id.CampaignID, TeamID: id.TeamID, Pos: 0, Score: 0}
 	for _, st := range standings {
-		if st.Name == name {
-			result = contestantScore{Name: st.Name, Pos: st.Pos, Score: st.Score}
+		if st.CampaignID == id.CampaignID && st.TeamID == id.TeamID {
+			result = contestantScore{Name: st.TeamName, TeamName: st.TeamName, CampaignID: st.CampaignID, TeamID: st.TeamID, Pos: st.Pos, Score: st.Score}
 			break
 		}
 	}
@@ -105,7 +103,7 @@ func (s *Server) handleContestantScoreboard(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	standings, err := s.scoreboard.Standings(r.Context())
+	standings, err := s.scoreboard.Standings(r.Context(), id.CampaignID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -116,22 +114,12 @@ func (s *Server) handleContestantScoreboard(w http.ResponseWriter, r *http.Reque
 // handleContestantScoreboardHistory returns the logged-in team's campaign
 // score trend (per-team cumulative-score series), filtered to this campaign.
 func (s *Server) handleContestantScoreboardHistory(w http.ResponseWriter, r *http.Request) {
-	id := contestantFrom(r.Context())
-	if s.scoreboard == nil {
-		return
-	}
-
-	standings, err := s.scoreboard.Standings(r.Context())
+	out, err := s.readScoreboardSnapshot(r.Context(), contestantFrom(r.Context()).CampaignID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, 503, errors.New("scoreboard unavailable"))
 		return
 	}
-	series, err := s.buildScoreboardHistory(r.Context(), standings, id.CampaignID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, scoreboardHistory{Series: series})
+	writeJSON(w, 200, scoreboardHistory{Series: out.Series})
 }
 
 // handleContestantActivate delegates the authenticated switch to its application use case.
