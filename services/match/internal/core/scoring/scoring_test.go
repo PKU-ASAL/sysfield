@@ -19,3 +19,18 @@ func TestFixedIsStable(t *testing.T) {
 		}
 	}
 }
+
+func TestExponentialPolicy(t *testing.T) {
+	p := Policy{Mode: "locked_exponential", MinimumPercent: 90, HalfLifeTeams: 5}
+	for n, want := range map[int]int{0: 100, 5: 95, 10: 93, 1000: 90} {
+		got, err := p.Award(100, n)
+		if err != nil || got.Score != want {
+			t.Fatalf("n=%d got=%v err=%v", n, got, err)
+		}
+	}
+	for _, bad := range []Policy{{Mode: "unknown"}, {Mode: "locked_exponential", MinimumPercent: 101, HalfLifeTeams: 5}, {Mode: "locked_exponential", MinimumPercent: 90}, {Mode: "fixed", MinimumPercent: 90}} {
+		if _, err := bad.Normalize(); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+}

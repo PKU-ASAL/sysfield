@@ -186,19 +186,32 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 		}
 		return audit(scoring.Result{Status: "incorrect"}, foreign)
 	}
-	// Current rule is fixed until a scenario declares a decay policy.
-	var eventID int64
-	keyName := assignmentID + ":" + flag
-	err = tx.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at,metadata) VALUES($1,$2,$3,'flag',$4,now(),jsonb_build_object('generation',$5::int,'match_id',$6::text,'red_seat_id',$7::text)) RETURNING id`, campaignID, assignmentID, keyName, points, generation, matchID, redSeatID).Scan(&eventID)
+	// Check the immutable lineage award before acquiring the shared objective lock.
+	var previous int
+	err = tx.QueryRow(ctx, `SELECT awarded_score FROM score_awards WHERE progress_root=(SELECT progress_root FROM assignments WHERE id=$1) AND objective_key=$2`, assignmentID, flag).Scan(&previous)
+	if err == nil {
+		return audit(scoring.Result{Status: "already_solved", AwardedScore: previous}, "")
+	}
+	if err != pgx.ErrNoRows {
+		return scoring.Result{}, err
+	}
+	basePoints := points
+	points, solveOrder, awardTime, err := lockedFlagAward(ctx, tx, campaignID, assignmentID, teamID, flag, basePoints)
 	if err != nil {
 		return scoring.Result{}, err
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,awarded_at,match_id,red_seat_id) VALUES($1,$2,$3,$4,$5,'flag',$6,now(),$7,$8) ON CONFLICT DO NOTHING`, eventID, campaignID, assignmentID, teamID, keyName, points, matchID, redSeatID)
+	var eventID int64
+	keyName := assignmentID + ":" + flag
+	err = tx.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at,metadata) VALUES($1,$2,$3,'flag',$4,$8,jsonb_build_object('generation',$5::int,'match_id',$6::text,'red_seat_id',$7::text,'solve_order',$9::int,'scoring_policy',(SELECT scoring_policy FROM campaigns WHERE id=$1))) RETURNING id`, campaignID, assignmentID, keyName, basePoints, generation, matchID, redSeatID, awardTime, solveOrder).Scan(&eventID)
+	if err != nil {
+		return scoring.Result{}, err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,awarded_at,match_id,red_seat_id) VALUES($1,$2,$3,$4,$5,'flag',$6,$9,$7,$8) ON CONFLICT DO NOTHING`, eventID, campaignID, assignmentID, teamID, keyName, points, matchID, redSeatID, awardTime)
 	if err != nil {
 		return scoring.Result{}, err
 	}
 	if tag.RowsAffected() == 0 {
-		return audit(scoring.Result{Status: "already_solved", AwardedScore: points}, "")
+		return scoring.Result{}, errors.New("award conflict after objective accounting")
 	}
 	return audit(scoring.Result{Status: "correct", ScoreDelta: points, AwardedScore: points}, "")
 }

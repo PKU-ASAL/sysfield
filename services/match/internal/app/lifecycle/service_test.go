@@ -4,6 +4,7 @@ import (
 	"context"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	scoring "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scoring"
 	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
@@ -31,7 +32,7 @@ func (r *repo) UpdateCampaignState(_ context.Context, _ string, state campaign.S
 	r.c.Version++
 	return true, nil
 }
-func (r *repo) OpenCampaign(_ context.Context, _ string, _ int64, deadline time.Time) (bool, error) {
+func (r *repo) OpenCampaign(_ context.Context, _ string, _ int64, deadline time.Time, policy ...scoring.Policy) (bool, error) {
 	if r.race {
 		r.race = false
 		r.c.State = campaign.StateArchived
@@ -127,4 +128,21 @@ func TestOpenArchiveAndExpiryShareCampaignBarrier(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.Expire(t.Context())
 	require.NoError(t, err)
+}
+
+func TestOpenPolicyFrozenAndRetryMustMatch(t *testing.T) {
+	policy := scoring.Policy{Mode: "locked_exponential", MinimumPercent: 90, HalfLifeTeams: 5}
+	r := &repo{c: campaign.Campaign{State: campaign.StateCommitted, WindowCloseAt: time.Now().Add(time.Hour)}}
+	service := New(r, time.Now, time.Minute)
+	_, err := service.Open(t.Context(), "c", policy)
+	require.NoError(t, err)
+	// Model the repository's committed snapshot when retrying.
+	r.c.ScoringPolicy = campaign.ScoringPolicy(policy)
+	_, err = service.Open(t.Context(), "c", policy)
+	require.NoError(t, err)
+	_, err = service.Open(t.Context(), "c", scoring.Policy{Mode: "fixed"})
+	require.ErrorIs(t, err, ErrConflict)
+	_, err = service.Open(t.Context(), "c")
+	require.NoError(t, err)
+	require.Equal(t, 1, r.writes)
 }

@@ -17,6 +17,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
+	corescoring "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scoring"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
@@ -27,7 +28,7 @@ func scenarioChangeVersion(t *testing.T, pool *pgxpool.Pool, cid string) int64 {
 	require.NoError(t, pool.QueryRow(t.Context(), `SELECT version FROM campaigns WHERE id=$1`, cid).Scan(&v))
 	return v
 }
-func scenarioChangeCampaign(t *testing.T, mode campaign.Mode) (*pgxpool.Pool, *buildcampaign.UseCase, string, []string, []string, []byte) {
+func scenarioChangeCampaign(t *testing.T, mode campaign.Mode, policies ...corescoring.Policy) (*pgxpool.Pool, *buildcampaign.UseCase, string, []string, []string, []byte) {
 	t.Helper()
 	pool := testPool(t)
 	ctx := t.Context()
@@ -61,7 +62,7 @@ func scenarioChangeCampaign(t *testing.T, mode campaign.Mode) (*pgxpool.Pool, *b
 			matches = append(matches, campaign.DeriveOffensiveMatchID(cid, red))
 		}
 	}
-	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='open' WHERE id=$1`, cid)
+	_, err = store.OpenCampaign(ctx, cid, scenarioChangeVersion(t, pool, cid), time.Now().Add(time.Hour), policies...)
 	require.NoError(t, err)
 	return pool, usecase, cid, revisions, matches, key
 }
@@ -158,7 +159,7 @@ func installFailingEventTrigger(t *testing.T, pool *pgxpool.Pool, id string) {
 func TestScenarioReimportProgressAndScores(t *testing.T) {
 	for _, policy := range []string{"restore", "fresh"} {
 		t.Run(policy, func(t *testing.T) {
-			pool, u, cid, revs, matches, key := scenarioChangeCampaign(t, campaign.ModeOffensive)
+			pool, u, cid, revs, matches, key := scenarioChangeCampaign(t, campaign.ModeOffensive, corescoring.Policy{Mode: "locked_exponential", MinimumPercent: 90, HalfLifeTeams: 5})
 			ctx := t.Context()
 			repo := postgres.NewAssignmentRepository(pool)
 			out, err := u.ImportScenarios(ctx, key, buildcampaign.ScenarioChange{CampaignID: cid, ExpectedVersion: scenarioChangeVersion(t, pool, cid), IdempotencyKey: "import", Policy: "restore", Scenarios: []buildcampaign.ScenarioInput{{RevisionID: revs[1]}}, MatchIDs: matches[:1]})
@@ -225,6 +226,9 @@ func TestScenarioReimportProgressAndScores(t *testing.T) {
 			totals, err = scores.TeamScores(ctx, cid)
 			require.NoError(t, err)
 			require.Equal(t, 100, totals[team])
+			var solves int
+			require.NoError(t, pool.QueryRow(ctx, `SELECT solves FROM scoring_objective_counters WHERE campaign_id=$1 AND revision_id=$2 AND objective_key='flag'`, cid, revs[1]).Scan(&solves))
+			require.Equal(t, 1, solves)
 			if policy == "restore" {
 				_, err = u.RetireScenario(ctx, buildcampaign.ScenarioChange{CampaignID: cid, ExpectedVersion: imported.Version, IdempotencyKey: "retire-again", RevisionID: revs[1], Policy: "hide"})
 				require.NoError(t, err)

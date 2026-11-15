@@ -49,6 +49,11 @@ export interface CampaignScenario {
 }
 
 export interface CampaignDetail {
+  scoring_policy?: {
+    mode: "fixed" | "locked_exponential";
+    minimum_percent: number;
+    half_life_teams: number;
+  };
   version: number;
   retired_scenarios: (CampaignScenario & {
     cleanup_state: "pending" | "complete";

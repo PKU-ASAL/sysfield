@@ -1,5 +1,6 @@
+import { OpenCampaignDialog } from "./open-dialog";
 import { ActionConfirmation } from "../../components/action-confirmation";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Plus, MoreHorizontal, LoaderCircle } from "lucide-react";
 import { adminApi } from "../../lib/api";
@@ -69,24 +70,8 @@ export function CampaignListPage() {
   const archivedCount =
     resource.data?.campaigns.filter((campaign) => campaign.state === "archived")
       .length ?? 0;
+  const [opening, setOpening] = useState<{ id: string; name: string }>();
   const refresh = resource.refresh;
-  const campaignAction = useCallback(
-    async (id: string, action: "open" | "archive") => {
-      try {
-        await adminApi.post(
-          `/v1/campaigns/${encodeURIComponent(id)}/${action}`,
-        );
-        refresh();
-        notify(action === "open" ? "开赛已受理" : "归档已受理");
-      } catch (error) {
-        notify(
-          error instanceof Error ? error : new Error(String(error)),
-          "error",
-        );
-      }
-    },
-    [refresh],
-  );
   const columns = useMemo<
     ColumnDef<CampaignList["campaigns"][number], unknown>[]
   >(
@@ -155,7 +140,9 @@ export function CampaignListPage() {
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   disabled={row.original.state !== "committed"}
-                  onClick={() => void campaignAction(row.original.id, "open")}
+                  onClick={() =>
+                    setOpening({ id: row.original.id, name: row.original.name })
+                  }
                 >
                   开赛
                 </DropdownMenuItem>
@@ -184,7 +171,7 @@ export function CampaignListPage() {
         ),
       },
     ],
-    [campaignAction],
+    [],
   );
 
   return (
@@ -251,6 +238,13 @@ export function CampaignListPage() {
           }}
         />
       )}
+      {opening && (
+        <OpenCampaignDialog
+          {...opening}
+          onClose={() => setOpening(undefined)}
+          onOpened={refresh}
+        />
+      )}
       <ArchiveExportDialog
         key={exportCampaignID ?? "closed"}
         campaignID={exportCampaignID}
@@ -261,6 +255,7 @@ export function CampaignListPage() {
 }
 export function OverviewPage() {
   const { campaign: c, refresh } = useCampaign();
+  const [opening, setOpening] = useState(false);
   const resource = useResource(
     `assignments:${c.id}`,
     () =>
@@ -281,6 +276,17 @@ export function OverviewPage() {
       description={`${c.name} · ${c.id}`}
       actions={
         <>
+          {opening && (
+            <OpenCampaignDialog
+              id={c.id}
+              name={c.name}
+              onClose={() => setOpening(false)}
+              onOpened={() => {
+                refresh();
+                resource.refresh();
+              }}
+            />
+          )}
           <Badge
             variant={
               (CAMPAIGN_STATE[c.state] ?? { variant: "info" as const }).variant
@@ -292,12 +298,7 @@ export function OverviewPage() {
             }
           </Badge>
           {c.state === "committed" && (
-            <Confirm
-              label="开赛"
-              title={`开始 ${c.name}？`}
-              description="开赛后将开始准备环境，就绪状态会持续更新。"
-              action={() => act("open")}
-            />
+            <Button onClick={() => setOpening(true)}>开赛</Button>
           )}{" "}
           {["open", "committed", "closed"].includes(c.state) && (
             <Confirm

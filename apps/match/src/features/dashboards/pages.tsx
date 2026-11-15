@@ -20,6 +20,18 @@ import { adminApi } from "../../lib/api";
 import { matchLabel } from "../../lib/format";
 import type { AssignmentList, MatchList } from "../../types";
 
+function CampaignScoringPolicy() {
+  const { campaign } = useCampaign();
+  if (campaign.state === "draft" || campaign.state === "committed") return null;
+  const policy = campaign.scoring_policy;
+  return (
+    <p className="text-sm text-muted-foreground">
+      {policy?.mode === "locked_exponential"
+        ? `计分策略：解出时锁分 · 最低 ${policy.minimum_percent}% · 每 ${policy.half_life_teams} 队半衰 · 四舍五入`
+        : "计分策略：固定分"}
+    </p>
+  );
+}
 function CampaignNextStep() {
   const { campaign } = useCampaign();
   const assignments = useResource(
@@ -91,7 +103,12 @@ export function DashboardEntry({
         id ? "当前比赛的队伍成绩与得分趋势。" : "查看各场比赛的成绩与趋势。"
       }
     >
-      {id && kind === "scoreboard" && <CampaignNextStep />}
+      {id && kind === "scoreboard" && (
+        <>
+          <CampaignScoringPolicy />
+          <CampaignNextStep />
+        </>
+      )}
       {id ? (
         <Tabs.Root defaultValue="scores">
           <Tabs.List aria-label="比赛概览视图" className="flex gap-2">
