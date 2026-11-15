@@ -22,6 +22,7 @@ test("background roster refresh disables export until current team details arriv
             id: "team-a",
             name: reads > 1 ? "更新队名" : "第一队",
             email: "a@example.com",
+            activated: false,
           },
         ],
       },
@@ -29,7 +30,10 @@ test("background roster refresh disables export until current team details arriv
   });
   await page.clock.install();
   await page.goto("/admin/campaigns/l1/participants");
-  const exportButton = page.getByRole("button", { name: "导出名单与邀请" });
+  const exportButton = page.getByRole("button", { name: /导出激活链接/ });
+  await page
+    .getByRole("checkbox", { name: "选择 第一队", exact: true })
+    .check();
   await expect(exportButton).toBeEnabled();
   await page.clock.fastForward(16000);
   await expect.poll(() => reads).toBe(2);
@@ -105,28 +109,51 @@ test("preview creates nothing; import returns hidden invitations to the roster a
       }),
     ),
   ).not.toContain("test-invite");
-  await page.getByPlaceholder("筛选队伍名称").fill("队伍1");
+  let batches = 0;
+  await page.route("**/v1/campaigns/l1/teams/invitations", (r) => {
+    const ids = r.request().postDataJSON().team_ids as string[];
+    batches++;
+    return r.fulfill({
+      json: {
+        issued: teams
+          .filter((t) => ids.includes(t.id))
+          .map((t) => ({
+            team_id: t.id,
+            name: t.name,
+            email: t.email,
+            invitation: `batch-${batches}-${t.id}`,
+            expires_at: "2099-01-01T00:00:00Z",
+          })),
+        skipped: [],
+      },
+    });
+  });
+  await page.getByRole("button", { name: /选择全部筛选结果/ }).click();
   const pending = page.waitForEvent("download");
-  await page.getByRole("button", { name: "导出名单与邀请" }).click();
-  const download = await pending;
-  const csv = await readFile((await download.path())!, "utf8");
-  expect(csv).toContain("队伍ID,队伍名,邮箱,激活邀请链接\r\n");
+  await page.getByRole("button", { name: /导出激活链接/ }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "确认", exact: true })
+    .click();
+  const csv = await readFile((await (await pending).path())!, "utf8");
+  expect(csv).toContain("队伍ID,队伍名,邮箱,激活邀请链接");
   expect(csv).toContain('"\'=SUM(1,2)","a""b@example.com"');
-  expect(csv).toContain(
-    "t-13,队伍13,,http://127.0.0.1:4179/auth/activate#invitation=test-invite-t-13",
-  );
+  expect(csv).toContain("batch-1-t-13");
+  expect(csv).not.toContain("test-invite");
   expect(writes).toBe(1);
   await page.reload();
-  await expect(page.getByText("原链接不可读取").first()).toBeVisible();
+  await page.getByPlaceholder("筛选队伍名称").fill("队伍1");
+  await page.getByRole("button", { name: /选择全部筛选结果/ }).click();
   const afterReload = page.waitForEvent("download");
-  await page.getByRole("button", { name: "导出名单与邀请" }).click();
-  const emptyCsv = await readFile((await (await afterReload).path())!, "utf8");
-  expect(emptyCsv).not.toContain("test-invite");
-  expect(emptyCsv).toContain("t-13,队伍13,,\r\n");
-  await expect(
-    page.getByRole("status").filter({ hasText: "14 支队伍的邀请链接不可获取" }),
-  ).toBeVisible();
-  expect(writes).toBe(1);
+  await page.getByRole("button", { name: /导出激活链接/ }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "确认", exact: true })
+    .click();
+  const second = await readFile((await (await afterReload).path())!, "utf8");
+  expect(second).toContain("batch-2-t-13");
+  expect(second).not.toContain("t-0,");
+  expect(batches).toBe(2);
 });
 
 test("partial import keeps successful invitations; leaving the roster discards them", async ({
@@ -215,7 +242,12 @@ test("export waits for the imported roster and preserves invitations across a fa
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const added = { id: "team-b", name: "第二队", email: "b@example.com" };
+  const added = {
+    id: "team-b",
+    name: "第二队",
+    email: "b@example.com",
+    activated: false,
+  };
   await page.route("**/v1/campaigns/l1", async (r) => {
     if (imported && failRefresh) {
       await gate;
@@ -249,7 +281,7 @@ test("export waits for the imported roster and preserves invitations across a fa
   await expect(page.getByRole("dialog", { name: "批量导入队伍" })).toHaveCount(
     0,
   );
-  const exportButton = page.getByRole("button", { name: "导出名单与邀请" });
+  const exportButton = page.getByRole("button", { name: /导出激活链接/ });
   await expect(exportButton).toBeDisabled();
   release();
   await expect(
@@ -258,10 +290,33 @@ test("export waits for the imported roster and preserves invitations across a fa
   await expect(exportButton).toBeDisabled();
   await page.getByRole("button", { name: "重试", exact: true }).click();
   await expect(page.getByRole("cell", { name: "b@example.com" })).toBeVisible();
+  await page
+    .getByRole("checkbox", { name: "选择 第二队", exact: true })
+    .check();
   await expect(exportButton).toBeEnabled();
+  await page.route("**/v1/campaigns/l1/teams/invitations", (r) =>
+    r.fulfill({
+      json: {
+        issued: [
+          {
+            team_id: "team-b",
+            name: "第二队",
+            email: "b@example.com",
+            invitation: "fresh-invite",
+            expires_at: "2099-01-01T00:00:00Z",
+          },
+        ],
+        skipped: [],
+      },
+    }),
+  );
   const download = page.waitForEvent("download");
   await exportButton.click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "确认", exact: true })
+    .click();
   expect(await readFile((await (await download).path())!, "utf8")).toContain(
-    "team-b,第二队,b@example.com,http://127.0.0.1:4179/auth/activate#invitation=retained-invite",
+    "fresh-invite",
   );
 });
