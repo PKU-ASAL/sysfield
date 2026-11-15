@@ -22,9 +22,11 @@ test("campaign scoreboard excludes other campaigns and reports failed refresh", 
   page,
 }) => {
   await mock(page);
-  await page.route("**/v1/scoreboard", (route) =>
+  await page.route(/\/v1\/scoreboard\/snapshot(?:\?.*)?$/, (route) =>
     route.fulfill({
       json: {
+        snapshot_at: "2026-11-15T00:00:00Z",
+        campaign_id: "l1",
         standings: [
           {
             pos: 1,
@@ -41,12 +43,6 @@ test("campaign scoreboard excludes other campaigns and reports failed refresh", 
             members: [],
           },
         ],
-      },
-    }),
-  );
-  await page.route("**/v1/scoreboard/history", (route) =>
-    route.fulfill({
-      json: {
         series: [
           {
             name: "本场队伍",
@@ -65,7 +61,7 @@ test("campaign scoreboard excludes other campaigns and reports failed refresh", 
     page.getByRole("cell", { name: "其他比赛队伍", exact: true }),
   ).toHaveCount(0);
   await expect(page.locator('[data-slot="chart"]')).toBeVisible();
-  await page.route("**/v1/scoreboard", (route) =>
+  await page.route(/\/v1\/scoreboard\/snapshot(?:\?.*)?$/, (route) =>
     route.fulfill({ status: 503, json: { error: "暂不可用" } }),
   );
   await page.getByRole("button", { name: "刷新", exact: true }).click();
@@ -125,9 +121,11 @@ for (const width of [375, 768, 1440]) {
           score: i * (20 + index * 15),
         })),
       }));
-      await page.route("**/v1/scoreboard", (route) =>
+      await page.route(/\/v1\/scoreboard\/snapshot(?:\?.*)?$/, (route) =>
         route.fulfill({
           json: {
+            snapshot_at: "2026-11-15T00:00:00Z",
+            campaign_id: "l1",
             standings: series.map((s, i) => ({
               pos: i + 1,
               name: s.name,
@@ -135,11 +133,9 @@ for (const width of [375, 768, 1440]) {
               score: s.points[7].score,
               members: [],
             })),
+            series,
           },
         }),
-      );
-      await page.route("**/v1/scoreboard/history", (route) =>
-        route.fulfill({ json: { series } }),
       );
       await page.route("**/v1/sla?**", (route) =>
         route.fulfill({
@@ -207,12 +203,12 @@ test("a team with only a final sample remains visible in a mixed chart", async (
   page,
 }) => {
   await mock(page);
-  await page.route("**/v1/scoreboard", (route) =>
-    route.fulfill({ json: { standings: [] } }),
-  );
-  await page.route("**/v1/scoreboard/history", (route) =>
+  await page.route(/\/v1\/scoreboard\/snapshot(?:\?.*)?$/, (route) =>
     route.fulfill({
       json: {
+        snapshot_at: "2026-11-15T00:00:00Z",
+        campaign_id: "l1",
+        standings: [],
         series: [
           {
             name: "持续得分队",

@@ -188,31 +188,31 @@ test("partial import keeps successful invitations; leaving the roster discards t
   await expect(page.getByText(/partial-invite/)).toHaveCount(0);
 });
 
-test("administrator standings and trend resolve team IDs to current roster names", async ({
+test("administrator standings and trend use explicit server team names", async ({
   page,
 }) => {
   await mock(page);
-  await page.route("**/v1/scoreboard", (r) =>
-    r.fulfill({
+  await page.route(/\/v1\/scoreboard\/snapshot(?:\?.*)?$/, (route) =>
+    route.fulfill({
       json: {
+        snapshot_at: "2026-11-15T00:00:00Z",
+        campaign_id: "l1",
         standings: [
           {
             pos: 1,
-            name: "[l1] team-a",
+            name: "第一队",
+            team_id: "team-a",
+            team_name: "第一队",
             campaign_id: "l1",
             score: 10,
             members: [],
           },
         ],
-      },
-    }),
-  );
-  await page.route("**/v1/scoreboard/history", (r) =>
-    r.fulfill({
-      json: {
         series: [
           {
-            name: "[l1] team-a",
+            name: "第一队",
+            team_id: "team-a",
+            team_name: "第一队",
             campaign_id: "l1",
             points: [{ t: 1700000000, score: 10 }],
           },

@@ -19,7 +19,7 @@ import (
 //
 // 本测试在修复前必须被 -race 判定为 DATA RACE 而失败，修复后必须通过。
 func TestInternalScoreboardBuildStandingsIsRaceFree(t *testing.T) {
-	s := &InternalScoreboard{ids: map[int]string{}}
+	s := &InternalScoreboard{}
 	rows := []postgres.Standing{
 		{TeamID: "cf-1:team-a", Score: 10},
 		{TeamID: "cf-1:team-b", Score: 20},

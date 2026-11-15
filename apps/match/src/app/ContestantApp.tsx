@@ -92,9 +92,9 @@ function ContestantShell({ logout }: { logout: () => void }) {
               {[
                 { path: "announcements", label: "公告", icon: Bell },
                 { path: "challenges", label: "我的对局", icon: BookOpen },
+                { path: "scoreboard", label: "排行榜", icon: Trophy },
                 ...(hasRedSeat
                   ? [
-                      { path: "scoreboard", label: "排行榜", icon: Trophy },
                       {
                         path: "availability",
                         label: "服务状态",
@@ -192,19 +192,12 @@ function ContestantShell({ logout }: { logout: () => void }) {
                 <Route
                   path="campaigns/:id/scoreboard"
                   element={
-                    hasRedSeat ? (
-                      <Page
-                        title="排行榜"
-                        description="本场比赛的队伍成绩与趋势。"
-                      >
-                        <ScoreboardView
-                          contestant
-                          campaignId={me.campaign_id}
-                        />
-                      </Page>
-                    ) : (
-                      <Navigate replace to={`${base}/challenges`} />
-                    )
+                    <Page
+                      title="排行榜"
+                      description="本场比赛的队伍成绩与趋势。"
+                    >
+                      <ScoreboardView contestant campaignId={me.campaign_id} />
+                    </Page>
                   }
                 />
                 <Route

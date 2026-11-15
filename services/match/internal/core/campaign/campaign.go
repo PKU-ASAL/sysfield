@@ -52,7 +52,15 @@ func (s State) CanTransitionTo(next State) bool {
 	return false
 }
 
+// ScoringPolicy is frozen campaign configuration; calculation belongs to scoring.
+type ScoringPolicy struct {
+	Mode           string `json:"mode"`
+	MinimumPercent int    `json:"minimum_percent"`
+	HalfLifeTeams  int    `json:"half_life_teams"`
+}
+
 type Campaign struct {
+	ScoringPolicy ScoringPolicy
 	ID            string
 	Mode          Mode
 	Name          string

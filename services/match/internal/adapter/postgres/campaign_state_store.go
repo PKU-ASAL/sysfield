@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	scoring "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scoring"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
@@ -26,10 +28,10 @@ func (s *CampaignRepository) GetCampaign(ctx context.Context, campaignID string)
 		state, mode string
 	)
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, state, mode, disclosure, window_open_at, window_close_at, max_teams, reset_max, reset_cooldown_seconds, version
+		SELECT id, name, state, mode, disclosure, window_open_at, window_close_at, max_teams, reset_max, reset_cooldown_seconds, version, scoring_policy
 		FROM campaigns
 		WHERE id = $1
-	`, campaignID).Scan(&c.ID, &c.Name, &state, &mode, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.MaxTeams, &c.ResetMax, &c.ResetCooldownSeconds, &version)
+	`, campaignID).Scan(&c.ID, &c.Name, &state, &mode, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.MaxTeams, &c.ResetMax, &c.ResetCooldownSeconds, &version, &c.ScoringPolicy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return campaign.Campaign{}, 0, campaign.ErrNotFound
 	}
@@ -83,12 +85,27 @@ func (s *CampaignRepository) UpdateCampaignState(ctx context.Context, campaignID
 // OpenCampaign makes the lifecycle transition and starts readiness clocks in
 // one statement. Only active, non-terminal assignments are re-armed; inactive
 // assignments receive a fresh deadline when a contestant activates them.
-func (s *CampaignRepository) OpenCampaign(ctx context.Context, campaignID string, expectedVersion int64, readyDeadline time.Time) (bool, error) {
+func (s *CampaignRepository) OpenCampaign(ctx context.Context, campaignID string, expectedVersion int64, readyDeadline time.Time, policies ...scoring.Policy) (bool, error) {
+	policy := scoring.Policy{}
+	if len(policies) > 1 {
+		return false, scoring.ErrInvalidEvent
+	}
+	if len(policies) == 1 {
+		policy = policies[0]
+	}
+	policy, err := policy.Normalize()
+	if err != nil {
+		return false, err
+	}
+	raw, err := json.Marshal(policy)
+	if err != nil {
+		return false, err
+	}
 	var opened bool
-	err := s.pool.QueryRow(ctx, `
+	err = s.pool.QueryRow(ctx, `
 		WITH opened AS (
 			UPDATE campaigns
-			SET state = 'open', version = version + 1
+			SET state = 'open', version = version + 1, scoring_policy=$4::jsonb
 			WHERE id = $1 AND version = $2 AND state = 'committed'
 			RETURNING id, window_close_at
 		), rearmed AS (
@@ -99,7 +116,7 @@ func (s *CampaignRepository) OpenCampaign(ctx context.Context, campaignID string
 			RETURNING a.id
 		)
 		SELECT EXISTS(SELECT 1 FROM opened)
-	`, campaignID, expectedVersion, readyDeadline).Scan(&opened)
+	`, campaignID, expectedVersion, readyDeadline, raw).Scan(&opened)
 	if err != nil {
 		return false, fmt.Errorf("postgres: open campaign %s: %w", campaignID, err)
 	}

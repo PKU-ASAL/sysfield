@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/provision"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"time"
 )
@@ -233,19 +234,20 @@ type campaignScenario struct {
 // campaignDetail is the body of GET /v1/campaigns/{id}: the campaign row plus
 // its frozen team and scenario rosters.
 type campaignDetail struct {
-	Version              int64              `json:"version"`
-	RetiredScenarios     []retiredScenario  `json:"retired_scenarios"`
-	ResetMax             int                `json:"reset_max"`
-	ResetCooldownSeconds int                `json:"reset_cooldown_seconds"`
-	ID                   string             `json:"id"`
-	Name                 string             `json:"name"`
-	State                string             `json:"state"`
-	Mode                 string             `json:"mode"`
-	Disclosure           string             `json:"disclosure"`
-	WindowOpenAt         time.Time          `json:"window_open_at"`
-	WindowCloseAt        time.Time          `json:"window_close_at"`
-	Teams                []campaignTeam     `json:"teams"`
-	Scenarios            []campaignScenario `json:"scenarios"`
+	ScoringPolicy        campaign.ScoringPolicy `json:"scoring_policy"`
+	Version              int64                  `json:"version"`
+	RetiredScenarios     []retiredScenario      `json:"retired_scenarios"`
+	ResetMax             int                    `json:"reset_max"`
+	ResetCooldownSeconds int                    `json:"reset_cooldown_seconds"`
+	ID                   string                 `json:"id"`
+	Name                 string                 `json:"name"`
+	State                string                 `json:"state"`
+	Mode                 string                 `json:"mode"`
+	Disclosure           string                 `json:"disclosure"`
+	WindowOpenAt         time.Time              `json:"window_open_at"`
+	WindowCloseAt        time.Time              `json:"window_close_at"`
+	Teams                []campaignTeam         `json:"teams"`
+	Scenarios            []campaignScenario     `json:"scenarios"`
 }
 
 // verifyFlagResult is components/schemas/VerifyFlagResult. The three owner
@@ -322,14 +324,15 @@ type scoreboardMember struct {
 	Score int    `json:"score"`
 }
 
-// scoreboardEntry is one team's scoreboard row. CampaignID is parsed from the
-// team's "[campaign_id] name" convention so the frontend can filter without a
-// second lookup.
+// scoreboardEntry carries explicit identities and the current display name.
 type scoreboardEntry struct {
 	Pos        int                `json:"pos"`
 	Name       string             `json:"name"`
 	CampaignID string             `json:"campaign_id"`
+	TeamID     string             `json:"team_id"`
+	TeamName   string             `json:"team_name"`
 	Score      int                `json:"score"`
+	ReachedAt  *time.Time         `json:"reached_at,omitempty"`
 	Members    []scoreboardMember `json:"members"`
 }
 
@@ -349,6 +352,8 @@ type scorePoint struct {
 type scoreSeries struct {
 	Name       string       `json:"name"`
 	CampaignID string       `json:"campaign_id"`
+	TeamID     string       `json:"team_id"`
+	TeamName   string       `json:"team_name"`
 	Points     []scorePoint `json:"points"`
 }
 
@@ -469,9 +474,12 @@ type contestantMe struct {
 // contestantScore is one team's scoreboard row, filtered for the contestant's
 // own team.
 type contestantScore struct {
-	Name  string `json:"name"`
-	Pos   int    `json:"pos"`
-	Score int    `json:"score"`
+	Name       string `json:"name"`
+	CampaignID string `json:"campaign_id"`
+	TeamID     string `json:"team_id"`
+	TeamName   string `json:"team_name"`
+	Pos        int    `json:"pos"`
+	Score      int    `json:"score"`
 }
 
 // packageResult is the body of the contestant-package endpoints: the WireGuard

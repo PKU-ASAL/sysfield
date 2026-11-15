@@ -1,11 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
-import type {
-  CampaignList,
-  CampaignDetail,
-  ScoreboardHistory,
-  ScoreboardList,
-} from "../../types";
+import type { CampaignList, ScoreboardSnapshot } from "../../types";
 import {
   Card,
   CardContent,
@@ -38,13 +33,11 @@ export default function ScoreboardView({
   const client = api;
   const endpoint = contestant ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
   const filter = campaignId ?? params.get("campaign") ?? "";
-  const standings = useResource(
-    `standings:${contestant ? "contestant" : "admin"}:${filter}`,
-    () => client.get<ScoreboardList>(endpoint),
-  );
-  const history = useResource(
-    `history:${contestant ? "contestant" : "admin"}:${filter}`,
-    () => client.get<ScoreboardHistory>(`${endpoint}/history`),
+  const query =
+    !contestant && filter ? `?campaign_id=${encodeURIComponent(filter)}` : "";
+  const snapshot = useResource(
+    `scoreboard-snapshot:${contestant ? "contestant" : "admin"}:${filter}`,
+    () => client.get<ScoreboardSnapshot>(`${endpoint}/snapshot${query}`),
   );
   const campaignContext = useOptionalCampaign();
   const campaigns = useResource(
@@ -54,108 +47,77 @@ export default function ScoreboardView({
         ? Promise.resolve({ campaigns: [] } as CampaignList)
         : api.get<CampaignList>("/v1/campaigns"),
   );
-  const rosterIDs = filter
-    ? [filter]
-    : (campaigns.data?.campaigns ?? []).map((c) => c.id);
-  const roster = useResource(
-    `scoreboard-roster:${contestant ? "contestant" : "admin"}:${campaignContext?.campaign.id ?? ""}:${JSON.stringify(rosterIDs)}`,
-    async () => {
-      if (contestant || campaignContext) return [] as CampaignDetail[];
-      return Promise.all(
-        rosterIDs.map((id) =>
-          api.get<CampaignDetail>(`/v1/campaigns/${encodeURIComponent(id)}`),
-        ),
-      );
-    },
-  );
-  const campaignRosters = campaignContext
-    ? [campaignContext.campaign]
-    : (roster.data ?? []);
-  const names = new Map<string, string>(
-    campaignRosters.flatMap((c) =>
-      c.teams.map((t) => [`[${c.id}] ${t.id}`, t.name || t.id] as const),
-    ),
-  );
-  const displayName = (name: string) => names.get(name) ?? name;
-  const filtered = (standings.data?.standings ?? []).filter(
+  const filtered = (snapshot.data?.standings ?? []).filter(
     (s) => !filter || s.campaign_id === filter,
   );
-  const series = (history.data?.series ?? [])
+  const series = (snapshot.data?.series ?? [])
     .filter((s) => !filter || s.campaign_id === filter)
-    .map((s) => ({ ...s, name: displayName(s.name) }));
+    .map((s) => ({ ...s, name: s.team_name || s.name }));
   const refresh = () => {
-    standings.refresh();
-    history.refresh();
-    roster.refresh();
+    snapshot.refresh();
     campaigns.refresh();
-    campaignContext?.refresh();
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <Card>
-        <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
-            <CardTitle>得分趋势</CardTitle>
-            <CardDescription>
-              队伍累计得分，悬停或使用方向键查看。
-            </CardDescription>
-          </div>
-          <CardAction className="flex flex-wrap items-center gap-3">
-            {!campaignId && (
-              <ResourceState resource={campaigns}>
-                <Choice
-                  label="筛选比赛"
-                  value={filter}
-                  onChange={(value) =>
-                    setParams(value ? { campaign: value } : {})
-                  }
-                  options={[
-                    { value: "", label: "全部比赛" },
-                    ...(campaigns.data?.campaigns ?? []).map((c) => ({
-                      value: c.id,
-                      label: c.name || c.id,
-                    })),
-                  ]}
-                />
-              </ResourceState>
-            )}
-            <Refresh
-              resource={{
-                refreshing: standings.refreshing || history.refreshing,
-                updated: standings.updated,
-                refresh,
-              }}
-            />
-          </CardAction>
-        </CardHeader>
-        <CardContent>
-          <ResourceState resource={history}>
+    <ResourceState resource={snapshot}>
+      <div className="flex min-w-0 flex-col gap-4">
+        <Card>
+          <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <CardTitle>得分趋势</CardTitle>
+              <CardDescription>
+                队伍累计得分，悬停或使用方向键查看。
+              </CardDescription>
+            </div>
+            <CardAction className="flex flex-wrap items-center gap-3">
+              {!campaignId && (
+                <ResourceState resource={campaigns}>
+                  <Choice
+                    label="筛选比赛"
+                    value={filter}
+                    onChange={(value) =>
+                      setParams(value ? { campaign: value } : {})
+                    }
+                    options={[
+                      { value: "", label: "全部比赛" },
+                      ...(campaigns.data?.campaigns ?? []).map((c) => ({
+                        value: c.id,
+                        label: c.name || c.id,
+                      })),
+                    ]}
+                  />
+                </ResourceState>
+              )}
+              <Refresh
+                resource={{
+                  refreshing: snapshot.refreshing,
+                  updated: snapshot.updated,
+                  refresh,
+                }}
+              />
+            </CardAction>
+          </CardHeader>
+          <CardContent>
             <ScoreTrend series={series} />
-          </ResourceState>
-        </CardContent>
-      </Card>
-      {!contestant && !campaignContext && roster.error && (
-        <p role="alert">队名加载失败，暂时显示计分标识。请刷新重试。</p>
-      )}
-      <Card>
-        <CardHeader>
-          <CardTitle>队伍成绩</CardTitle>
-          <CardDescription>
-            {filter
-              ? "仅展示当前比赛队伍；名次沿用计分服务的全局排名。"
-              : "所有比赛队伍的全局排名。"}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ResourceState resource={standings}>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>队伍成绩</CardTitle>
+            <CardDescription>
+              {filter
+                ? "本场比赛排名；同分时先达到该分数者优先，完全相同则并列。"
+                : "所有比赛队伍的全局排名。"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
             {filtered.length === 0 ? (
               <Blank title="暂无计分数据" />
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>全局名次</TableHead>
+                    <TableHead>{filter ? "比赛名次" : "全局名次"}</TableHead>
                     <TableHead>队伍</TableHead>
                     {!filter && <TableHead>比赛</TableHead>}
                     <TableHead className="text-right">得分</TableHead>
@@ -164,9 +126,9 @@ export default function ScoreboardView({
                 </TableHeader>
                 <TableBody>
                   {filtered.map((s, index) => (
-                    <TableRow key={`${s.campaign_id}:${s.name}:${index}`}>
+                    <TableRow key={`${s.campaign_id}:${s.team_id ?? index}`}>
                       <TableCell className="tabular-nums">{s.pos}</TableCell>
-                      <TableCell>{displayName(s.name)}</TableCell>
+                      <TableCell>{s.team_name || s.name}</TableCell>
                       {!filter && (
                         <TableCell>{s.campaign_id || "未关联比赛"}</TableCell>
                       )}
@@ -183,9 +145,9 @@ export default function ScoreboardView({
                 </TableBody>
               </Table>
             )}
-          </ResourceState>
-        </CardContent>
-      </Card>
-    </div>
+          </CardContent>
+        </Card>
+      </div>
+    </ResourceState>
   );
 }

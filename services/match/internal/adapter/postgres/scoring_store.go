@@ -186,26 +186,42 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 		}
 		return audit(scoring.Result{Status: "incorrect"}, foreign)
 	}
-	// Current rule is fixed until a scenario declares a decay policy.
-	var eventID int64
-	keyName := assignmentID + ":" + flag
-	err = tx.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at,metadata) VALUES($1,$2,$3,'flag',$4,now(),jsonb_build_object('generation',$5::int,'match_id',$6::text,'red_seat_id',$7::text)) RETURNING id`, campaignID, assignmentID, keyName, points, generation, matchID, redSeatID).Scan(&eventID)
+	// Check the immutable lineage award before acquiring the shared objective lock.
+	var previous int
+	err = tx.QueryRow(ctx, `SELECT awarded_score FROM score_awards WHERE progress_root=(SELECT progress_root FROM assignments WHERE id=$1) AND objective_key=$2`, assignmentID, flag).Scan(&previous)
+	if err == nil {
+		return audit(scoring.Result{Status: "already_solved", AwardedScore: previous}, "")
+	}
+	if err != pgx.ErrNoRows {
+		return scoring.Result{}, err
+	}
+	basePoints := points
+	points, solveOrder, awardTime, err := lockedFlagAward(ctx, tx, campaignID, assignmentID, teamID, flag, basePoints)
 	if err != nil {
 		return scoring.Result{}, err
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,awarded_at,match_id,red_seat_id) VALUES($1,$2,$3,$4,$5,'flag',$6,now(),$7,$8) ON CONFLICT DO NOTHING`, eventID, campaignID, assignmentID, teamID, keyName, points, matchID, redSeatID)
+	var eventID int64
+	keyName := assignmentID + ":" + flag
+	err = tx.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at,metadata) VALUES($1,$2,$3,'flag',$4,$8,jsonb_build_object('generation',$5::int,'match_id',$6::text,'red_seat_id',$7::text,'solve_order',$9::int,'scoring_policy',(SELECT scoring_policy FROM campaigns WHERE id=$1))) RETURNING id`, campaignID, assignmentID, keyName, basePoints, generation, matchID, redSeatID, awardTime, solveOrder).Scan(&eventID)
+	if err != nil {
+		return scoring.Result{}, err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,awarded_at,match_id,red_seat_id) VALUES($1,$2,$3,$4,$5,'flag',$6,$9,$7,$8) ON CONFLICT DO NOTHING`, eventID, campaignID, assignmentID, teamID, keyName, points, matchID, redSeatID, awardTime)
 	if err != nil {
 		return scoring.Result{}, err
 	}
 	if tag.RowsAffected() == 0 {
-		return audit(scoring.Result{Status: "already_solved", AwardedScore: points}, "")
+		return scoring.Result{}, errors.New("award conflict after objective accounting")
 	}
 	return audit(scoring.Result{Status: "correct", ScoreDelta: points, AwardedScore: points}, "")
 }
 
 type Standing struct {
-	TeamID string
-	Score  int
+	CampaignID string
+	TeamID     string
+	TeamName   string
+	Score      int
+	ReachedAt  *time.Time
 }
 type HistoryPoint struct {
 	TeamID    string
@@ -214,7 +230,22 @@ type HistoryPoint struct {
 }
 
 func (s *ScoringStore) Standings(ctx context.Context, campaignID string) ([]Standing, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id,SUM(awarded_score) FROM included_score_awards WHERE campaign_id=$1 GROUP BY team_id ORDER BY SUM(awarded_score) DESC,team_id`, campaignID)
+	rows, err := s.pool.Query(ctx, `WITH totals AS (
+ SELECT t.campaign_id,t.team_id,t.name,COALESCE(SUM(a.awarded_score),0)::int AS score
+ FROM campaign_teams t
+ LEFT JOIN included_score_awards a ON a.campaign_id=t.campaign_id AND a.team_id=t.team_id
+ WHERE ($1='' OR t.campaign_id=$1)
+ AND EXISTS (SELECT 1 FROM match_seats seat WHERE seat.campaign_id=t.campaign_id AND seat.team_id=t.team_id AND seat.role='red')
+ GROUP BY t.campaign_id,t.team_id,t.name
+), history AS (
+ SELECT campaign_id,team_id,awarded_at,event_id,awarded_score,
+        SUM(awarded_score) OVER (PARTITION BY campaign_id,team_id ORDER BY awarded_at,event_id) AS cumulative
+ FROM included_score_awards WHERE ($1='' OR campaign_id=$1)
+)
+SELECT t.campaign_id,t.team_id,t.name,t.score,
+       (SELECT h.awarded_at FROM history h WHERE h.campaign_id=t.campaign_id AND h.team_id=t.team_id
+        AND t.score<>0 AND h.cumulative=t.score ORDER BY h.awarded_at,h.event_id LIMIT 1) AS reached_at
+FROM totals t ORDER BY t.score DESC,reached_at ASC NULLS LAST,t.team_id`, campaignID)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +253,7 @@ func (s *ScoringStore) Standings(ctx context.Context, campaignID string) ([]Stan
 	var out []Standing
 	for rows.Next() {
 		var x Standing
-		if err := rows.Scan(&x.TeamID, &x.Score); err != nil {
+		if err := rows.Scan(&x.CampaignID, &x.TeamID, &x.TeamName, &x.Score, &x.ReachedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -246,8 +277,8 @@ func (s *ScoringStore) History(ctx context.Context, campaignID string) ([]Histor
 	return out, rows.Err()
 }
 
-func (s *ScoringStore) AllTeamHistory(ctx context.Context, teamID string) ([]HistoryPoint, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM included_score_awards WHERE campaign_id||':'||team_id=$1 ORDER BY awarded_at,event_id`, teamID)
+func (s *ScoringStore) AllTeamHistory(ctx context.Context, campaignID, teamID string) ([]HistoryPoint, error) {
+	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM included_score_awards WHERE campaign_id=$1 AND team_id=$2 ORDER BY awarded_at,event_id`, campaignID, teamID)
 	if err != nil {
 		return nil, err
 	}
@@ -280,18 +311,5 @@ func (s *ScoringStore) TeamHistory(ctx context.Context, campaignID, teamID strin
 	return out, rows.Err()
 }
 func (s *ScoringStore) AllStandings(ctx context.Context) ([]Standing, error) {
-	rows, err := s.pool.Query(ctx, `SELECT campaign_id||':'||team_id,SUM(awarded_score) FROM included_score_awards GROUP BY campaign_id,team_id ORDER BY SUM(awarded_score) DESC,team_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Standing
-	for rows.Next() {
-		var x Standing
-		if err := rows.Scan(&x.TeamID, &x.Score); err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return s.Standings(ctx, "")
 }
