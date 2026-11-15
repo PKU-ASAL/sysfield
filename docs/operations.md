@@ -1,10 +1,10 @@
 # 日常运维
 
-首次安装见[部署指南](../deploy/README.md)，比赛管理见[比赛运行](campaign.md)。本文只描述当前分支的运行与恢复要求，不以历史报告中的机器状态或测试次数证明当前实例健康。
+首次安装见[部署指南](deployment.md)，比赛管理见[比赛运行](campaign.md)。本文只描述当前分支的运行与恢复要求，不以历史报告中的机器状态或测试次数证明当前实例健康。
 
 ## 配置与部署
 
-从 `.env` 读取实例身份，服务名见[兼容说明](compatibility.md#当前名称)。默认 profiles 为 `access observe`；启用观测前必须完成[独立磁盘准备](observation-storage.md#观测磁盘安全门槛)。
+从 `.env` 读取实例身份，服务名见[兼容说明](deployment.md#当前名称)。默认 profiles 为 `access observe`；启用观测前必须完成[独立磁盘准备](observation.md#观测磁盘安全门槛)。
 
 ```sh
 make config-check
@@ -17,7 +17,7 @@ make logs SERVICE=api TAIL=100
 
 ## 应用入口与发布范围
 
-生产 Web 镜像只包含比赛 UI，不再构建公开网站或 Benchmark。公开内容独立迁至 sysevolve-project-page，比赛入口继续使用原实例、服务名和数据卷。见[应用部署](app-deployment.md)。
+生产 Web 镜像只包含比赛 UI，不再构建公开网站或 Benchmark。公开内容独立迁至 sysevolve-project-page，比赛入口继续使用原实例、服务名和数据卷。见[应用部署](deployment.md#独立域名与应用入口)。
 
 `make deploy` 先构建再更新 `api gateway web`，不重启其依赖。只修改前端时：
 
@@ -36,7 +36,7 @@ make health
 
 ## 升级与回滚
 
-发布前记录源码提交、镜像 digest、数据库迁移状态、活动实例身份与未完成 journal。旧服务名升级先执行[服务名过渡要求](compatibility.md#旧实例升级)，不能直接用默认 deploy 启动第二套控制器。只有兼容当前 schema 和持久状态的镜像才能回滚；禁止删除迁移行、重置游标或清空 journal 来运行旧二进制。
+发布前记录源码提交、镜像 digest、数据库迁移状态、活动实例身份与未完成 journal。旧服务名升级先执行[服务名过渡要求](deployment.md#旧实例升级)，不能直接用默认 deploy 启动第二套控制器。只有兼容当前 schema 和持久状态的镜像才能回滚；禁止删除迁移行、重置游标或清空 journal 来运行旧二进制。
 
 - `019_match_aggregate.sql` 不导入迁移前的比赛历史；含旧 Campaign 的实例需保留兼容版本或先完成离线备份与迁移规划。已升级实例按后续迁移正常升级。
 - `022_local_registration.sql` 引入密码账号和会话类型；不要回退到不能识别它们的程序。
@@ -214,20 +214,19 @@ python3 scripts/archive_export.py \
 
 ## 观测磁盘安全门槛
 
-独立磁盘、配额与健康判断统一见[观测存储](observation-storage.md#观测磁盘安全门槛)。
+独立磁盘、配额与健康判断统一见[观测存储](observation.md#观测磁盘安全门槛)。
 
 ### 本地 segment 封存基础接口
 
-已关闭段封存和完整性边界见[观测存储](observation-storage.md#封存与完整性)。
+已关闭段封存和完整性边界见[观测存储](observation.md#封存与完整性)。
 
 ### 本地压缩维护进程
 
-配置、磁盘开销和维护状态见[观测存储](observation-storage.md#本地压缩维护进程)。以上入口保留旧链接兼容，不另行维护一份说明。
+配置、磁盘开销和维护状态见[观测存储](observation.md#本地压缩维护进程)。以上入口保留旧链接兼容，不另行维护一份说明。
 
 ## 赛题发布功能升级
 
-涉及 `028_scenario_release.sql` 的版本应在现有比赛结束后，先在隔离实例验证迁移和接入清理，再按正常发布流程更新。仅同步源代码不意味着功能已上线。升级前置检查、暂停映射修复和异步关闭语义见[赛题发布与解锁](scenario-release.md#比赛结束后的验证与上线检查)。
-
+涉及 `028_scenario_release.sql` 的版本应在现有比赛结束后，先在隔离实例验证迁移和接入清理，再按正常发布流程更新。仅同步源代码不意味着功能已上线。升级前置检查、暂停映射修复和异步关闭语义见[赛题发布与解锁](campaign.md#比赛结束后的验证与上线检查)。
 
 ## 统一认证升级（029）
 
@@ -237,13 +236,14 @@ python3 scripts/archive_export.py \
 
 ## 提交审计升级（030）
 
-`030_submission_audit.sql` 增加提交审计及 flag 摘要索引，不重写旧成绩，也不能补出升级前未记录的错误提交。升级前离线备份和隔离试迁移，API 与前端使用同版协议。生产容量、入口限流和审计保留范围见[并发提交与审计](submission-audit.md)。
+`030_submission_audit.sql` 增加提交审计及 flag 摘要索引，不重写旧成绩，也不能补出升级前未记录的错误提交。升级前离线备份和隔离试迁移，API 与前端使用同版协议。生产容量、入口限流和审计保留范围见[并发提交与审计](scoring-and-audit.md#并发提交与审计)。
 
+## 多宿主运行
 
-分布式检查与清理证据见[分布式检查与清理证据](distributed-runtime.md)。
+分片检查、清理证据、worker 网关与子网库存统一见[多宿主运行与接入](distributed-runtime.md)。
 
-按 worker 选择接入网关见[按 worker 选择接入网关](worker-gateways.md)。
+## 绑定 Assignment 的私有输入
 
-绑定 Assignment 的私有输入见[绑定 Assignment 的私有输入](assignment-inputs.md)。
+最新 Sysbox host-supervisor 使用固定环境，旧 Agent 的自定义环境变量不应作为凭据通道。常规业务可将 HCL 引用改为 `secret://input/<name>`，由管理员在私有部署环境设置 `SYSFIELD_RUNTIME_INPUTS_JSON`：对象键为 assignment ID，值为 `{ "revision": "<完整 Sysbox sha256 revision>", "inputs": { "<名称>": "<私有值>" } }`。先发布、创建 assignment，再配置凭据，最后显式开场；明文不进入场景包或应用数据库。
 
-多节点子网库存见[多节点子网库存](subnet-inventory.md)。
+绑定仅适用于指定 assignment 和不可变 revision；不能覆盖 `team_index` 或现有 flag 输入。首次准入与历史代际重放使用同一来源，全部值计入原有输入摘要。已接受操作未结束前移除或更换值会被摘要检查拒绝，不能用配置变更重放另一份秘密。配置错误不回显输入值。该入口是受信任部署配置，不是参赛者 API，也不向新场景自动授予旧凭据。

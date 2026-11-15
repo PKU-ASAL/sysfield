@@ -6,7 +6,7 @@
 
 ## 快速开始
 
-准备 Linux 宿主、Docker/Compose、Python 3 和已验证的 Sysbox API/agent 镜像。默认启用接入与观测，还需要可用的 WireGuard/TUN、Tetragon 镜像及[独立观测盘](docs/observation-storage.md#观测磁盘安全门槛)。完整前提、配置项和认证方式见[部署指南](deploy/README.md)。
+准备 Linux 宿主、Docker/Compose、Python 3 和已验证的 Sysbox API/agent 镜像。默认启用接入与观测，还需要可用的 WireGuard/TUN、Tetragon 镜像及[独立观测盘](docs/observation.md#观测磁盘安全门槛)。完整前提、配置项和认证方式见[部署指南](docs/deployment.md)。
 
 在仓库根目录执行：
 
@@ -44,8 +44,8 @@ make health
 
 ## 进一步阅读
 
-[部署与升级](deploy/README.md) · [比赛运行](docs/campaign.md) · [架构](docs/architecture.md) · [运维](docs/operations.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
+[部署与升级](docs/deployment.md) · [比赛运行](docs/campaign.md) · [架构](docs/architecture.md) · [运维](docs/operations.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
 
 仓库以 `apps/match/`、`services/match/` 分隔比赛前端与后端，详细布局见架构指南。文档以所在分支为准；未来能力、历史资料和[许可状态](CONTRIBUTING.md#许可与来源)分别说明，不等同当前实现。
 
-赛题发布顺序、前置题 AND 解锁与赛中统一开放/关闭见[赛题发布与解锁](docs/scenario-release.md)。
+赛题发布顺序、前置题 AND 解锁与赛中统一开放/关闭见[赛题发布与解锁](docs/campaign.md#赛题发布与解锁)。

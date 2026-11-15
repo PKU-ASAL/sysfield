@@ -1,0 +1,88 @@
+# 测试与验收
+
+## 选择验证范围
+
+命令从仓库根目录执行。先运行受影响模块的测试，再完成相应检查；跳过、取消或排队不算通过。
+
+| 修改范围 | 验证 |
+| --- | --- |
+| 文档 | `pnpm check:docs` |
+| 任一前端或共享包 | `pnpm build`、`pnpm check`、`pnpm lint` |
+| 比赛 UI | `pnpm --filter @sysfield/match test:browser`、`pnpm --filter @sysfield/match format:check` |
+| Go 服务 | `make build-api`、`make test-unit`；并发修改增加 `go test -race` |
+| 数据库与迁移 | `make test-db`；它创建并回收一次性 PostgreSQL，不使用部署 `.env` |
+| Python / 测试编排 | `python3 -m pytest tests/python tests/e2e/unit -q` |
+
+`make build` 构建服务与前端；`make check` 运行 Go vet、前端 lint/格式/类型检查及文档检查。两者不能代替数据库、浏览器或真实环境测试。
+
+真实数据面验收只在归属明确、空闲的隔离宿主上串行执行，要求已验证的 Sysbox 镜像和独立观测盘，详见下文真实数据面约束。本地开发或文档修改不应触发生产清理。
+
+## 真实数据面
+
+`tests/e2e/unit/` 无需数据面，真实宿主验收另行执行。单元/浏览器预览不证明 Sysbox、WireGuard 或观测源通过实机验收；历史结果从 Git 追溯，重要变化见[变更记录](CHANGELOG.md)。
+
+部署复用 `deploy/compose.yaml`，测试 overlay 为 `tests/e2e/compose.override.yaml`，配置为 `tests/e2e/env/e2e.env`。需要支持 `!override` 的 Compose。测试只使用明确归属的隔离实例，不能继承生产状态或与另一组数据面并行运行。
+
+全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 邀请激活队伍 → 发布赛题 →
+建赛/组队 → 开赛 → 选手接入 → 解题提交 → 计分/排行榜/检查点 → 归档 → 清理校验。
+
+## 套件选择
+
+套件映射与参数以 [Makefile](../Makefile)、[测试目录](../tests/e2e/) 和 [.gitea/workflows](../.gitea/workflows/) 为准，避免另维护一份用例数量清单。PR 工作流串行运行核心流程、接入、观测与恢复；其余套件是否启用须核对当前配置。跳过、取消或未调度不算通过。
+
+资源执行验收至少使用两个 worker。依赖私有 daemon 的压力、故障与 soak 测试只能在独占隔离宿主执行，不进入共享数据面任务。保留真实丢失计数，不用传感器存活替代完整性证据。
+
+## 目录与 harness 职责
+
+```
+tests/e2e/
+  compose.override.yaml 测试差异和 mock-uaaa（复用平台基础定义）
+  env/e2e.env           测试静态参数
+  fixtures/             比赛定义（flow、closed-loop、offensive、adversarial、office-intranet）
+  harness/              编排、断言与协议实现
+    contestants/        ContestantDriver 实现（reference、dsh、office-intranet、s2-045、tcp-probe）
+  services/mock-uaaa/   Mock UAAA（authorize/token/userinfo/jwks）
+  unit/                 纯逻辑单测（fake transport，无需容器）
+```
+
+| harness 模块 | 职责 |
+|---|---|
+| `api.py` / `auth.py` | stdlib HTTP、cookie/CSRF、管理员 OAuth 与队伍 token 会话 |
+| `stack.py` | Compose 生命周期、动态端口、诊断捕获、`SYSBOX_IMAGE` 校验 |
+| `campaign.py` | `CompetitionFlow` 管理员状态机（prepare/open/wait_ready/archive/wait_cleanup）与 fixture 解析 |
+| `package.py` | 接入包下载、安全解压、assignment 级 bearer 凭据 |
+| `scenario_cli.py` | 真实 `./sysfield scenario import` 与 Netscape cookie 文件 |
+| `cleanup.py` | 归档后五项不变量：无 topology/容器/租约/包/网段 |
+| `report.py` | stage 记录与脱敏 |
+| `wait.py` | 唯一轮询原语（truthy、瞬时错误重试、超时消息） |
+| `export.py` | 有界 NDJSON 观测导出：chunk/checkpoint/cursor/snapshot 规则 |
+| `progress.py` | 管理员队伍检查点分页/搜索/CSV 与选手逐题进度 |
+| `invitations.py` | 邀请预览、单次核销与 Origin 边界 |
+| `assignments.py` | 选手 assignment 就绪等待与 flag 提交 |
+| `scoreboard.py` | 排行榜行/分数查询 |
+| `observability.py` | Tetragon/Loki/文件/Prometheus 探针（复用 `wait.py`） |
+| `netns.py` / `wgconf.py` | WireGuard 网络命名空间与配置改写 |
+| `recovery.py` / `live.py` | 恢复与 live 客户端 |
+| `contestants/` | `ContestantDriver` 实现 |
+
+## 约束
+
+- 唯一 mock 是 UAAA 上游；sysfield-match、PostgreSQL、Sysbox、Docker topology、
+  WireGuard、赛题、team token、接入包、Agent token、提交、计分、排行榜、归档
+  清理全部用真实实现。
+- 每次运行使用唯一 Compose project、动态端口、tmpfs 数据与唯一 campaign ID。
+- 每个隔离栈自动生成独立的 WireGuard 控制凭据，仅交给 `api` 和 `access` 服务。
+- 成功默认清理；失败保留脱敏日志（team token、API token、WireGuard 私钥、flag
+  原文不出现在日志或报告里）。
+- `e2e-dsh` 最多两次独立 Agent 尝试，每次新 workspace；不得回退到 reference
+  solver。
+- 运行需要宿主具备 wg-quick、ip、/dev/net/tun、root 与网络管理能力；套件自行启动数据面。已有 `cfwg0` 时 `Stack.start()` 会
+  拒绝启动，避免与开发平台冲突。
+- 调试数据面失败时可设置 `E2E_KEEP_STACK=1` 保留失败栈、比赛和 topology；默认测试结束自动归档并删除容器、网络和临时卷。调试完成后必须手动归档/销毁。
+- 若需要验证本地 Sysbox 修复，可先构建 `sysbox:sysfield-current`，再通过 `SYSBOX_IMAGE=sysbox:sysfield-current` 传给 E2E；不要把本地镜像名写入默认 Compose 配置。
+
+## 安全清理范围
+
+e2e-clean 只删除严格匹配生成格式的 E2E Compose 项目标签资源，清单读取失败时不开始删除；正常停止容器后再删除，允许 WireGuard 清理防火墙规则。没有该标签的 Sysbox 动态容器、网络和共享 dsh 网络会保留。
+
+需要时先按已知的精确 topology 做归档/销毁，再清理 Compose 栈；不得按全局 cf- 前缀批量删除。命令成功只代表其项目标签资源清理完成，不代表未标记的动态环境全部释放。

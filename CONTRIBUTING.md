@@ -24,7 +24,7 @@ pnpm exec playwright install chromium
 
 ## 本地开发与构建
 
-先按[部署指南](deploy/README.md)启动后端与依赖（`make up`），再运行前端热更新：
+先按[部署指南](docs/deployment.md)启动后端与依赖（`make up`），再运行前端热更新：
 
 ```sh
 make dev
@@ -36,20 +36,7 @@ make dev
 
 ## 选择验证范围
 
-先运行受影响模块的测试，再完成相应检查；跳过、取消或排队不算通过。
-
-| 修改范围 | 验证 |
-| --- | --- |
-| 文档 | `pnpm check:docs` |
-| 任一前端或共享包 | `pnpm build`、`pnpm check`、`pnpm lint` |
-| 比赛 UI | `pnpm --filter @sysfield/match test:browser`、`pnpm --filter @sysfield/match format:check` |
-| Go 服务 | `make build-api`、`make test-unit`；并发修改增加 `go test -race` |
-| 数据库与迁移 | `make test-db`；它创建并回收一次性 PostgreSQL，不使用部署 `.env` |
-| Python / 测试编排 | `python3 -m pytest tests/python tests/e2e/unit -q` |
-
-`make build` 构建服务与前端；`make check` 运行 Go vet、前端 lint/格式/类型检查及文档检查。两者不能代替数据库、浏览器或真实环境测试。
-
-真实数据面验收只在归属明确、空闲的隔离宿主上串行执行，要求已验证的 Sysbox 镜像和独立观测盘，见 [E2E 指南](tests/e2e/README.md)。本地开发或文档修改不应触发生产清理。
+按[测试与验收](docs/testing.md)选择受影响层的验证，先聚焦再扩展；跳过、取消或未调度不算通过。
 
 ## 代码与 PR
 
@@ -65,11 +52,14 @@ make dev
 
 每个主题只保留一个权威说明：架构解释边界，比赛模型解释规则，部署解释准备与启动，运维解释诊断与恢复，组件 README 说明局部用法。其他位置使用链接，不复制完整流程。
 
-- 产品名使用 **sysfield**，比赛子系统使用 **sysfield-match**。旧实例迁移和持久标识见[命名说明](docs/compatibility.md)，不要全局替换。
+- 产品名使用 **sysfield**，比赛子系统使用 **sysfield-match**。旧实例迁移和持久标识见[命名说明](docs/deployment.md#命名与迁移)，不要全局替换。
 - 说明当前分支真实具备的能力；规划、赛事方案与演示不能替代实现契约。
 - 命令从仓库根执行，注明必要前提。避免私有绝对路径、个人账号、机器瞬时状态和过期测试数字。
-- 稳定指南保持 URL/标题锚点；迁移段落时更新入链或保留简短指向。
-- 历史记录保留原名称、路径和结论，不回写成新版本。新方案和验收记录放入 `docs/archive/`；路线图只保留当前差距与验收条件。
+- `docs/README.md` 是统一分类索引，根 README 只保留项目入口；不另维护逐文件清单。
+- 合并主题时保留完整前提、限制和验证要求，更新仓库内链接、锚点及依赖路径的检查。删除旧文件，不为旧 URL 保留纯跳转页。
+- 重复说明、已完成的任务清单和失效操作指南可以删除；Git 历史用于追溯。删除前核对引用、当前替代说明，以及是否承载独立的设计理由或验收证据。
+- `docs/` 只保留核心指南、README、ROADMAP、CHANGELOG 和 `ongoing/` 一个子目录。未开工事项进入 ROADMAP；开工后建立 ongoing 任务并记录状态、下一步、PR 与完成条件。
+- 完成后更新权威指南及 CHANGELOG，删除 ongoing 任务及索引行。历史设计、过程和验收原件通过 Git/PR 追溯，不再维护 archive；历史结果不能改写成当前验证结果。
 - 运行 `pnpm check:docs`；检查本地链接、目录片段以及示例命令。脚本只验证本地资料，不证明外部网址、线上部署或产品宣传已被验证。
 
 ## 许可与来源

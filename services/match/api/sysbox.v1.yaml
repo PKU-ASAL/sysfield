@@ -8,7 +8,7 @@ info:
   x-source-baseline:
     sysfield: services/match/internal/adapter/sysbox/{client,operations,apply_operations,cleanup,capabilities}.go
     required_protocol: sysbox-runtime-v1 (legacy sysfield-runtime-v1 and cyberfield-runtime-v1 accepted) with durable claim replay
-    verification: source inspection and isolated deployed-binary/PostgreSQL probes; see docs/archive/acceptance/resource-execution-baseline.md
+    verification: source inspection and isolated deployed-binary/PostgreSQL probes; historical evidence is available at bebf8969:docs/archive/acceptance/resource-execution-baseline.md; see docs/CHANGELOG.md
 servers:
 - url: http://127.0.0.1:8080
 paths:

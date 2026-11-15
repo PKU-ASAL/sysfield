@@ -69,7 +69,6 @@ contestant_observation: assignment
 
 发布前验证实际运行中的 flag 注入、服务健康、观测归档和环境清理。镜像或 VM 制品必须能在目标宿主取得。
 
-
 ## 仓库支持状态与退役
 
 仓库保留 24 个 bundle：11 个当前模板（8 个 Docker、3 个 Windows/libvirt VM）、8 个实验变体、1 个显式目录赛事场景、2 个测试场景、2 个退役场景。当前模板是默认导入清单，不代表已在目标宿主完成运行验收。
@@ -87,8 +86,7 @@ contestant_observation: assignment
 
 归档只重命名目录，不改 bundle 内部内容，不删除已发布 revision、比赛、成绩或观测。旧比赛的 status / down / clean 仍使用原比赛 ID；比赛内退休赛题须走独立的管理员操作与 cleanup 流程。7 个非模板 VM 变体暂不随 Docker 版本自动退役，需逐项核验；恢复当前模板前须补齐制品 digest、准备步骤及 flag、接入、观测、清理验收。
 
-当时的问题与优先级见 [2026-10-17 集成审查](archive/reviews/2026-10-17-dev-integration.md)。
-
+退役原因的原始审查保留在 Git 历史；追溯基线见[变更记录](CHANGELOG.md)。
 
 ## 运行变体与历史版本选择
 
@@ -118,7 +116,6 @@ VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读
 
 预检不启动或删除环境，不触碰生产游标，也不证明 Firecracker 版本兼容、guest 观测覆盖或 Apply 一定成功；检查后缓存 / 文件仍可能变化。远端 Sysbox 缺少制品预检契约，本阶段不支持远端验收；浏览器和直接 API 建赛尚未接入此 CLI 门槛。真实运行验收仍按隔离主机要求执行。
 
-
 ### Windows AD / libvirt 集成条件
 
 新增短名 `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain` 可发布源码；运行依赖 [Sysbox Windows PR #48](https://git.pku.edu.cn/oslab/sysbox/pulls/48) 对应且经验证的 API/agent 同版镜像，不能直接认为默认 `sysbox:runtime-release` 已具备能力。当前只完成静态集成和单元验证，Windows 真机验收未完成。
@@ -128,7 +125,6 @@ libvirt 场景的本地预检检查 KVM、宿主架构、qcow2 摘要及 `virsh 
 ## 赛题上传大小
 
 `POST /v1/scenarios` 默认接受最多 64 MiB（67,108,864 字节）的完整 JSON 请求体，包含 Base64 编码和空白，超限返回 413。Base64 通常增加约三分之一体积，因此原始文件总量应小于约 48 MiB，并为 JSON 元数据预留空间。Web Nginx 对该精确路径使用 `64m`；其他 API 路径保持原有上限。更新限制需要同时发布 Web 与后端镜像，仅重启旧镜像不会改变限制。
-
 
 ## 本地私有赛题的资源清单
 
