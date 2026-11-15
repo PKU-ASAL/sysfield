@@ -2,7 +2,7 @@ import { ActionConfirmation } from "../../components/action-confirmation";
 import { enrollmentBlockReason } from "./enrollment";
 import { notify } from "../../lib/notify";
 import { useResource } from "../../hooks/use-resource";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Copy,
   Eye,
@@ -86,6 +86,9 @@ function ParticipantsContent() {
     {},
   );
   const [exportMessage, setExportMessage] = useState("");
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [exportTargets, setExportTargets] = useState<string[]>();
+  const exportBusy = useRef(false);
   const [now, setNow] = useState(() => Date.now());
   const [confirming, setConfirming] = useState<{
     team: CampaignTeam;
@@ -130,15 +133,78 @@ function ParticipantsContent() {
     notify(`已导入 ${result.imported} / ${result.total} 支队伍`);
   }
 
-  function exportRoster() {
-    if (exportBlocked) return;
-    const { csv, missing } = invitationCSV(teams, joinTokens, Date.now());
-    downloadInvitations(campaign.id, csv);
-    setExportMessage(
-      missing
-        ? `已导出 ${teams.length} 支队伍；${missing} 支队伍的邀请链接不可获取，对应单元格留空。`
-        : `已导出 ${teams.length} 支队伍及激活邀请。`,
-    );
+  const selectedIDs = teams
+    .filter((t) => selected[t.id] && t.activated === false)
+    .map((t) => t.id);
+  async function exportSelected() {
+    if (exportBusy.current || !exportTargets?.length) return;
+    exportBusy.current = true;
+    setPending("batch-export");
+    try {
+      const result = await adminApi.post<{
+        issued: {
+          team_id: string;
+          name: string;
+          email: string;
+          invitation: string;
+          expires_at: string;
+        }[];
+        skipped: { team_id: string; reason: string }[];
+      }>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/invitations`, {
+        team_ids: exportTargets,
+      });
+      const fresh = Object.fromEntries(
+        result.issued.map((t) => [
+          t.team_id,
+          {
+            token:
+              window.location.origin +
+              "/auth/activate#invitation=" +
+              t.invitation,
+            expires_at: t.expires_at,
+          },
+        ]),
+      );
+      setJoinTokens((current) => {
+        const next = { ...current };
+        for (const id of exportTargets) delete next[id];
+        return { ...next, ...fresh };
+      });
+      if (result.issued.length) {
+        const roster = result.issued.map((t) => ({
+          id: t.team_id,
+          name: t.name,
+          email: t.email,
+        }));
+        downloadInvitations(
+          campaign.id,
+          invitationCSV(roster, fresh, Date.now()).csv,
+        );
+      }
+      const reasons: Record<string, string> = {
+        activated: "已激活",
+        account_not_approved: "账号未批准",
+        existing_credential: "存在登录凭据",
+      };
+      const skipped = result.skipped
+        .map(
+          (t) =>
+            `${teams.find((team) => team.id === t.team_id)?.name ?? t.team_id}（${reasons[t.reason] ?? "状态不符合"}）`,
+        )
+        .join("、");
+      setExportMessage(
+        `已签发并导出 ${result.issued.length} 队，跳过 ${result.skipped.length} 队。${skipped ? `跳过：${skipped}。` : ""}再次签发会使上一批未使用邀请失效。`,
+      );
+      setSelected({});
+      refresh();
+    } catch {
+      throw new Error(
+        "签发或下载未完成，结果可能已提交。请核对后再操作；再次签发会使上一批未使用邀请失效。",
+      );
+    } finally {
+      exportBusy.current = false;
+      setPending(undefined);
+    }
   }
 
   async function issueToken(teamId: string) {
@@ -166,6 +232,68 @@ function ParticipantsContent() {
 
   const columns = useMemo<ColumnDef<CampaignTeam, unknown>[]>(
     () => [
+      {
+        id: "selection",
+        header: ({ table }) => {
+          const eligible = (
+            rows: ReturnType<typeof table.getRowModel>["rows"],
+          ) =>
+            rows
+              .filter((r) => r.original.activated === false)
+              .map((r) => r.original.id);
+          const pageIDs = eligible(table.getRowModel().rows);
+          const filteredIDs = eligible(table.getFilteredRowModel().rows);
+          return (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="checkbox"
+                aria-label="选择当前页未激活队伍"
+                disabled={!!pending || !pageIDs.length}
+                checked={
+                  pageIDs.length > 0 && pageIDs.every((id) => selected[id])
+                }
+                onChange={(e) =>
+                  setSelected((current) => ({
+                    ...current,
+                    ...Object.fromEntries(
+                      pageIDs.map((id) => [id, e.target.checked]),
+                    ),
+                  }))
+                }
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!!pending || !filteredIDs.length}
+                onClick={() =>
+                  setSelected((current) => ({
+                    ...current,
+                    ...Object.fromEntries(filteredIDs.map((id) => [id, true])),
+                  }))
+                }
+              >
+                选择全部筛选结果（{filteredIDs.length}）
+              </Button>
+            </div>
+          );
+        },
+        cell: ({ row }) => (
+          <input
+            type="checkbox"
+            aria-label={`选择 ${row.original.name}`}
+            disabled={!!pending || row.original.activated !== false}
+            checked={
+              row.original.activated === false && !!selected[row.original.id]
+            }
+            onChange={(e) =>
+              setSelected((current) => ({
+                ...current,
+                [row.original.id]: e.target.checked,
+              }))
+            }
+          />
+        ),
+      },
       {
         accessorKey: "name",
         header: sortableColumn<CampaignTeam>("队伍"),
@@ -319,7 +447,7 @@ function ParticipantsContent() {
         },
       },
     ],
-    [joinTokens, visibleTokens, tokenUnavailable, now],
+    [joinTokens, visibleTokens, tokenUnavailable, now, selected, pending],
   );
 
   return (
@@ -330,12 +458,19 @@ function ParticipantsContent() {
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            disabled={!teams.length || exportBlocked}
-            onClick={exportRoster}
-            title="导出本场比赛全部队伍"
+            disabled={
+              !selectedIDs.length ||
+              selectedIDs.length > 500 ||
+              exportBlocked ||
+              tokenUnavailable ||
+              !!pending ||
+              !["committed", "open"].includes(campaign.state)
+            }
+            onClick={() => setExportTargets([...selectedIDs])}
+            title="为选中的未激活队伍重新签发并导出，旧邀请失效"
           >
             <Download data-icon="inline-start" />
-            导出名单与邀请
+            导出激活链接（{selectedIDs.length} 队）
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -372,9 +507,25 @@ function ParticipantsContent() {
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        邀请链接仅在当前页面临时保留，请在刷新或离开前导出。无法获取的链接在 CSV
-        中留空；导出不会重新生成邀请。
+        已选 {selectedIDs.length} 队（包含其他分页或筛选前选中的队伍），每次最多
+        500
+        队。导出会重新签发所选未激活队伍的邀请，旧链接失效；已激活和未选队伍不受影响。
       </p>
+      <Button
+        variant="ghost"
+        disabled={!!pending || !selectedIDs.length}
+        onClick={() => setSelected({})}
+      >
+        清空选择
+      </Button>
+      {exportTargets && (
+        <ActionConfirmation
+          title="生成新邀请并导出"
+          description={`将为所选 ${exportTargets.length} 队重新签发，旧邀请失效；已激活队伍跳过。邀请最多有效 24 小时且不晚于比赛结束。下载失败后再次操作会重新签发。`}
+          action={exportSelected}
+          onClose={() => setExportTargets(undefined)}
+        />
+      )}
       {exportMessage && <p role="status">{exportMessage}</p>}
       {awaitingRoster && (
         <p role="status">

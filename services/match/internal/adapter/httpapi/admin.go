@@ -3,6 +3,8 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
+	"io"
 	"net/http"
 	"time"
 
@@ -79,4 +81,37 @@ func (s *Server) handleRevokeTeamSessions(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleBatchInvitations(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if s.invitations == nil {
+		writeError(w, 503, errors.New("invitation service unavailable"))
+		return
+	}
+	store, ok := s.invitations.Store.(enrollment.BatchInvitationStore)
+	if !ok {
+		writeError(w, 503, errors.New("batch invitation service unavailable"))
+		return
+	}
+	var req struct {
+		TeamIDs []string `json:"team_ids"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		writeError(w, 400, enrollment.ErrBatchInvitations)
+		return
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		writeError(w, 400, enrollment.ErrBatchInvitations)
+		return
+	}
+	result, err := enrollment.IssueBatch(r.Context(), store, r.PathValue("campaign_id"), authentication.Principal(r.Context()).SubjectID, req.TeamIDs)
+	if err != nil {
+		writeError(w, 409, userError("批量签发未完成或结果未知，请刷新名单核对；再次签发会使上一批未使用邀请失效"))
+		return
+	}
+	writeJSON(w, 200, result)
 }
