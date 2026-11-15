@@ -5,8 +5,10 @@ access; Tetragon owns the canonical observation archive. Read the current
 [architecture](docs/architecture.md), [competition model](docs/competition.md)
 and [operations](docs/operations.md) before changing their contracts.
 Current contributor workflow is documented in [CONTRIBUTING.md](CONTRIBUTING.md).
-Historical material is indexed in [docs/archive](docs/archive/README.md); preserved
-legacy paths are not current operating instructions.
+Important history is summarized in [CHANGELOG](docs/CHANGELOG.md); original
+records remain in Git history, not as current operating instructions. Planned work
+belongs in [ROADMAP](docs/ROADMAP.md), active work in [ongoing](docs/ongoing/README.md).
+After completion, update the guides and CHANGELOG and delete the task document.
 
 ## Ownership
 
@@ -88,8 +90,8 @@ its audit commit in one transaction. Entry-level denials are counted, not writte
 as business audit rows, and no row stores a plaintext flag. Administrator team
 progress is one consistent snapshot per page: checkpoints are scoring
 objectives, observer lanes project the paired red seat, and the CSV covers only
-the current page. See [submission audit](docs/submission-audit.md) and
-[team progress](docs/team-progress.md).
+the current page. See [submission audit](docs/scoring-and-audit.md#并发提交与审计) and
+[team progress](docs/scoring-and-audit.md#管理员队伍进度).
 
 ## Runtime and observation
 

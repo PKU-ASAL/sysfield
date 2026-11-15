@@ -48,7 +48,7 @@ system-device, read-only, overlay and memory-backed mounts refuse capture.
 `SYSFIELD_OBS_MIN_FREE_BYTES` defaults to 128 MiB as a warning threshold.
 Private `/health` returns source/storage readiness and immutable capacity
 snapshots; the monitor revalidates every five seconds outside queue callbacks.
-Rebuild this pinned integration before rollout. See the [storage guide](../../docs/observation-storage.md)
+Rebuild this pinned integration before rollout. See the [storage guide](../../docs/observation.md)
 for provisioning and sampling/retention limitations.
 
 The source now runs a retired-segment sealing pass every minute while holding

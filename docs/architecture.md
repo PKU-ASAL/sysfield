@@ -2,8 +2,6 @@
 
 本仓库维护比赛平台 sysfield-match；公开站与 benchmark 已迁至独立的 sysevolve-project-page 仓库。sysfield-match 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
 
-[固定版本架构工作台](archive/legacy/sysbox-cyberfield/README.md)用于辅助讲解，保留历史名称与代码基线，不是现行目录索引。
-
 正式协议见 [sysfield-match OpenAPI](../services/match/api/sysfield.v1.yaml) 和 [Sysbox 契约](../services/match/api/sysbox.v1.yaml)。
 
 ## 模块边界
@@ -18,9 +16,9 @@
 
 根 Go 模块保存赛题构建输入与测试辅助；`go.work` 将其与比赛服务模块连接。测试后端须进入 `services/match` 或使用 Makefile，根目录 `go test ./...` 不覆盖比赛服务模块。
 
-比赛前端挂载于 `/`，根路径直接提供比赛入口；认证、API、观测代理仍与比赛浏览器同源。公开网站和 Benchmark 独立构建部署，不读取比赛会话或私有数据。比赛 UI 与基础主题直接在 `apps/match/src/components/ui` 和 `apps/match/src/styles/tokens.css` 维护，独立于公开站。见[应用部署](app-deployment.md)与[前端指南](frontend.md)。
+比赛前端挂载于 `/`，根路径直接提供比赛入口；认证、API、观测代理仍与比赛浏览器同源。公开网站和 Benchmark 独立构建部署，不读取比赛会话或私有数据。比赛 UI 与基础主题直接在 `apps/match/src/components/ui` 和 `apps/match/src/styles/tokens.css` 维护，独立于公开站。见[应用部署](deployment.md#独立域名与应用入口)与[前端指南](frontend.md)。
 
-兼容 CLI、环境变量和持久身份不随品牌变化，统一见[命名与兼容性](compatibility.md)。
+兼容 CLI、环境变量和持久身份不随品牌变化，统一见[命名与兼容性](deployment.md#命名与迁移)。
 
 PostgreSQL 是比赛状态和持久资源操作的事实来源。生命周期状态、事件和资源簿记在同一事务中提交；CAS 失败不追加事件。
 
@@ -46,21 +44,13 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 
 发布前的只读升级预检复用实例解析和既有 journal 诊断，不建立第二套 journal，只执行只读 SQL 与 GET。它分别记录当前端点实际能力和目标版本随发布提供的能力声明，不能用旧端点结果证明目标能力；报告绑定实例、目标声明和观测快照，目标证据缺失或不完整时为 `unknown`，只有全部必需检查通过才是 `compatible`。预检不替代启动准入，也不是长期升级许可。
 
-新版部署将执行交给独立 host-supervisor；非 root agent 只持通信凭据、session 和公钥，不持数据库凭据、provider socket 或签名私钥。API、host-supervisor、agent 使用同一镜像。首次初始化见[部署指南](../deploy/README.md#新版-sysbox-首次初始化)。初始化检查只读，写入在同一实例锁内重新检查并原子发布，完成标记最后发布；注册 intent 与 enrollment 文件用于区分“尚未注册”和“可能已受理”，无法证明身份一致时阻断而不是重新注册。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
+新版部署将执行交给独立 host-supervisor；非 root agent 只持通信凭据、session 和公钥，不持数据库凭据、provider socket 或签名私钥。API、host-supervisor、agent 使用同一镜像。首次初始化见[部署指南](deployment.md#新版-sysbox-首次初始化)。初始化检查只读，写入在同一实例锁内重新检查并原子发布，完成标记最后发布；注册 intent 与 enrollment 文件用于区分“尚未注册”和“可能已受理”，无法证明身份一致时阻断而不是重新注册。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
 
 切换 Assignment 时，事务会更新活跃槽位、撤销旧 lease 并使旧接入包失效。数据面注销通过持久队列重试，确认前不复用地址。
 
 ## 观测归档
 
-固定版本 Tetragon 是 `campaigns/observations` 的唯一 writer。观测源将事件写入有序 JSONL、manifest 和 segment；消费者只读取已提交前缀。Loki 游标和进程状态保存在 `observation-consumers/loki`。
-
-观测查询是在线视图，规范导出独立于 Loki。导出冻结 manifest 前缀，续传绑定 segment 和字节偏移；完整 checkpoint 才确认 chunk，`complete=true` 才表示快照完成。每个查询和导出 chunk 都重新授权。
-
-已归档比赛的完整取证包由管理员在 `assignment_cleanup=complete` 后提交后台任务生成。任务校验每个 generation 的规范观测，再封装原始 manifest、已提交 segment 和比赛数据库快照；ZIP manifest 记录条目摘要，整包另有 SHA-256。下载凭据只对应单个已完成任务，HTTP Range 支持续传。
-
-蓝队只能访问其 Match 授权的观测租户；不同 Adversarial 配对使用不同租户。管理员 Grafana 视图可以按比赛和 Match 查看全部环境。Grafana 数据源授予整个 Match 租户，不能用默认 LogQL 过滤代替授权。Grafana 当前仅对平台管理员开放，所有非管理员（包括蓝队和既有 cookie）均拒绝；蓝队使用精确 Assignment 授权的观测工作区。管理员在 Grafana 内仍是 Viewer，通过 viewers_can_edit 开放 Explore；网关只允许读取及同源原生查询 POST，拒绝持久写操作。退休历史不因重导入而删除。
-
-赛题移除后，选手不能再读取或导出其环境观测，已签发的观测凭据也会失效。退休记录及观测保留给管理员用于诊断、审计和归档；相同赛题重导入后使用新的 Assignment 与运行身份。
+Tetragon 是规范归档的唯一 writer，消费者只读已提交前缀；每个导出 chunk 重新授权。完整协议、授权与存储要求见[观测与存储](observation.md)。
 
 ## 数据库迁移
 
@@ -78,7 +68,7 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 
 ### 观测存储安全门槛
 
-Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[观测存储](observation-storage.md#观测磁盘安全门槛)。
+Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[观测存储](observation.md#观测磁盘安全门槛)。
 
 ### 资源回收证据
 

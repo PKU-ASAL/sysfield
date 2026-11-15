@@ -1,4 +1,8 @@
-# 分布式检查与清理证据
+# 多宿主运行与接入
+
+本页集中说明分片检查、worker 接入、子网库存与释放证据。部署前提见[部署指南](deployment.md)，通用恢复流程见[运维](operations.md)。这些约束不替代目标宿主的实机验收。
+
+## 分片检查与清理证据
 
 发布时，每个 manifest fragment 的入口 HCL 都必须声明顶层 check，父文件不能替代子分片检查。未声明 manifest 的普通场景继续要求根 HCL check；Sysbox 负责完整 DAG、资源归属、网络预留和 HCL 语义校验。
 
@@ -9,3 +13,17 @@
 分布式 destroy 完成时，客户端读取公开 `/distributed`，要求其父 Run、key、revision、fence 与期望一致、manifest 中每个 fragment 恰好有一条成功 destroy，以及对应拓扑、Agent、Run 的非空签名证据和 empty cleanup receipt。签名真实性由 Sysbox 在记录子回执前验证；客户端校验完整性和身份绑定，不以父状态 `done` 单独证明释放。
 
 资源释放还要求 cleanup-inspection 无活动操作、未结动作或本地资源，父操作成功，且 `/resource-placements` 明确返回当前拓扑的空数组。缺字段、404、旧 fence、重复/缺失子任务或未知状态均不确认。最终 metadata DELETE 仍由 Sysbox 原子检查；其拒绝会保留平台 cleanup 的重试状态。
+
+## 按 worker 选择接入网关
+
+分布式 topology 的入口由支持 placement 的 Sysbox 指定；接入包沿用 Sysbox 返回的完整节点名。
+
+每个 worker 部署独立 `sysfield-access`，使用独立持久身份和控制令牌。在控制面私有环境中设置 `SYSFIELD_GATEWAYS_JSON`，键为 Sysbox Agent ID，值包含唯一 `id`、控制地址 `url`、至少 32 字符的 `control_token`，以及可选 `scoped` 布尔值。VM/scoped 接入设 `scoped=true`，注册和恢复均要求网关声明 destination scope 强制执行。不得把真实令牌提交到仓库或场景 bundle。
+
+配置非空时，下载接入包先读取 `/v1/topologies/{topology}/placement`，选择绑定 Agent 对应网关；缺失、格式错误或未配置的 placement 均拒绝发包。分片父拓扑的 placement 指向 manifest 指定的 gateway fragment。配置为空保留原单网关 `SYSFIELD_WG_URL` 模式。
+
+迁移 `032` 追加 placement 表和租约路由字段，不修改历史 SQL。地址预留与租约的 topology、Agent、gateway ID/URL/endpoint 同事务写入。注销、重置和后台恢复使用租约保存的原网关，不根据当前 placement 猜测。旧租约缺少路由时不释放地址；管理员应保留原网关配置，直到它的待注销租约完成。配置 URL 与租约 URL 不一致时拒绝请求，防止控制令牌被发送到其他地址。网关必须遵守现有 `/v2` 协议；404 不等于注销成功。
+
+## 多节点子网库存
+
+每个运行 worker 同时部署现有 `resource-exporter`，只读访问该 worker 的 Docker 库存。在控制面设置 `SYSFIELD_SUBNET_INVENTORY_URLS` 为全部 worker 库存端点的 JSON 数组，例如 `["http://worker-01:39892/network-subnets","http://worker-02:39892/network-subnets"]`，通过受信任的管理网络访问。新代际分配前取所有来源的已占用 CIDR 并集；任一来源失败、重定向或返回不完整数据，均拒绝分配。默认空配置保留单机 Compose 的 `resource-exporter:39892`；扩容 worker 时必须同时更新来源列表。它补充数据库中保留的代际租约，不替代 Sysbox 的 network lease 和最终准入。

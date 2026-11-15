@@ -25,4 +25,4 @@ pnpm --filter @sysfield/match test:browser
 
 浏览器测试使用生产预览与模拟 API，不替代真实 Sysbox、WireGuard、Tetragon 验收。`deploy/images/web.Dockerfile` 仅打包比赛前端；代理契约以 `deploy/nginx.conf` 与 `apps/match/vite.config.ts` 为准，缺失资源必须返回 404。旧 `/match` 前缀已移除，前端、登录回跳和静态资源统一使用根路径。
 
-部署见[应用部署](app-deployment.md)，禁止提交凭据、运行数据和测试产物。
+部署见[应用部署](deployment.md#独立域名与应用入口)，禁止提交凭据、运行数据和测试产物。
