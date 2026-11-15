@@ -1962,11 +1962,20 @@ paths:
 
         才会向参赛者下发访问凭据（wireguard profile）。幂等：已 open 的
 
-        campaign 再次 open 返回成功。
+        campaign 再次 open 返回成功；显式指定不同策略返回 409。省略策略保留固定分兼容行为。
 
         '
       parameters:
       - $ref: '#/components/parameters/CampaignID'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scoring_policy: {$ref: '#/components/schemas/ScoringPolicy'}
       responses:
         '200':
           description: 已开赛
@@ -3510,6 +3519,14 @@ components:
         cleanup_state:
           type: string
           enum: [not_applicable, pending, complete]
+    ScoringPolicy:
+      type: object
+      additionalProperties: false
+      required: [mode, minimum_percent, half_life_teams]
+      properties:
+        mode: {type: string, enum: [fixed, locked_exponential]}
+        minimum_percent: {type: integer, minimum: 0, maximum: 100, description: Dynamic default 90; fixed requires 0}
+        half_life_teams: {type: integer, minimum: 0, maximum: 1000000, description: Dynamic requires at least 1 and defaults to 5 in UI; fixed requires 0}
     CampaignDetail:
       type: object
       required:
@@ -3524,6 +3541,7 @@ components:
       - teams
       - scenarios
       properties:
+        scoring_policy: {$ref: '#/components/schemas/ScoringPolicy'}
         version: {type: integer, format: int64, minimum: 1}
         retired_scenarios:
           type: array

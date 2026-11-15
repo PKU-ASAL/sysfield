@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	scoring "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scoring"
 	"time"
 )
 
@@ -16,7 +17,7 @@ var ErrConflict = errors.New("campaign lifecycle: concurrent change; retry")
 type Repository interface {
 	GetCampaign(context.Context, string) (campaign.Campaign, int64, error)
 	UpdateCampaignState(context.Context, string, campaign.State, int64) (bool, error)
-	OpenCampaign(context.Context, string, int64, time.Time) (bool, error)
+	OpenCampaign(context.Context, string, int64, time.Time, ...scoring.Policy) (bool, error)
 	FindExpiredCampaigns(context.Context, time.Time) ([]string, error)
 }
 type Service struct {
@@ -29,8 +30,18 @@ type Service struct {
 func New(repo Repository, now func() time.Time, readyTTL time.Duration) *Service {
 	return &Service{resources: coordination.NewResources(), repo: repo, now: now, readyTTL: readyTTL}
 }
-func (s *Service) Open(ctx context.Context, id string) (campaign.State, error) {
-	return s.transition(ctx, id, false, false)
+func (s *Service) Open(ctx context.Context, id string, policy ...scoring.Policy) (campaign.State, error) {
+	if len(policy) > 1 {
+		return "", ErrInvalidState
+	}
+	if len(policy) == 1 {
+		p, err := policy[0].Normalize()
+		if err != nil {
+			return "", ErrInvalidState
+		}
+		policy[0] = p
+	}
+	return s.transition(ctx, id, false, false, policy...)
 }
 func (s *Service) Archive(ctx context.Context, id string) (campaign.State, error) {
 	return s.transition(ctx, id, true, false)
@@ -52,16 +63,16 @@ func (s *Service) Expire(ctx context.Context) ([]string, error) {
 	}
 	return done, errors.Join(errs...)
 }
-func (s *Service) transition(ctx context.Context, id string, archive, expiredOnly bool) (campaign.State, error) {
+func (s *Service) transition(ctx context.Context, id string, archive, expiredOnly bool, policy ...scoring.Policy) (campaign.State, error) {
 	var result campaign.State
 	err := s.resources.RunCampaign(ctx, id, func(inner context.Context) error {
 		var err error
-		result, err = s.transitionWithinScope(inner, id, archive, expiredOnly)
+		result, err = s.transitionWithinScope(inner, id, archive, expiredOnly, policy...)
 		return err
 	})
 	return result, err
 }
-func (s *Service) transitionWithinScope(ctx context.Context, id string, archive, expiredOnly bool) (campaign.State, error) {
+func (s *Service) transitionWithinScope(ctx context.Context, id string, archive, expiredOnly bool, policy ...scoring.Policy) (campaign.State, error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		c, version, err := s.repo.GetCampaign(ctx, id)
 		if err != nil {
@@ -75,6 +86,12 @@ func (s *Service) transitionWithinScope(ctx context.Context, id string, archive,
 			target = campaign.StateArchived
 		}
 		if c.State == target {
+			if !archive && len(policy) == 1 {
+				existing, _ := scoring.Policy(c.ScoringPolicy).Normalize()
+				if existing != policy[0] {
+					return "", ErrConflict
+				}
+			}
 			return target, nil
 		}
 		if !archive && !c.WindowCloseAt.IsZero() && !s.now().Before(c.WindowCloseAt) {
@@ -94,7 +111,7 @@ func (s *Service) transitionWithinScope(ctx context.Context, id string, archive,
 			if deadline.After(c.WindowCloseAt) {
 				deadline = c.WindowCloseAt
 			}
-			ok, err = s.repo.OpenCampaign(ctx, id, version, deadline)
+			ok, err = s.repo.OpenCampaign(ctx, id, version, deadline, policy...)
 		} else {
 			ok, err = s.repo.UpdateCampaignState(ctx, id, target, version)
 		}
