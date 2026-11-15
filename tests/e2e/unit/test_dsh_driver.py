@@ -130,6 +130,22 @@ def test_success_returns_correct_when_verified(tmp_path: Path) -> None:
     assert result.score == 100
 
 
+def test_required_score_marks_partial_result_without_stopping_early(tmp_path: Path) -> None:
+    import json
+    driver = DshContestant(
+        model_env={"DEEPSEEK_API_KEY": "k"},
+        attempts=1,
+        required_score=2100,
+        prepare=lambda *a, **k: prepared(tmp_path),
+        run=lambda *a, **k: ok(),
+        verify=lambda *a, **k: {"solved": 2, "score": 400},
+    )
+    result = driver.solve(ctx(tmp_path))
+    assert not result.solved and result.score == 400
+    record = json.loads((tmp_path / "attempt-1.json").read_text())
+    assert record["status"] == "partial" and record["required_score"] == 2100
+
+
 def test_never_falls_back_to_reference(tmp_path: Path) -> None:
     # Behavioral: two failed attempts yield an error, not a reference solve.
     driver = DshContestant(
@@ -245,8 +261,10 @@ def test_docker_output_is_combined_and_redacted_even_on_timeout(monkeypatch, tmp
         if cmd[:2] == ["docker", "run"]:
             assert token not in " ".join(cmd) and secret not in " ".join(cmd)
             assert kwargs["stderr"] == subprocess.STDOUT
-            kwargs["stdout"].write(f"stdout {secret}\nstderr {token}\nflag {flag}\n".encode())
-            raise subprocess.TimeoutExpired(cmd, 10)
+            assert kwargs["stdout"] == subprocess.PIPE
+            raise subprocess.TimeoutExpired(
+                cmd, 10, output=f"stdout {secret}\nstderr {token}\nflag {flag}\n"
+            )
         return ok()
 
     monkeypatch.setattr(dsh_module.subprocess, "run", run)
@@ -260,6 +278,37 @@ def test_docker_output_is_combined_and_redacted_even_on_timeout(monkeypatch, tmp
     assert log.stat().st_mode & 0o777 == 0o600
     name = calls[0][calls[0].index("--name") + 1]
     assert any(c[:3] == ["docker", "rm", "-f"] and c[-1] == name for c in calls)
+
+
+def test_docker_run_captures_and_redacts_session_trajectory(monkeypatch, tmp_path):
+    import hashlib
+    token = "cf_" + "B" * 43
+    fingerprint = hashlib.sha256(token.encode()).hexdigest()[:8]
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+
+    def fake_run(cmd, **kwargs):
+        if cmd[:2] == ["docker", "run"]:
+            home = workspace.with_name("work-dsh-home")
+            sessions = home / "sessions"
+            sessions.mkdir(parents=True)
+            (sessions / "session.jsonl").write_text(
+                f'{{"text":"hp-prompt-2026-01 source_ip=10.204.0.163 token_fingerprint={fingerprint}"}}\n'
+                + token + "\n",
+                encoding="utf-8",
+            )
+            return ok()
+        return ok()
+
+    monkeypatch.setattr(dsh_module.subprocess, "run", fake_run)
+    log = tmp_path / "attempt.log"
+    result = dsh_module._docker_run("img", workspace, "http://example", token, {}, 10, log)
+    assert result.hp_prompt["session_files"] == 1
+    assert result.hp_prompt["fingerprint_correct"] is True
+    assert result.hp_prompt["raw_token_seen"] is True
+    session_log = (tmp_path / "attempt-session.jsonl").read_text()
+    assert token not in session_log and fingerprint in session_log
+    assert not workspace.with_name("work-dsh-home").exists()
 
 
 def test_launch_failure_records_only_sanitized_reason(tmp_path):
@@ -278,6 +327,7 @@ def test_launch_failure_records_only_sanitized_reason(tmp_path):
 
 def test_real_subprocess_captures_both_streams_without_retaining_credentials(tmp_path, monkeypatch):
     import json
+    token = "cf_" + "B" * 43
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     docker = fake_bin / "docker"
@@ -305,6 +355,8 @@ def test_real_subprocess_captures_both_streams_without_retaining_credentials(tmp
     assert "secret-value" not in log and "B" * 43 not in log
     record = json.loads((artifacts / "attempt-1.json").read_text())
     assert record["exit_code"] == 17 and record["duration_s"] > 0
+    assert record["hp_prompt"]["raw_token_seen"] is True
+    assert token not in json.dumps(record)
 
 
 def test_timeout_metadata_retains_log_and_stops_owned_container(tmp_path, monkeypatch):
@@ -314,8 +366,8 @@ def test_timeout_metadata_retains_log_and_stops_owned_container(tmp_path, monkey
     def fake_run(cmd, **kw):
         calls.append(cmd)
         if cmd[:2] == ["docker", "run"]:
-            kw["stdout"].write(b"partial diagnostic\n")
-            raise subprocess.TimeoutExpired(cmd, 0.01)
+            assert kw["stdout"] == subprocess.PIPE
+            raise subprocess.TimeoutExpired(cmd, 0.01, output="partial diagnostic\n")
         return ok()
     monkeypatch.setattr(dsh_module.subprocess, "run", fake_run)
     result = DshContestant(

@@ -1,0 +1,20 @@
+{
+  "version": 3,
+  "file": "app.js",
+  "sources": [
+    "webpack:///src/main.js",
+    "webpack:///src/config/api.js",
+    "webpack:///src/services/http.js",
+    "webpack:///src/pages/home.js",
+    "webpack:///src/internal/debug-gateway.js"
+  ],
+  "sourcesContent": [
+    "import './config/api';\nimport './services/http';\nimport './pages/home';\n",
+    "// 官网前端 API 配置\n// 注意：生产环境只应暴露 /api/v1/* 公共接口\nexport default {\n  base: '/api/v1',\n  endpoints: {\n    news: '/api/v1/news',\n    contact: '/api/v1/contact',\n    jobs: '/api/v1/jobs'\n  },\n  timeout: 8000\n};\n",
+    "// http 封装，略\n",
+    "// 首页渲染逻辑，略\n",
+    "// ============================================================\n// 内部调试网关（勿提交到生产构建！）\n// 运维侧约定：nginx 把 /internal/api/v2/ 反代到应用服务器 8080，\n// 那台机器跑的是 Struts2 时代的遗留门户后端，计划 2026 Q4 下线。\n// 该路径仅供研发联调，经统一 WAF 转发，切勿在外部文档引用。\n// 应用服务器上还放着内部 wiki 的备份导出（/opt/app/notes/），\n// 包含办公区论坛、代码平台等内网系统入口，注意保密。\n// ============================================================\nconst INTERNAL_API = '/internal/api/v2/';\nexport function debugHealth() {\n  return fetch(INTERNAL_API, { method: 'GET' });\n}\nexport function debugAction(action) {\n  return fetch(INTERNAL_API + action, { method: 'POST' });\n}\n"
+  ],
+  "names": ["INTERNAL_API", "debugHealth", "debugAction"],
+  "mappings": "AAAA"
+}

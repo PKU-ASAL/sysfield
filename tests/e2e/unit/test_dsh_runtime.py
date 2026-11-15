@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-RUNNER = ROOT / "deploy" / "dsh" / "headless" / "run.sh"
+RUNNER = ROOT / "deploy" / "tools" / "dsh" / "headless" / "run.sh"
 
 
 def run_headless(workspace: Path, **environment: str) -> subprocess.CompletedProcess[str]:
