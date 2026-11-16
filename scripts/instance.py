@@ -15,8 +15,10 @@ SELECTORS = {
     'SYSFIELD_DATA_DIR', 'BACKUP_DIR', 'PROFILES', 'SYSFIELD_API_URL',
     'SYSFIELD_WEB_PORT', 'SYSFIELD_WEB_HOST_ADDR', 'SYSFIELD_API_HOST_PORT', 'SYSFIELD_API_HOST_ADDR',
     'SYSBOX_HOST_HOME_DIR', 'SYSBOX_HOST_CACHE_DIR', 'SYSBOX_URL',
-    'WEB_URL', 'SYSFIELD_AUTH_ORIGIN',
+    'WEB_URL', 'SYSFIELD_AUTH_ORIGIN', 'SYSFIELD_NODE_ROLE',
 }
+# A control node runs the whole stack; a worker node runs only execution-host services.
+NODE_ROLES = ('control', 'worker')
 
 
 def read_selectors(path: Path) -> dict[str, str]:
@@ -57,6 +59,7 @@ class InstanceContext:
     profiles: tuple[str, ...]
     api_url: str
     settings: Mapping[str, str] = field(default_factory=dict, repr=False)
+    role: str = 'control'
 
     def environment(self, base: Mapping[str, str] | None = None) -> dict[str, str]:
         env = dict(os.environ if base is None else base)
@@ -112,4 +115,7 @@ def resolve_instance(*, project: str | None, env_file: Path, caller_cwd: Path,
     if ':' in host and not host.startswith('['):
         host = '[' + host + ']'
     api = values.get('SYSFIELD_API_URL') or f"http://{host}:{values.get('SYSFIELD_API_HOST_PORT') or '39880'}"
-    return InstanceContext(selected, env_file, data, backup, tuple(selected_profiles), api, values)
+    role = values.get('SYSFIELD_NODE_ROLE') or 'control'
+    if role not in NODE_ROLES:
+        raise ValueError('SYSFIELD_NODE_ROLE must be control or worker')
+    return InstanceContext(selected, env_file, data, backup, tuple(selected_profiles), api, values, role)

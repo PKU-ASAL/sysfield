@@ -8,6 +8,7 @@
 | 目录 | 用途 | 默认状态 |
 | --- | --- | --- |
 | `compose.yaml`、`config/`、`images/`、`nginx/` | sysfield-match 平台、观测和入口 | 平台部署使用 |
+| `worker/` | 远端 worker 宿主栈，见[多宿主运行](distributed-runtime.md#加入-worker-宿主) | 仅 worker 宿主使用 |
 | `optional/vm/` | 赛题 VM 的 Firecracker/libvirt Compose overlay | 关闭，显式选择 |
 | `infrastructure/panabit/` | 独立的 Panabit 流量审计基础设施约定 | 独立部署 |
 | `tools/dsh/` | dsh 工具容器及其技能 | 不属于控制面 |

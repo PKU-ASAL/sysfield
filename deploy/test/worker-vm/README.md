@@ -6,7 +6,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `Dockerfile` | 用户空间：systemd、Docker、WireGuard 工具、SSH、`worker` 管理账号 |
+| `Dockerfile` | 用户空间：systemd、Docker 与 Compose 插件、WireGuard 工具、SSH、Python 与 PyYAML、`worker` 管理账号 |
 | `assemble-rootfs.sh` | 把镜像导出为独立 ext4 模板并记录摘要 |
 | `kernel-builder.Dockerfile` | 内核构建工具链镜像 |
 | `kernel-worker.fragment` | worker 在基础 microVM 配置之上需要的内核选项 |
@@ -22,6 +22,8 @@ deploy/test/worker-vm/assemble-rootfs.sh sysfield-worker-rootfs:<tag> <新目录
 ```
 
 Ubuntu 基础镜像固定 digest，安装版本写入镜像内 `packages.tsv`。APT 源不是固定快照，结果不可位级复现，以 `manifest.json` 中的摘要为准。软件源使用中科大镜像并保留 Ubuntu 包签名校验；基础镜像没有 CA bundle，首次经 HTTP 签名源安装证书后切换到 HTTPS，没有使用 `trusted=yes`。本机默认构建网络访问镜像站超时，所以用 `--network=host`，它只影响构建期下载。
+
+组装时排除 `docker create` 留下的 `/.dockerenv`。带着它，systemd 会把 guest 当作容器，根挂载不是共享的，Sysbox host-supervisor 的 rshared 挂载会失败。
 
 模板不含任何身份：没有 SSH host key、machine-id、管理公钥、服务身份或比赛数据。`worker` 账号无密码，属于 docker 组并可免密 sudo，等同 root，只适用于一次性测试 guest。root 登录和密码登录关闭。iptables 固定为 legacy 后端。
 

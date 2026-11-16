@@ -9,20 +9,25 @@ from typing import Sequence
 from instance import ROOT, InstanceContext, resolve_instance
 
 BASE_COMPOSE = ROOT / 'deploy/compose.yaml'
+WORKER_COMPOSE = ROOT / 'deploy/worker/compose.yaml'
 
 
-def compose_argv(instance: InstanceContext, *, compose_files: tuple[Path, ...] = (BASE_COMPOSE,),
+def stack_files(instance: InstanceContext) -> tuple[Path, ...]:
+    return (WORKER_COMPOSE,) if instance.role == 'worker' else (BASE_COMPOSE,)
+
+
+def compose_argv(instance: InstanceContext, *, compose_files: tuple[Path, ...] | None = None,
                  args: Sequence[str]) -> list[str]:
     command = ['docker', 'compose', '--project-name', instance.project, '--env-file', str(instance.env_file)]
     for profile in instance.profiles:
         command += ['--profile', profile]
-    for path in compose_files:
+    for path in compose_files or stack_files(instance):
         command += ['-f', str(path)]
     return command + list(args)
 
 
 def run(instance: InstanceContext, *args: str, capture_output: bool = False,
-        check: bool = True, base_env=None, compose_files=(BASE_COMPOSE,)):
+        check: bool = True, base_env=None, compose_files=None):
     return subprocess.run(compose_argv(instance, compose_files=compose_files, args=args),
                           cwd=ROOT, env=instance.environment(base_env), check=check,
                           text=True, capture_output=capture_output)

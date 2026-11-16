@@ -66,14 +66,15 @@ exit 1
 '''
 
 
-def write_configs(root: Path, workers: tuple[str, ...] = ()) -> tuple[dict[str, bytes], bytes]:
-    configs = sysbox_setup.configurations({'host_backend': 'postgres://fixture:fixture-secret-db@127.0.0.1:35432/sysbox'}, AGENT_ID, workers)
-    payload = sysbox_setup.archive({name: (data, 0o444 if name.startswith('worker/') else 0o600, 0)
-                                   for name, data in configs.items()})
+def write_configs(root: Path, workers: tuple[str, ...] = (), role: str = 'standalone',
+                  issuer_public_key: bytes | None = None) -> tuple[dict[str, bytes], bytes]:
+    configs = sysbox_setup.configurations({'host_backend': 'postgres://fixture:fixture-secret-db@127.0.0.1:35432/sysbox'}, AGENT_ID, workers, role)
+    payload = sysbox_setup.prepare_payload(configs, issuer_public_key)
     return configs, payload
 
 
-def instance(tmp_path: Path, workers: tuple[str, ...] = ()):
+def instance(tmp_path: Path, workers: tuple[str, ...] = (), role: str = 'standalone',
+             issuer_public_key: bytes | None = None):
     """May be called again on the same root to model a later run with other settings."""
     dirs = {'setup': tmp_path / 'security', 'agent': tmp_path / 'agent',
             'sysbox': tmp_path / 'sysbox', 'host': tmp_path / 'host', 'socket': tmp_path / 'socket'}
@@ -83,7 +84,7 @@ def instance(tmp_path: Path, workers: tuple[str, ...] = ()):
     fake.write_text(FAKE_SYSBOX)
     fake.chmod(0o755)
     log = tmp_path / 'sysbox.log'
-    configs, payload = write_configs(tmp_path, workers)
+    configs, payload = write_configs(tmp_path, workers, role, issuer_public_key)
     expected = {name: hashlib.sha256(data).hexdigest() for name, data in configs.items()}
 
     def env(action: str, *, payload_kind: str = 'none', fault: int = 0, allow_register: bool = False,
@@ -103,7 +104,8 @@ def instance(tmp_path: Path, workers: tuple[str, ...] = ()):
             'AGENT_ID_RE': __import__('re').escape(AGENT_ID),
             'API_URL_RE': __import__('re').escape(API_URL),
             'SUBSTRATES': 'docker',
-            'EXPECTED_API_CONFIG_SHA256': expected['api/sysbox.yaml'],
+            'ROLE': role,
+            'EXPECTED_API_CONFIG_SHA256': expected.get('api/sysbox.yaml', ''),
             'EXPECTED_HOST_CONFIG_SHA256': expected['host/sysbox.yaml'],
             'EXPECTED_AGENT_CONFIG_SHA256': expected['worker/agent.yaml'],
             'IDENTITY_SOURCE': identity_source,

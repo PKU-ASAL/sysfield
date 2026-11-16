@@ -14,15 +14,54 @@
 
 资源释放还要求 cleanup-inspection 无活动操作、未结动作或本地资源，父操作成功，且 `/resource-placements` 明确返回当前拓扑的空数组。缺字段、404、旧 fence、重复/缺失子任务或未知状态均不确认。最终 metadata DELETE 仍由 Sysbox 原子检查；其拒绝会保留平台 cleanup 的重试状态。
 
-## 登记 worker 宿主
+## 加入 worker 宿主
 
 每个执行宿主用自己的 host 私钥为回执签名，Sysbox API 按 Agent ID 查公钥核验。公钥路径写在 API 配置里，只在 API 启动时加载，所以增加 worker 是一次配置变更加一次 Sysbox API 重启，应在开赛前或维护窗口完成。
 
-在控制面实例上：
+两边各自生成密钥，只交换两个 32 字节的公钥文件，私钥不离开生成它的机器：
 
-1. 在 `.env` 的 `SYSBOX_WORKER_AGENT_IDS` 中加入该 worker 的 Agent ID（逗号或空格分隔，不能与本机 `SYSBOX_AGENT_ID` 相同）。
-2. 取得该 worker 上生成的 host 公钥（32 字节原始 Ed25519 公钥）。私钥不离开 worker。
-3. 导入公钥并更新 API 配置，然后重启 Sysbox API：
+| 文件 | 生成方 | 交给 | 位置 |
+| --- | --- | --- | --- |
+| issuer 公钥 | 控制面 | 每个 worker | `$SYSFIELD_DATA_DIR/sysbox-security/worker/issuer.pub` |
+| host 公钥 | 每个 worker | 控制面 | `$SYSFIELD_DATA_DIR/sysbox-security/worker/host.pub` |
+
+`sysbox-security` 目录只有 root 可读，取出公钥需要 root。
+
+### 前提
+
+- worker 上有 Docker 与 Compose 插件、Python 3 与 PyYAML、本仓库的同一版本，以及与控制面相同的 `SYSBOX_IMAGE`。
+- worker 能访问控制面的 Sysbox API 和 Sysbox PostgreSQL。两者在控制面上通过 `SYSBOX_API_HOST_ADDR`、`SYSBOX_POSTGRES_HOST_ADDR` 监听管理网络地址，不对外。
+- worker 的 `/run` 是共享挂载（systemd 宿主的默认状态），host-supervisor 需要它来管理网络命名空间。
+
+worker 的环境文件只需要这些设置，没有可回退的默认值：
+
+```dotenv
+SYSFIELD_NODE_ROLE=worker
+COMPOSE_PROJECT_NAME=sysfield-worker
+SYSFIELD_DATA_DIR=/var/lib/sysfield-worker
+SYSBOX_IMAGE=<与控制面相同>
+SYSBOX_AGENT_ID=worker-01
+SYSBOX_AGENT_API=http://<控制面管理地址>:39876
+SYSBOX_AGENT_STATE_BACKEND=postgres://<账号>:<口令>@<控制面管理地址>:35432/sysbox?sslmode=disable&topology={topology}
+```
+
+`SYSFIELD_NODE_ROLE=worker` 使 `./sysfield sysbox …` 与 `scripts/compose.py` 改用 [worker 栈](../deploy/worker/compose.yaml)；不设置时行为与单机部署相同。
+
+### 步骤
+
+1. 控制面：在 `.env` 的 `SYSBOX_WORKER_AGENT_IDS` 中声明 worker（逗号或空格分隔，不能与本机 `SYSBOX_AGENT_ID` 相同），生成密钥。此时还缺 worker 公钥，命令以失败退出，但 issuer 公钥已经生成。
+
+   ```sh
+   ./sysfield sysbox prepare
+   ```
+
+2. 每个 worker：导入 issuer 公钥，生成自己的 host 密钥。
+
+   ```sh
+   ./sysfield sysbox prepare --issuer-public-key /private/issuer.pub --env-file worker.env
+   ```
+
+3. 控制面：导入每个 worker 的 host 公钥，发布 API 配置，启动或重启 Sysbox API。
 
    ```sh
    ./sysfield sysbox trust-worker --agent-id worker-01 --host-public-key /private/worker-01-host.pub
@@ -31,16 +70,31 @@
    ./sysfield sysbox check
    ```
 
-行为约束：
+4. 每个 worker：注册 agent 身份并启动服务。注册需要 Sysbox API 令牌，只在这一次经进程环境传入，不要写进 worker 的环境文件。
 
-- 已导入的公钥不会被替换；同一 Agent ID 提供不同公钥时拒绝。轮换 host 密钥是另一项需要先停用该宿主的操作，本工具不提供。
+   ```sh
+   SYSBOX_API_TOKEN=… ./sysfield sysbox enroll --env-file worker.env
+   python3 scripts/compose.py --env-file worker.env -- up -d
+   ```
+
+之后在控制面用 `GET /v1/agents` 确认该 worker 为 `online`。给已运行的实例追加 worker 时重复第 2 至 4 步。
+
+### 行为约束
+
+- 已导入的公钥不会被替换：同一 Agent ID 提供不同的 host 公钥、worker 上换一个 issuer 公钥，都会被拒绝。轮换密钥是另一项需要先停用该宿主的操作，本工具不提供。
 - 声明的 worker 缺公钥时，`prepare` 不发布 API 配置并以失败退出：API 在所列公钥缺失时拒绝启动。其余内容照常生成，包括 worker 需要先拿到的 issuer 公钥。
 - 已发布的 API 配置只有在与“同一份设置加已登记 worker”的推导结果逐字节一致时才会被更新；其他差异仍按配置漂移阻断。更新不触碰签名密钥、宿主身份和已有注册。
 - 已被 API 配置信任的 worker 不能通过从列表中删除来撤销，`check` 会报告冲突。下线 worker 需要先清空其上的环境。
+- worker 不持有 issuer 私钥，也不生成 API 配置。已按控制面初始化的实例不能改作 worker，反之亦然。
+- 重复执行不会重复注册；注册结果不明时阻断，不盲目重试。
 
-本仓库目前只提供控制面一侧的登记。worker 一侧的密钥生成、身份注册和服务启动尚未提供，状态见[进行中任务](ongoing/firecracker-workers.md)。
+### 当前范围
 
-信任边界：worker 上只有 host-supervisor 持有特权。按 Sysbox 的设计，它直接读写 Sysbox 状态库，用来在执行前自行核对请求、记录在途动作和持有执行锁，因此 worker 持有该库的连接凭据，被攻破的 worker 可以改写其他环境的 Sysbox 状态。sysfield-match 的数据库、`SYSFIELD_MASTER_KEY` 和 Sysbox issuer 私钥不在 worker 上，相对单机部署这是收紧。部署时让 Sysbox 的 PostgreSQL 只监听管理网络，并让 worker 使用独立于 API 的数据库账号，以便单独吊销和审计。
+worker 栈目前只有 Sysbox 的 host-supervisor 和 agent。接入网关、子网库存和观测源在 worker 上的部署，以及自包含的 worker 安装包，尚未提供，状态见[进行中任务](ongoing/firecracker-workers.md)。控制面可以不启用 `access` profile，即不带本机执行宿主。
+
+### 信任边界
+
+worker 上只有 host-supervisor 持有特权。按 Sysbox 的设计，它直接读写 Sysbox 状态库，用来在执行前自行核对请求、记录在途动作和持有执行锁，因此 worker 持有该库的连接凭据，被攻破的 worker 可以改写其他环境的 Sysbox 状态。sysfield-match 的数据库、`SYSFIELD_MASTER_KEY` 和 Sysbox issuer 私钥不在 worker 上，相对单机部署这是收紧。部署时让 Sysbox 的 PostgreSQL 只监听管理网络，并让 worker 使用独立于 API 的数据库账号，以便单独吊销和审计。
 
 ## 按 worker 选择接入网关
 

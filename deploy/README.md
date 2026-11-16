@@ -5,6 +5,7 @@
 | 目录 | 用途 |
 | --- | --- |
 | `compose.yaml`、`config/`、`images/`、`nginx/` | 平台唯一基础 Compose 入口、配置、镜像与代理 |
+| `worker/` | 远端 worker 宿主栈，由 `SYSFIELD_NODE_ROLE=worker` 选用，见[多宿主运行](../docs/distributed-runtime.md#加入-worker-宿主) |
 | `optional/vm/` | 显式启用的 VM overlay 与后端准备 |
 | `infrastructure/panabit/` | 独立流量审计基础设施 |
 | `tools/dsh/` | 外围工具容器，不属于控制面 |

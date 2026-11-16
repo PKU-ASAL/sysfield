@@ -370,14 +370,14 @@ def test_real_drift_is_reported_once_and_not_retried(monkeypatch):
 def test_worker_key_file_must_be_a_plain_32_byte_file(tmp_path):
     good = tmp_path / 'host.pub'
     good.write_bytes(KEY_A)
-    assert sysbox_setup.read_worker_key(good) == KEY_A
+    assert sysbox_setup.read_public_key(good) == KEY_A
     short = tmp_path / 'short.pub'
     short.write_bytes(KEY_A[:16])
     link = tmp_path / 'link.pub'
     link.symlink_to(good)
     for bad in (short, link, tmp_path / 'absent.pub', tmp_path):
         with pytest.raises(ValueError):
-            sysbox_setup.read_worker_key(bad)
+            sysbox_setup.read_public_key(bad)
 
 
 def test_cli_forwards_the_worker_and_its_key_to_the_setup_step(monkeypatch, tmp_path):
