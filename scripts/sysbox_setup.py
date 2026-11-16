@@ -450,8 +450,6 @@ verify_prepare() { # marker_required yes|no
 
 action_prepare() {
   if [ "$blocked" = true ] || [ "$stage" = registration_unknown ]; then report; exit 1; fi
-  # A configuration naming an absent key would stop the API; publish nothing yet.
-  if [ "$worker_keys_missing" = 1 ]; then blocked=true; report; exit 1; fi
   if [ "$prep_missing" -eq 0 ] && [ "$prep_conflicts" -eq 0 ] && [ "$marker_exists" = 1 ] && [ "$api_update_pending" = 0 ]; then
     idempotent=true; stage=prepared; report; exit 0
   fi
@@ -492,6 +490,9 @@ action_prepare() {
     add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
   fi
   for name in api/sysbox.yaml host/sysbox.yaml worker/agent.yaml; do
+    # A configuration naming an absent key would stop the API. Everything else,
+    # including the issuer public key a worker needs first, is still published.
+    if [ "$name" = api/sysbox.yaml ] && [ "$worker_keys_missing" = 1 ]; then continue; fi
     if [ ! -e "$SETUP/$name" ] || { [ "$name" = api/sysbox.yaml ] && [ "$api_update_pending" = 1 ]; }; then
       if [ ! -f "$payload_dir/$name" ]; then
         add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
@@ -501,6 +502,8 @@ action_prepare() {
     fi
   done
   rm -rf "$payload_dir"
+
+  if [ "$worker_keys_missing" = 1 ]; then classify; report; exit 1; fi
 
   if ! verify_prepare no; then
     add_conflict verification_failed; stage=conflict; blocked=true; report; exit 1

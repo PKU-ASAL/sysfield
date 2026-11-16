@@ -146,16 +146,29 @@ def test_a_symlinked_key_directory_is_refused(tmp_path):
 
 # ── a new instance that starts with workers ──────────────────────────────────
 
-def test_prepare_waits_for_every_declared_worker_key(tmp_path):
+def test_prepare_withholds_the_api_configuration_until_every_worker_key_is_trusted(tmp_path):
     case = instance(tmp_path, workers=('worker-a', 'worker-b'))
     trust(case, 'worker-a', KEY_A)
     result = case['run']('prepare')
     report = sysbox_setup.parse_report(result.stdout.decode())
-    assert result.returncode == 1 and report['blocked']
+    assert result.returncode == 1 and report['stage'] == 'prepare_incomplete'
     assert 'worker_key_worker-b' in report['missing'] and 'trust_worker' in report['actions']
-    # Nothing that the API would later load is published while a key is absent.
+    # The API would refuse to start on a configuration naming an absent key.
     assert not (case['dirs']['setup'] / 'api/sysbox.yaml').exists()
-    assert not (case['dirs']['setup'] / 'authority').exists()
+    assert not (case['dirs']['setup'] / 'prepared').exists()
+
+
+def test_issuer_public_key_exists_before_any_worker_key_is_trusted(tmp_path):
+    # A worker needs the issuer public key to generate the host key it hands
+    # back; waiting for that key first would deadlock a new deployment.
+    case = instance(tmp_path, workers=('worker-a',))
+    assert case['run']('prepare').returncode == 1
+    setup = case['dirs']['setup']
+    assert (setup / 'worker/issuer.pub').read_bytes() == (setup / 'authority/issuer.pub').read_bytes()
+    trust(case, 'worker-a', KEY_A)
+    report = prepare(case)
+    assert report['stage'] == 'prepared' and sorted(host_keys(case)) == [AGENT_ID, 'worker-a']
+    assert sum(line.startswith('init ') for line in invoke_log(case['log'])) == 1
 
 
 def test_prepare_publishes_a_configuration_naming_every_trusted_worker(tmp_path):
