@@ -25,6 +25,10 @@ func ValidateServiceCredential(role, subject string, bounds Bounds, scopes []str
 		}
 		seen[scope] = true
 		switch scope {
+		case "analysis:observations:read":
+			if bounds.CampaignID == "" {
+				return ErrForbidden
+			}
 		case "scenario:read", "scenario:publish":
 			// These existing operations are not all campaign-scoped yet. A bounded
 			// credential can only use handlers which supply a trusted campaign bound.

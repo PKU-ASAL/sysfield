@@ -88,3 +88,11 @@ worker 只读访问 `campaigns`，在 `observation-consumers/archive/<topology>`
 完整备份包含源归档、ownership、seal、两个消费者状态、维护目录及数据库，见[备份与恢复](operations.md#备份与恢复)。远端对象存储当前只有端口与测试替身，没有 S3 适配器、自动上传或 local reclamation。
 
 未来能力及验收条件统一见[存储路线图](ROADMAP.md#观测存储)，源构建和已知覆盖边界见 [Tetragon 集成](../integrations/tetragon/README.md)。
+
+## 比赛分析服务
+
+管理员可签发绑定单场比赛、包含 `analysis:observations:read` 的服务凭据。
+它可通过 `GET /v1/campaigns/{campaign_id}/analysis/environments` 分页发现保留环境，
+再调用既有 generations、观测查询和归档导出端点；允许本场历史代次、退休及 admin-only 环境。
+每次请求仍验证凭据，导出 continuation 仍绑定精确环境和快照。该 scope 不允许提交 flag、
+修改环境、写入 B 榜或访问其他比赛；普通蓝队权限不变。目录归属表示环境红席，不证明事件行为人。

@@ -64,3 +64,11 @@ func Check(p identity.Principal, action string, r Resource) error {
 	}
 	return nil
 }
+
+// CanAnalyzeObservations recognizes explicitly delegated, campaign-wide
+// analysis. It does not authorize any mutations or ordinary environment reads.
+func CanAnalyzeObservations(p identity.Principal, campaignID string) bool {
+	return campaignID != "" && p.Kind == identity.Service && p.SubjectID != "" && p.TokenID != "" &&
+		p.Bounds.CampaignID == campaignID && p.Bounds.TeamID == "" && p.Bounds.AssignmentID == "" && p.Bounds.Generation == 0 &&
+		slices.Contains(p.Scopes, "analysis:observations:read") && Check(p, "analysis:observations:read", Resource{CampaignID: campaignID}) == nil
+}
