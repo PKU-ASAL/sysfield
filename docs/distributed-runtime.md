@@ -14,6 +14,34 @@
 
 资源释放还要求 cleanup-inspection 无活动操作、未结动作或本地资源，父操作成功，且 `/resource-placements` 明确返回当前拓扑的空数组。缺字段、404、旧 fence、重复/缺失子任务或未知状态均不确认。最终 metadata DELETE 仍由 Sysbox 原子检查；其拒绝会保留平台 cleanup 的重试状态。
 
+## 登记 worker 宿主
+
+每个执行宿主用自己的 host 私钥为回执签名，Sysbox API 按 Agent ID 查公钥核验。公钥路径写在 API 配置里，只在 API 启动时加载，所以增加 worker 是一次配置变更加一次 Sysbox API 重启，应在开赛前或维护窗口完成。
+
+在控制面实例上：
+
+1. 在 `.env` 的 `SYSBOX_WORKER_AGENT_IDS` 中加入该 worker 的 Agent ID（逗号或空格分隔，不能与本机 `SYSBOX_AGENT_ID` 相同）。
+2. 取得该 worker 上生成的 host 公钥（32 字节原始 Ed25519 公钥）。私钥不离开 worker。
+3. 导入公钥并更新 API 配置，然后重启 Sysbox API：
+
+   ```sh
+   ./sysfield sysbox trust-worker --agent-id worker-01 --host-public-key /private/worker-01-host.pub
+   ./sysfield sysbox prepare
+   make up SERVICE=sysbox-api
+   ./sysfield sysbox check
+   ```
+
+行为约束：
+
+- 已导入的公钥不会被替换；同一 Agent ID 提供不同公钥时拒绝。轮换 host 密钥是另一项需要先停用该宿主的操作，本工具不提供。
+- 声明的 worker 缺公钥时，`prepare` 不发布任何配置：API 在所列公钥缺失时拒绝启动。
+- 已发布的 API 配置只有在与“同一份设置加已登记 worker”的推导结果逐字节一致时才会被更新；其他差异仍按配置漂移阻断。更新不触碰签名密钥、宿主身份和已有注册。
+- 已被 API 配置信任的 worker 不能通过从列表中删除来撤销，`check` 会报告冲突。下线 worker 需要先清空其上的环境。
+
+本仓库目前只提供控制面一侧的登记。worker 一侧的密钥生成、身份注册和服务启动尚未提供，状态见[进行中任务](ongoing/firecracker-workers.md)。
+
+信任边界：worker 上只有 host-supervisor 持有特权。按 Sysbox 的设计，它直接读写 Sysbox 状态库，用来在执行前自行核对请求、记录在途动作和持有执行锁，因此 worker 持有该库的连接凭据，被攻破的 worker 可以改写其他环境的 Sysbox 状态。sysfield-match 的数据库、`SYSFIELD_MASTER_KEY` 和 Sysbox issuer 私钥不在 worker 上，相对单机部署这是收紧。部署时让 Sysbox 的 PostgreSQL 只监听管理网络，并让 worker 使用独立于 API 的数据库账号，以便单独吊销和审计。
+
 ## 按 worker 选择接入网关
 
 分布式 topology 的入口由支持 placement 的 Sysbox 指定；接入包沿用 Sysbox 返回的完整节点名。
