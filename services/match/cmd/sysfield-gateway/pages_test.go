@@ -100,6 +100,89 @@ func TestInvalidPageParametersNeverReachUpstream(t *testing.T) {
 	}
 	require.Zero(t, calls)
 }
+
+// A burst after a long quiet period must be reachable within the client's
+// bounded empty-page budget (apps/match readStream skips at most 60 empty
+// pages) and an empty minute must never cause records to be skipped.
+func TestEmptyWindowsAdvanceToNextRecordWithoutSkipping(t *testing.T) {
+	topology, _ := campaign.DeriveTopologyName("campaign-1", "team-a", "rev-9", 0)
+	minute := int64(60_000_000_000)
+	base := int64(1_000_000_000_000)
+	quiet := base + 3*60*minute
+	var values [][]string
+	for i := range 5 {
+		values = append(values, []string{strconv.FormatInt(base+int64(i)*minute, 10), "early-" + strconv.Itoa(i)})
+	}
+	values = append(values,
+		[]string{strconv.FormatInt(quiet, 10), "after-quiet"},
+		[]string{strconv.FormatInt(quiet+30_000_000_000, 10), "same-minute"},
+		[]string{strconv.FormatInt(quiet+2*minute, 10), "two-minutes-later"},
+		[]string{strconv.FormatInt(quiet+9*minute, 10), "nine-minutes-later"},
+	)
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start, _ := strconv.ParseInt(r.URL.Query().Get("start"), 10, 64)
+		end, _ := strconv.ParseInt(r.URL.Query().Get("end"), 10, 64)
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		matched := [][]string{}
+		for _, v := range values {
+			n, _ := strconv.ParseInt(v[0], 10, 64)
+			if n >= start && n < end && len(matched) < limit {
+				matched = append(matched, v)
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{map[string]any{"stream": map[string]string{"topology": topology}, "values": matched}}}})
+	}))
+	defer loki.Close()
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", loki.URL)
+	query := "start=" + strconv.FormatInt(base, 10) + "&end=" + strconv.FormatInt(base+24*60*minute, 10) + "&limit=200"
+	seen := []string{}
+	pages, emptyRun, maxEmptyRun := 0, 0, 0
+	for {
+		r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?"+query, "campaign-1/team-a")
+		require.Equal(t, 200, r.Code, r.Body.String())
+		var p logPage
+		require.NoError(t, json.Unmarshal(r.Body.Bytes(), &p))
+		count := 0
+		for _, stream := range p.Data.Result {
+			for _, pair := range stream.Values {
+				seen = append(seen, pair[1])
+				count++
+			}
+		}
+		if count == 0 {
+			emptyRun++
+			maxEmptyRun = max(maxEmptyRun, emptyRun)
+		} else {
+			emptyRun = 0
+		}
+		pages++
+		require.Less(t, pages, 200, "bounded traversal")
+		if !p.Pagination.HasMore {
+			break
+		}
+		query = "cursor=" + p.Pagination.NextCursor
+	}
+	require.Equal(t, []string{"early-0", "early-1", "early-2", "early-3", "early-4", "after-quiet", "same-minute", "two-minutes-later", "nine-minutes-later"}, seen)
+	require.LessOrEqual(t, maxEmptyRun, 1, "an empty page must jump to the next record")
+}
+
+func TestEmptyWindowProbeFailureIsNotReportedAsEmpty(t *testing.T) {
+	topology, _ := campaign.DeriveTopologyName("campaign-1", "team-a", "rev-9", 0)
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The first minute is empty; Loki then fails while the rest of the
+		// range is probed for the next record.
+		if r.URL.Query().Get("start") == "0" {
+			json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{map[string]any{"stream": map[string]string{"topology": topology}, "values": [][]string{}}}}})
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer loki.Close()
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", loki.URL)
+	r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?start=0&end=600000000000&limit=1", "campaign-1/team-a")
+	require.Equal(t, 502, r.Code, r.Body.String())
+}
+
 func TestCursorScopeChangeRejectedBeforeLoki(t *testing.T) {
 	h := &handler{cursorKey: []byte("test key")}
 	token := encodeCursor(h.cursorKey, pageCursor{Assignment: "a", Topology: "cf-own", EventType: "process_exec", Next: 1, End: 3, Limit: 10})

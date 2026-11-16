@@ -2330,7 +2330,9 @@ paths:
       summary: Read an authorized bounded observation page through the gateway
       description: >-
         Forward half-open [start, end) timestamp windows, at most 60 seconds per page and 24 hours
-        per traversal. Follow pagination.next_cursor with the same event_type; omit
+        per traversal. An empty window continues at the earliest remaining record: its
+        pagination end extends through the verified-empty gap, and a range with no later
+        records ends without another page. Follow pagination.next_cursor with the same event_type; omit
         start/end/limit on continuation. Every page reauthorizes assignment ownership.
         Cursors bind assignment, generation topology, event type and original end;
         gateway restart invalidates them. Equal-timestamp groups use canonical stream-label/line ordering with duplicate

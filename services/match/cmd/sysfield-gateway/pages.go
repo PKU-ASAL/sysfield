@@ -144,6 +144,24 @@ func fetchObservationBounded(ctx context.Context, client *http.Client, base, top
 	}
 	return p, n, nil
 }
+
+// nextObservationStamp returns the timestamp of the earliest record in
+// [start, end), probing with the same scoped query, tenant and safety budget
+// as the timestamp-group fallback. found is false only when the range is
+// verified empty; a record that cannot be read within the budget is an error,
+// never an empty range.
+func (h *handler) nextObservationStamp(ctx context.Context, topology, event string, start, end int64, tenant string) (int64, bool, error) {
+	probe, _, err := fetchObservationBounded(ctx, h.client, h.lokiURL, topology, event, start, end, 1, 16<<20, tenant)
+	if err != nil && !errors.Is(err, errPageBudget) {
+		return 0, false, err
+	}
+	stamp, found := earliestStamp(probe)
+	if !found && err != nil {
+		return 0, false, err
+	}
+	return stamp, found, nil
+}
+
 func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, topology string, tenant ...string) {
 	q := r.URL.Query()
 	event := q.Get("event_type")
@@ -208,7 +226,7 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 	if end-p.Next > int64(time.Minute) {
 		end = p.Next + int64(time.Minute)
 	}
-	page, _, e := fetchObservationPage(ctx, h.client, h.lokiURL, topology, event, p.Next, end, p.Limit, p.Tenant)
+	page, count, e := fetchObservationPage(ctx, h.client, h.lokiURL, topology, event, p.Next, end, p.Limit, p.Tenant)
 	if errors.Is(e, errPageBudget) {
 		if prefix, boundary, ok := completePrefix(page, p.Limit); ok {
 			page = prefix
@@ -237,9 +255,31 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 		writeError(w, 502, errors.New("observation upstream unavailable or malformed"))
 		return
 	}
-	info := &pageInfo{HasMore: end < p.End, Start: strconv.FormatInt(p.Next, 10), End: strconv.FormatInt(end, 10)}
+	next := end
+	if count == 0 && end < p.End {
+		// An empty minute does not prove the rest of the range is empty. Ask Loki
+		// for the earliest remaining record and resume exactly there, so a long
+		// quiet period between bursts neither exhausts the client's bounded
+		// empty-page budget nor skips any record.
+		var found bool
+		next, found, e = h.nextObservationStamp(ctx, topology, event, end, p.End, p.Tenant)
+		if errors.Is(e, errPageBudget) {
+			writeError(w, 422, errors.New("record exceeds bounded group budget"))
+			return
+		}
+		if e != nil {
+			writeError(w, 502, errors.New("observation upstream unavailable or malformed"))
+			return
+		}
+		if !found {
+			next = p.End
+		}
+	}
+	// [Start, End) is fully traversed: an empty page reports through the
+	// verified-empty gap, so consecutive page windows still tile the range.
+	info := &pageInfo{HasMore: next < p.End, Start: strconv.FormatInt(p.Next, 10), End: strconv.FormatInt(next, 10)}
 	if info.HasMore {
-		p.Next = end
+		p.Next = next
 		info.NextCursor = encodeCursor(h.cursorKey, p)
 	}
 	page.Pagination = info

@@ -10,6 +10,7 @@ import (
 	release "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenariorelease"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -292,8 +293,15 @@ func TestObservationRejectsUnlinkedAssignmentEvenWithLegacyBlueSeat(t *testing.T
 }
 
 func TestObservationCursorCannotCrossMatchTenantChange(t *testing.T) {
+	topology, _ := campaign.DeriveTopologyName("campaign-1", "red-team", "rev-9", 0)
 	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"streams","result":[]}}`))
+		// One record after the first page keeps the traversal open, so the
+		// first response carries a continuation cursor bound to the tenant.
+		values := "[]"
+		if start, _ := strconv.ParseInt(r.URL.Query().Get("start"), 10, 64); start > 1 {
+			values = `[["90000000000","later"]]`
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"streams","result":[{"stream":{"topology":"` + topology + `"},"values":` + values + `}]}}`))
 	}))
 	defer loki.Close()
 	reader := &mutableMatchReader{fakeReader: fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{
