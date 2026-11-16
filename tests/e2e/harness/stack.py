@@ -11,7 +11,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -111,6 +111,8 @@ class Stack:
     observation_volume_id: str = ""
     observation_mounted: bool = False
     agent_id: str | None = None
+    # Settings of a particular layout (e.g. remote workers), applied last.
+    extra_environment: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("access",), vm: bool = False) -> "Stack":
@@ -199,6 +201,7 @@ class Stack:
             for key in ('SYSBOX_FIRECRACKER_BINARY', 'SYSBOX_VM_ARTIFACT_DIR', 'SYSBOX_KVM_DEVICE', 'SYSBOX_VM_AGENT_ID'):
                 if os.environ.get(key):
                     env[key] = os.environ[key]
+        env.update(self.extra_environment)
         return env
 
     def endpoints(self) -> Endpoints:

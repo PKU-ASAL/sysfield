@@ -15,8 +15,8 @@
 | 0 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成，单 guest 实测通过 | #47 |
 | 1a 控制面登记 worker | Sysbox API 信任多个 worker 的 host 公钥：声明、导入公钥、更新已发布的 API 配置 | 完成，用真实 Sysbox 镜像和 API 验证，见[多宿主运行](../distributed-runtime.md#加入-worker-宿主) | 已合入 `dev` |
 | 1b worker 侧安装 | worker 上生成 host 密钥、注册身份、启动 host-supervisor 与 agent | 完成，两台 guest 的 agent 在线且签名库存被接受 | 已合入 `dev` |
-| 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS`；worker 栈加入接入网关与库存 | 完成，四个环境分布在两个 worker 上，各队经所在 worker 的网关接入 | 分支 `feat/worker-e2e-control-wiring` |
-| 3 单 worker readiness 套件 | 仓库内套件：容器、写入压力、网络规则、Tetragon、Sysbox 注册、库存端点、WireGuard 握手、Sysbox 拓扑的归属事件、清理证据 | 不依赖控制面的检查已用临时脚本跑通 | |
+| 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS`；worker 栈加入接入网关与库存 | 完成，四个环境分布在两个 worker 上，各队经所在 worker 的网关接入 | 已合入 `dev` |
+| 3 worker readiness 套件 | 仓库内套件 `make e2e-multihost`：每个 worker 的就绪检查，以及一场比赛在 worker 上的放置、接入、观测归属和清理；worker 栈加入观测源 | 完成，双 worker 真实运行通过 | 分支 `feat/worker-e2e-readiness-suite` |
 | 4 观测读取与导出 | worker 只读观测服务、读取授权、`gateway` 按 placement 代理 | 未开始，设计见下 | |
 | 5 双 worker 全流程验收 | 见完成条件 | 未开始 | |
 
@@ -78,6 +78,17 @@ Sysbox 的现状决定了做法：
 - **`resource-exporter` 的 worker 模式**：不配置控制面数据库时只提供本机子网库存。
 - **镜像分发**：赛题节点声明了镜像仓库来源，由 worker 的 Docker 拉取。guest 没有外网，测试中预先载入。
 
+## readiness 套件（步骤 3）
+
+`make e2e-multihost` 读取私有的 lab 描述（制品摘要、管理桥、每个 worker 的地址与 TAP），启动 guest，按[多宿主运行](../distributed-runtime.md#加入-worker-宿主)的运维步骤加入 worker，然后运行两个测试：
+
+- 每个 worker 就绪：是独立的 KVM guest 而不是容器；根盘和观测盘各写入 1 GiB 并清空页缓存后内核无故障；worker 栈的五个服务在运行；agent 在线且宿主签名的库存被接受；控制面能读到它的子网库存和网关健康；观测源就绪。
+- 一场比赛运行在 worker 上：队伍数等于各 worker 的 vCPU 总数，使每个 worker 都承载环境；环境容器只出现在 Sysbox 报告的 worker 上；每队的接入包指向该 worker 的网关，握手后访问自己的环境成功、访问另一队的环境失败；每个环境的事件只提交到所在 worker 的归档；归档后现有的五项清理不变量成立，worker 上没有残留的环境容器和网络。
+
+真实运行 `e2e-worker-18e9a7d9f511`（两个 worker，四个环境）全部通过，用时约 5 分钟，以非 root 用户执行。运行目录中的 `evidence.json` 按 worker 记录了 `multihost_acceptance.py` 清单里的八项检查。平台侧的清单项（flag、A/B 榜、观测读取与导出、reset）在步骤 5 加入同一套件。
+
+套件用 `scripts/worker_bundle.py` 生成的 worker 包部署 guest，包内只有初始化工具、worker 栈和配置，worker 不再需要仓库 checkout。
+
 ## E2E 分层
 
 真实套件沿用 `tests/e2e/harness/` 的 API、等待、报告和清理能力。
@@ -88,9 +99,14 @@ tests/e2e/infrastructure/
   firecracker.py       FirecrackerProvider：每个 worker 一个运行目录和归属记录
   firecracker_host.py  宿主适配：进程启动与识别、TAP 检查、guest 磁盘构建
   kernel.py            内核配置与 tracing policy hook 的静态核查
+  guest.py             固定 host key 的 guest 命令通道
+  lab.py               lab 描述的加载与核验，guest 的启动与销毁
+tests/e2e/harness/
+  multihost.py         控制面加远端 worker 的布局
 tests/e2e/suites/
   multihost.py             双 worker 套件入口
   multihost_acceptance.py  验收证据的完整性检查
+tests/e2e/test_multihost.py  真实套件
 deploy/test/worker-vm/     guest 模板、内核和管理网络的构建定义
 ```
 

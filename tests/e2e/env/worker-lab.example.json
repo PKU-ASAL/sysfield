@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "run_root": "/absolute/path/on/a/large/disk/runs",
+  "artifacts": {
+    "firecracker": {"path": "/usr/local/bin/firecracker", "sha256": "<sha256 of the binary>"},
+    "kernel": {"path": "/absolute/path/worker-kernel/vmlinux", "sha256": "<from its manifest.json>"},
+    "rootfs": {"path": "/absolute/path/worker-rootfs/worker.ext4", "sha256": "<from its manifest.json>"}
+  },
+  "network": {"bridge": "sfw-br01", "address": "10.203.254.1", "netmask": "255.255.255.240"},
+  "workers": [
+    {"name": "worker-a", "address": "10.203.254.2", "mac": "02:00:00:00:00:01", "tap": "sfw-tap01", "vcpu": 2, "memory_mib": 4096},
+    {"name": "worker-b", "address": "10.203.254.3", "mac": "02:00:00:00:00:02", "tap": "sfw-tap02", "vcpu": 2, "memory_mib": 4096}
+  ],
+  "preload_images": ["docker.1ms.run/vulhub/struts2:2.3.30"]
+}

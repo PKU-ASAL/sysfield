@@ -29,7 +29,7 @@
 
 ### 前提
 
-- worker 上有 Docker 与 Compose 插件、Python 3 与 PyYAML、本仓库的同一版本，以及与控制面相同的 `SYSBOX_IMAGE`。
+- worker 上有 Docker 与 Compose 插件、Python 3 与 PyYAML、与控制面相同的 `SYSBOX_IMAGE`，以及与控制面同一版本的 worker 包。worker 不需要仓库 checkout：在控制面的仓库里执行 `python3 scripts/worker_bundle.py --output sysfield-worker.tgz`，把这个包解压到 worker 上的一个目录，下文 worker 上的命令都在该目录执行。包里只有初始化工具、worker 栈和它们的配置，不含环境文件。
 - worker 能访问控制面的 Sysbox API 和 Sysbox PostgreSQL。两者在控制面上通过 `SYSBOX_API_HOST_ADDR`、`SYSBOX_POSTGRES_HOST_ADDR` 监听管理网络地址，不对外。
 - worker 的 `/run` 是共享挂载（systemd 宿主的默认状态），host-supervisor 需要它来管理网络命名空间。
 
