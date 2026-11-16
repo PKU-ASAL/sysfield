@@ -147,7 +147,9 @@ func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campa
 			cs.display_name, cs.ordinal,
  ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id ORDER BY s.team_id),
  COALESCE((SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND s.role='red'),''),
-COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id),'')
+COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id),''),
+ COALESCE((SELECT m.id FROM assignment_match_scope m WHERE m.assignment_id=a.id),''),
+ COALESCE((SELECT t.name FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id AND s.role='red' JOIN campaign_teams t ON t.campaign_id=a.campaign_id AND t.team_id=s.team_id WHERE m.assignment_id=a.id),'')
 		FROM assignments a
 		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
 		WHERE a.campaign_id = $1 AND a.retired_at IS NULL AND cs.retired_at IS NULL AND (
@@ -241,17 +243,20 @@ func scanAssignmentRowWithScenario(row rowScanner) (assignmentquery.Assignment, 
 		canaryRaw             string
 		participants          []string
 		displayName           string
+		matchID, redTeamName  string
 		ordinal               int
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
 		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible, &a.AdminPaused, &a.AdminArchived, &a.SuspendPending, &a.CleanupState,
-		&displayName, &ordinal, &participants, &a.RedTeamID, &a.BlueTeamID,
+		&displayName, &ordinal, &participants, &a.RedTeamID, &a.BlueTeamID, &matchID, &redTeamName,
 	); err != nil {
 		return assignmentquery.Assignment{}, err
 	}
 	copy(a.ParticipantTeams[:], participants)
 	out := finishAssignmentRow(a, version, canaryRaw, outcome, failureClass, failureMessage)
+	out.MatchID = matchID
+	out.RedTeamName = redTeamName
 	out.DisplayName = displayName
 	out.Ordinal = ordinal
 	return out, nil

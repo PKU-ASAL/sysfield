@@ -208,7 +208,7 @@ function BlueObservationPage({
   return (
     <Page
       title="观测工作区"
-      description={`蓝队席位 · ${assignment.scenario_revision_id}`}
+      description={`观测红队：${assignment.red_team_name || assignment.red_team_id || "身份待更新"} · 对局 ${assignment.match_id || "—"} · 环境 ${assignment.assignment_id}`}
       actions={
         <LinkButton
           variant="outline"

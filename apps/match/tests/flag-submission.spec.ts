@@ -241,6 +241,11 @@ test("admin overview uses team progress instead of a duplicate submission histor
   page,
 }) => {
   await mock(page);
+  await page.route("**/v1/scoreboard/snapshot*", (route) =>
+    route.fulfill({
+      json: { snapshot_at: completeSince, standings: [], series: [] },
+    }),
+  );
   await page.route("**/v1/campaigns/l1/team-progress*", (route) =>
     route.fulfill({ json: { snapshot_at: completeSince, teams: [] } }),
   );
@@ -252,7 +257,9 @@ test("admin overview uses team progress instead of a duplicate submission histor
     });
   });
   await page.goto("/admin/campaigns/l1");
-  await expect(page.getByText("队伍成绩", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("A 榜 · Flag 成绩", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("选手提交历史", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("table", { name: "Flag 提交历史" })).toHaveCount(
     0,

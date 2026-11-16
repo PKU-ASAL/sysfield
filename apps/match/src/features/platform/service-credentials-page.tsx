@@ -91,7 +91,7 @@ function ServiceCredentialContent({
         name,
         service,
         campaign_id: campaign,
-        scopes: [scope],
+        scopes: scope.split(","),
         expires_at: new Date(Date.now() + n * 86400000).toISOString(),
       });
       setSecret(result.token);
@@ -177,6 +177,15 @@ function ServiceCredentialContent({
                       {
                         value: "analysis:observations:read",
                         label: "本场保留遥测只读（含历史、退休和 admin-only）",
+                      },
+                      {
+                        value: "scoring:adjustment:write",
+                        label: "本场 B 榜扣减发布",
+                      },
+                      {
+                        value:
+                          "analysis:observations:read,scoring:adjustment:write",
+                        label: "本场分析读取与 B 榜发布（组合授权）",
                       },
                     ]
                   : [

@@ -4129,6 +4129,9 @@ components:
       - phase
       - ready_deadline_at
       properties:
+        match_id: {type: string, description: Exact Match identity when provided in contestant context}
+        red_team_id: {type: string}
+        red_team_name: {type: string}
         release: {$ref: '#/components/schemas/ScenarioReleaseDecision'}
         admin_paused: {type: boolean, default: false, description: Only an administrator may remove this activation lock}
         admin_archived: {type: boolean, default: false}

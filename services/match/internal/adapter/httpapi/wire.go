@@ -17,6 +17,9 @@ import (
 // assignmentSummary is components/schemas/AssignmentSummary. phase is the
 // projected string, never a stored value.
 type assignmentSummary struct {
+	MatchID        string           `json:"match_id,omitempty"`
+	RedTeamID      string           `json:"red_team_id,omitempty"`
+	RedTeamName    string           `json:"red_team_name,omitempty"`
 	Release        release.Decision `json:"release"`
 	AdminPaused    bool             `json:"admin_paused,omitempty"`
 	AdminArchived  bool             `json:"admin_archived,omitempty"`
