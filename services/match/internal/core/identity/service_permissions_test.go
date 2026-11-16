@@ -32,3 +32,12 @@ func TestServiceCredentialPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalysisCredentialRequiresCampaign(t *testing.T) {
+	if err := ValidateServiceCredential("admin", "analysis", Bounds{CampaignID: "c"}, []string{"analysis:observations:read"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateServiceCredential("super_admin", "analysis", Bounds{}, []string{"analysis:observations:read"}); err == nil {
+		t.Fatal("global analysis accepted")
+	}
+}

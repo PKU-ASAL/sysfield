@@ -66,3 +66,27 @@ func withGrant(p identity.Principal, scopes []string, assignment string, generat
 	p.Bounds = identity.Bounds{CampaignID: "c", TeamID: "t", AssignmentID: assignment, Generation: generation}
 	return p
 }
+
+func TestCampaignAnalysisReadIsExplicitAndBounded(t *testing.T) {
+	p := identity.Principal{Kind: identity.Service, SubjectID: "analysis", TokenID: "credential", Scopes: []string{"analysis:observations:read"}, Bounds: identity.Bounds{CampaignID: "c"}}
+	if !CanAnalyzeObservations(p, "c") {
+		t.Fatal("matching service denied")
+	}
+	if CanAnalyzeObservations(p, "other") {
+		t.Fatal("cross campaign allowed")
+	}
+	p.Bounds.CampaignID = ""
+	if CanAnalyzeObservations(p, "c") {
+		t.Fatal("global analysis allowed")
+	}
+	p.Bounds.CampaignID = "c"
+	p.Kind = identity.User
+	if CanAnalyzeObservations(p, "c") {
+		t.Fatal("browser analysis allowed")
+	}
+	p.Kind = identity.Service
+	p.Scopes = []string{"observations:read"}
+	if CanAnalyzeObservations(p, "c") {
+		t.Fatal("blue scope promoted")
+	}
+}

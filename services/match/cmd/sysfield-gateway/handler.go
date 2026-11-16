@@ -129,7 +129,8 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		writeError(w, http.StatusInternalServerError, err)
 		return assignmentquery.Assignment{}, "", false
 	}
-	if row.Assignment.Retired && !p.IsAdmin() {
+	analysis := authorization.CanAnalyzeObservations(p, row.Assignment.CampaignID) && (action == authorization.ObservationsRead || action == authorization.ObservationsExport)
+	if row.Assignment.Retired && !p.IsAdmin() && !analysis {
 		writeError(w, 403, errors.New("gateway: scenario has been removed"))
 		return assignmentquery.Assignment{}, "", false
 	}
@@ -163,22 +164,22 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 			return assignmentquery.Assignment{}, "", false
 		}
 	}
-	if resourceTeam == "" && !p.IsAdmin() {
+	if resourceTeam == "" && !p.IsAdmin() && !analysis {
 		writeError(w, http.StatusForbidden, errors.New("gateway: no blue seat authorized"))
 		return assignmentquery.Assignment{}, "", false
 	}
 
-	if authorization.Check(p, action, identity.Bounds{CampaignID: row.Assignment.CampaignID, TeamID: resourceTeam, AssignmentID: row.Assignment.ID, Generation: row.Assignment.Generation}) != nil {
+	if !analysis && authorization.Check(p, action, identity.Bounds{CampaignID: row.Assignment.CampaignID, TeamID: resourceTeam, AssignmentID: row.Assignment.ID, Generation: row.Assignment.Generation}) != nil {
 		writeError(w, http.StatusForbidden, errors.New("gateway: assignment does not belong to this team"))
 		return assignmentquery.Assignment{}, "", false
 	}
-	if !p.IsAdmin() {
+	if !p.IsAdmin() && !analysis {
 		if err = row.Release.Check(); err != nil {
 			writeError(w, http.StatusForbidden, err)
 			return assignmentquery.Assignment{}, "", false
 		}
 	}
-	if !h.authorizeVisibility(w, r, row.Assignment.ScenarioRevisionID, p.IsAdmin()) {
+	if !h.authorizeVisibility(w, r, row.Assignment.ScenarioRevisionID, p.IsAdmin() || analysis) {
 		return assignmentquery.Assignment{}, "", false
 	}
 	return row, tenant, true
