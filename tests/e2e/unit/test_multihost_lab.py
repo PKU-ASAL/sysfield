@@ -102,6 +102,31 @@ def test_guest_commands_pin_the_run_key_and_the_recorded_host_key(tmp_path):
         assert expected in options
 
 
+def test_guest_connections_outlast_a_guest_refilling_its_page_cache(tmp_path):
+    # Observed in a real run: after `drop_caches` on a loaded host, sshd on the guest
+    # needed more than five seconds to send its banner, and the readiness check
+    # failed on the connection, not on what it was checking.
+    runner = Recorder()
+    shell(tmp_path, runner).text("hostname")
+    options = " ".join(runner.calls[0][0])
+    assert "ConnectTimeout=30" in options
+
+
+def test_waiting_for_a_guest_treats_a_hung_connection_as_not_ready_yet(tmp_path, monkeypatch):
+    outcomes = iter([subprocess.TimeoutExpired("ssh", 45), subprocess.CompletedProcess([], 255, b"", b""),
+                     subprocess.CompletedProcess([], 0, b"", b"")])
+
+    def runner(argv, **kwargs):
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr("tests.e2e.infrastructure.guest.time.sleep", lambda _: None)
+    shell(tmp_path, runner).wait(timeout=60)
+    assert next(outcomes, None) is None
+
+
 def test_a_failing_guest_command_raises_without_echoing_its_input(tmp_path):
     runner = Recorder(returncode=3)
     with pytest.raises(RuntimeError) as caught:
@@ -129,7 +154,7 @@ def test_root_runner_wraps_commands_for_the_namespace_helper(tmp_path):
 
 # ── derived settings ─────────────────────────────────────────────────────────
 
-SECRETS = {"worker-a": WorkerSecrets("a" * 64, "b" * 64), "worker-b": WorkerSecrets("c" * 64, "d" * 64)}
+SECRETS = {"worker-a": WorkerSecrets("a" * 64, "b" * 64, "e" * 64), "worker-b": WorkerSecrets("c" * 64, "d" * 64, "f" * 64)}
 
 
 def test_control_plane_is_told_every_workers_gateway_and_inventory(tmp_path):
@@ -146,19 +171,27 @@ def test_control_plane_is_told_every_workers_gateway_and_inventory(tmp_path):
     # The control plane is not an execution host in this layout.
     assert env["COMPOSE_PROFILES"] == ""
     assert env["SYSFIELD_IMAGE"] == "be:1" and env["SYSFIELD_WEB_IMAGE"] == "web:1"
+    # Each worker's archive is read over its own link, and its consumer reaches the gateway.
+    assert json.loads(env["SYSFIELD_OBSERVATION_WORKERS_JSON"]) == {
+        "worker-a": {"url": "http://10.203.254.2:39883", "token": "e" * 64},
+        "worker-b": {"url": "http://10.203.254.3:39883", "token": "f" * 64}}
+    assert env["SYSFIELD_GATEWAY_HOST_ADDR"] == "10.203.254.1"
 
 
 def test_worker_settings_hold_only_what_a_worker_needs(tmp_path):
     lab = LabConfig.load(lab_file(tmp_path))
     text = worker_environment(lab.workers[0], lab, SECRETS["worker-a"], sysbox_image="sb:1", backend_image="be:1",
                               tetragon_image="tg:1", sysbox_api_port=41000, sysbox_db_port=41001,
-                              sysbox_db_password="p", observation_volume_id="vol")
+                              sysbox_db_password="p", observation_volume_id="vol", gateway_port=41002)
     values = dict(line.split("=", 1) for line in text.splitlines())
     assert values["SYSFIELD_NODE_ROLE"] == "worker" and values["SYSBOX_AGENT_ID"] == "worker-a"
     assert values["SYSBOX_AGENT_API"] == "http://10.203.254.1:41000"
     assert values["SYSBOX_AGENT_STATE_BACKEND"].startswith("postgres://sysbox:p@10.203.254.1:41001/")
     assert values["SYSFIELD_WG_LISTEN_ADDR"] == "10.203.254.2:39881"
     assert values["SYSFIELD_WG_CONTROL_TOKEN"] == "a" * 64 and values["SYSFIELD_OBS_VOLUME_ID"] == "vol"
+    assert values["SYSFIELD_OBSERVATION_LINK_TOKEN"] == "e" * 64
+    assert values["SYSFIELD_OBSERVATION_LINK_HOST_ADDR"] == "10.203.254.2"
+    assert values["SYSFIELD_OBSERVATION_INGEST_URL"] == "http://10.203.254.1:41002/internal/observation-ingest"
     for forbidden in ("SYSBOX_API_TOKEN", "SYSFIELD_MASTER_KEY", "SYSFIELD_DATABASE_URL", "SYSFIELD_POSTGRES_PASSWORD"):
         assert forbidden not in values
 

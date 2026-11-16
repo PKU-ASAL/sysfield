@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import worker_bundle  # noqa: E402
 
 MULTIHOST_COMPOSE = ROOT / "tests/e2e/compose.multihost.yaml"
-GATEWAY_CONTROL_PORT, GATEWAY_DATA_PORT, INVENTORY_PORT = 39881, 39820, 39892
+GATEWAY_CONTROL_PORT, GATEWAY_DATA_PORT, INVENTORY_PORT, OBSERVATION_LINK_PORT = 39881, 39820, 39892, 39883
 GUEST_HOME = "/opt/sysfield"
 GUEST_DATA = "/var/lib/sysfield"
 GUEST_ENV = f"{GUEST_HOME}/worker.env"
@@ -33,12 +33,13 @@ GUEST_ENV = f"{GUEST_HOME}/worker.env"
 
 @dataclass(frozen=True)
 class WorkerSecrets:
-    control_token: str
-    private_key: str
+    control_token: str  # access gateway control API
+    private_key: str  # access gateway data-plane identity
+    link_token: str  # observation link, both directions
 
     @classmethod
     def generate(cls) -> "WorkerSecrets":
-        return cls(secrets.token_hex(32), secrets.token_hex(32))
+        return cls(secrets.token_hex(32), secrets.token_hex(32), secrets.token_hex(32))
 
 
 def control_environment(lab: LabConfig, workers: dict[str, WorkerSecrets], *, backend_image: str, web_image: str,
@@ -50,6 +51,11 @@ def control_environment(lab: LabConfig, workers: dict[str, WorkerSecrets], *, ba
         "SYSFIELD_IMAGE": backend_image, "SYSFIELD_WEB_IMAGE": web_image,
         "SYSBOX_API_TOKEN": sysbox_token, "SYSBOX_POSTGRES_PASSWORD": sysbox_db_password,
         "SYSBOX_API_HOST_ADDR": lab.bridge_address, "SYSBOX_POSTGRES_HOST_ADDR": lab.bridge_address,
+        # Worker consumers reach the gateway's ingest on the management address.
+        "SYSFIELD_GATEWAY_HOST_ADDR": lab.bridge_address,
+        "SYSFIELD_OBSERVATION_WORKERS_JSON": json.dumps({
+            w.name: {"url": f"http://{w.address}:{OBSERVATION_LINK_PORT}", "token": workers[w.name].link_token}
+            for w in lab.workers}),
         "SYSBOX_WORKER_AGENT_IDS": ",".join(w.name for w in lab.workers),
         "SYSFIELD_GATEWAYS_JSON": json.dumps(gateways),
         "SYSFIELD_SUBNET_INVENTORY_URLS": json.dumps(
@@ -59,7 +65,7 @@ def control_environment(lab: LabConfig, workers: dict[str, WorkerSecrets], *, ba
 
 def worker_environment(worker: LabWorker, lab: LabConfig, secret: WorkerSecrets, *, sysbox_image: str,
                        backend_image: str, tetragon_image: str, sysbox_api_port: int, sysbox_db_port: int,
-                       sysbox_db_password: str, observation_volume_id: str) -> str:
+                       sysbox_db_password: str, observation_volume_id: str, gateway_port: int) -> str:
     backend = (f"postgres://sysbox:{sysbox_db_password}@{lab.bridge_address}:{sysbox_db_port}/sysbox"
                "?sslmode=disable&topology={topology}")
     values = {
@@ -72,6 +78,8 @@ def worker_environment(worker: LabWorker, lab: LabConfig, secret: WorkerSecrets,
         "SYSFIELD_WG_LISTEN_ADDR": f"{worker.address}:{GATEWAY_CONTROL_PORT}",
         "SYSFIELD_INVENTORY_HOST_ADDR": worker.address,
         "SYSFIELD_OBS_VOLUME_ID": observation_volume_id, "SYSFIELD_OBS_MAX_BYTES": str(4 << 30),
+        "SYSFIELD_OBSERVATION_LINK_TOKEN": secret.link_token, "SYSFIELD_OBSERVATION_LINK_HOST_ADDR": worker.address,
+        "SYSFIELD_OBSERVATION_INGEST_URL": f"http://{lab.bridge_address}:{gateway_port}/internal/observation-ingest",
     }
     return "".join(f"{key}={value}\n" for key, value in values.items())
 
@@ -116,7 +124,8 @@ class MultiHostStack:
                 backend_image=self.backend_image, tetragon_image=self.tetragon_image,
                 sysbox_api_port=self.stack.ports["sysbox"], sysbox_db_port=self.stack.ports["sysbox_postgres"],
                 sysbox_db_password=self._sysbox_db_password,
-                observation_volume_id=self.lab.guest_record(worker.name)["observation_volume_id"]).encode())
+                observation_volume_id=self.lab.guest_record(worker.name)["observation_volume_id"],
+                gateway_port=self.stack.ports["gateway"]).encode())
             guest.write(f"{GUEST_HOME}/issuer.pub", issuer)
             guest.run(f"cd {GUEST_HOME} && ./sysfield sysbox prepare --issuer-public-key issuer.pub --env-file {GUEST_ENV}")
             host_key = self.stack.artifact_dir / f"{worker.name}-host.pub"

@@ -231,7 +231,8 @@ def stacks():
 
 
 def test_worker_stack_contains_only_execution_host_services():
-    assert sorted(stacks()[1]) == ['access', 'resource-exporter', 'sysbox-agent', 'sysbox-host', 'tetragon']
+    assert sorted(stacks()[1]) == ['access', 'observation-consumer', 'observation-reader', 'resource-exporter',
+                                   'sysbox-agent', 'sysbox-host', 'tetragon']
 
 
 @pytest.mark.parametrize('name', ['sysbox-host', 'sysbox-agent', 'access'])
@@ -258,6 +259,48 @@ def test_worker_observation_source_matches_the_single_stack_definition():
     expected['volumes'] = [volume.replace('./config/tetragon/', '../config/tetragon/') for volume in expected['volumes']]
     assert worker['tetragon'] == expected
     assert (ROOT / 'deploy/worker' / '../config/tetragon/tracingpolicy.yaml').is_file()
+
+
+def test_worker_consumer_feeds_the_control_plane_ingest_with_the_link_token_only():
+    base, worker = stacks()
+    expected = dict(base['observation-consumer'])
+    actual = dict(worker['observation-consumer'])
+    assert actual.pop('image') == '${SYSFIELD_IMAGE:?set the backend release image}'
+    for key in ('image', 'build'):
+        expected.pop(key)
+    # The control plane is another host: no start-order dependency on its services,
+    # and no shared volume holding its observation service identity.
+    expected.pop('depends_on')
+    assert actual.pop('depends_on') == {'tetragon': {'condition': 'service_started'}}
+    expected['volumes'] = [v for v in expected['volumes'] if 'observation-identity' not in v]
+    environment, worker_environment = dict(expected.pop('environment')), dict(actual.pop('environment'))
+    assert actual == expected
+    ingest = '${SYSFIELD_OBSERVATION_INGEST_URL:?set the control plane ingest URL}'
+    assert worker_environment.pop('SYSFIELD_URL') == ingest
+    assert worker_environment.pop('SYSFIELD_LOKI_URL') == ingest + '/loki/api/v1/push'
+    assert worker_environment.pop('SYSFIELD_OBSERVATION_LINK_TOKEN').startswith('${SYSFIELD_OBSERVATION_LINK_TOKEN:?')
+    for name in ('SYSFIELD_URL', 'SYSFIELD_LOKI_URL', 'SYSFIELD_OBSERVATION_TOKEN_FILE'):
+        environment.pop(name)
+    assert worker_environment == environment
+
+
+def test_worker_archive_reader_is_read_only_and_unprivileged():
+    _, worker = stacks()
+    reader = worker['observation-reader']
+    assert reader['entrypoint'] == ['sysfield-observation-reader'] and reader['profiles'] == ['observe']
+    assert reader['read_only'] is True and reader['cap_drop'] == ['ALL']
+    assert 'no-new-privileges:true' in reader['security_opt'] and not reader.get('privileged')
+    assert all(volume.endswith(':ro') for volume in reader['volumes']) and 'docker.sock' not in str(reader['volumes'])
+    assert any('/campaigns:/data/campaigns:ro' in volume for volume in reader['volumes'])
+    assert reader['environment']['SYSFIELD_OBSERVATION_LINK_TOKEN'].startswith('${SYSFIELD_OBSERVATION_LINK_TOKEN:?')
+    # Published only on an address the operator names, never on every interface by default.
+    assert reader['ports'] == ['${SYSFIELD_OBSERVATION_LINK_HOST_ADDR:?set the management address}:'
+                               '${SYSFIELD_OBSERVATION_LINK_HOST_PORT:-39883}:39883']
+
+
+def test_gateway_receives_the_worker_links():
+    gateway = stacks()[0]['gateway']['environment']
+    assert gateway['SYSFIELD_OBSERVATION_WORKERS_JSON'] == '${SYSFIELD_OBSERVATION_WORKERS_JSON:-}'
 
 
 def test_worker_inventory_service_has_no_control_database_or_sysbox_credentials():

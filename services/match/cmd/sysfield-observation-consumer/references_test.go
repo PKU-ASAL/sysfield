@@ -33,9 +33,9 @@ func TestReferenceRetriesIndependentlyAndReregistersAfterDatabaseRestore(t *test
 		}
 	}))
 	defer server.Close()
-	require.Error(t, registerReferences(context.Background(), base, server.URL, token))
-	require.NoError(t, registerReferences(context.Background(), base, server.URL, token))
-	require.NoError(t, registerReferences(context.Background(), base, server.URL, token))
+	require.Error(t, registerReferences(context.Background(), base, server.URL, identityFile(token)))
+	require.NoError(t, registerReferences(context.Background(), base, server.URL, identityFile(token)))
+	require.NoError(t, registerReferences(context.Background(), base, server.URL, identityFile(token)))
 	require.Equal(t, 3, calls)
 }
 
@@ -60,6 +60,6 @@ func TestReferenceFailureDoesNotPreventLaterTopology(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	require.Error(t, registerReferences(context.Background(), base, server.URL, token))
+	require.Error(t, registerReferences(context.Background(), base, server.URL, identityFile(token)))
 	require.Equal(t, []string{"cf-a-g0", "cf-z-g0"}, seen)
 }

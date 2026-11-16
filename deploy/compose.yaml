@@ -226,6 +226,9 @@ services:
       SYSFIELD_GATEWAY_GRAFANA_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       SYSFIELD_GATEWAY_GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       SYSFIELD_GATEWAY_ARCHIVE_ROOT: /data/campaigns
+      # 多宿主：各 worker 的只读归档服务地址与链路令牌（Agent ID -> {url,token}）。设置后
+      # 导出从持有归档的宿主读取，并接受这些 worker 上的观测消费者写入在线视图。留空为单机。
+      SYSFIELD_OBSERVATION_WORKERS_JSON: ${SYSFIELD_OBSERVATION_WORKERS_JSON:-}
       SYSFIELD_EXPORT_ROOT: /data/exports
     ports:
       - "${SYSFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${SYSFIELD_GATEWAY_HOST_PORT:-39882}:39882"

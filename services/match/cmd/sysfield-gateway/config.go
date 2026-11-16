@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
-	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"os"
+
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationlink"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 )
 
 // config is everything the gateway needs, read from the environment with plain
@@ -18,6 +20,8 @@ type config struct {
 	archiveRoot    string // read-only canonical archive root for NDJSON export
 	authOrigin     string
 	authMode       string // browser user sessions must match the control plane mode
+	// Worker hosts that hold their own archives; empty in the single-host layout.
+	observationWorkers []observationlink.Worker
 }
 
 func loadConfig() (config, error) {
@@ -39,6 +43,11 @@ func loadConfig() (config, error) {
 	if err := configenv.ValidateOrigin(cfg.authOrigin); err != nil {
 		return config{}, err
 	}
+	workers, err := observationlink.ParseWorkers(os.Getenv("SYSFIELD_OBSERVATION_WORKERS_JSON"))
+	if err != nil {
+		return config{}, err
+	}
+	cfg.observationWorkers = workers
 	return cfg, nil
 }
 
