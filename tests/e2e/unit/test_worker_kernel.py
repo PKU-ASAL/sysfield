@@ -36,6 +36,8 @@ def test_conflicting_config_is_rejected():
     'CONFIG_IP_NF_RAW', 'CONFIG_SECURITY_PATH',
     'CONFIG_NETFILTER_XT_MATCH_COMMENT', 'CONFIG_NETFILTER_XT_MATCH_MULTIPORT', 'CONFIG_NETFILTER_XT_MARK',
     'CONFIG_NF_TABLES_IPV4', 'CONFIG_NFT_CT', 'CONFIG_NFT_NAT', 'CONFIG_NFT_MASQ',
+    # Docker, the access gateway and Sysbox all drive netfilter through the nft backend.
+    'CONFIG_NFT_COMPAT',
 ])
 def test_options_the_worker_stack_depends_on_are_required(name):
     result = check_config(good().replace(f'{name}=y', f'# {name} is not set'))

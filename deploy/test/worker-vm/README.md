@@ -25,7 +25,7 @@ Ubuntu 基础镜像固定 digest，安装版本写入镜像内 `packages.tsv`。
 
 组装时排除 `docker create` 留下的 `/.dockerenv`。带着它，systemd 会把 guest 当作容器，根挂载不是共享的，Sysbox host-supervisor 的 rshared 挂载会失败。
 
-模板不含任何身份：没有 SSH host key、machine-id、管理公钥、服务身份或比赛数据。`worker` 账号无密码，属于 docker 组并可免密 sudo，等同 root，只适用于一次性测试 guest。root 登录和密码登录关闭。iptables 固定为 legacy 后端。
+模板不含任何身份：没有 SSH host key、machine-id、管理公钥、服务身份或比赛数据。`worker` 账号无密码，属于 docker 组并可免密 sudo，等同 root，只适用于一次性测试 guest。root 登录和密码登录关闭。iptables 使用发行版默认的 nft 后端，与 access 网关和 Sysbox 容器一致；guest 的 Docker 若改用 legacy 后端，其 FORWARD 默认丢弃会拦掉经网关进入环境的流量。
 
 每个 guest 的根盘是模板的私有副本，启动前由 `tests/e2e/infrastructure/firecracker_host.py` 写入 hostname、machine-id、新的 SSH host key、本次运行的管理公钥和观测盘挂载项，并逐项回读核对。观测盘是独立的带卷标 ext4，挂载在 `/var/lib/sysfield/campaigns`，根目录有卷标识文件。
 

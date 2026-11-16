@@ -17,16 +17,15 @@ RUN sed -i 's|http://archive.ubuntu.com/ubuntu/|http://mirrors.ustc.edu.cn/ubunt
  && passwd -l root
 # Management account: key-only SSH, no password. Docker group and sudo make it
 # root-equivalent, which is acceptable only inside this disposable test guest.
-# The worker kernel has no nft compat layer, so Docker needs the legacy iptables backend.
+# iptables stays on the distribution default (nft backend), the same one the access
+# gateway and Sysbox containers use; mixing in the legacy backend drops forwarded traffic.
 # Compose and PyYAML let the guest run the repository's own worker setup and stack.
 RUN apt-get -o Acquire::https::Timeout=30 -o Acquire::Retries=1 -o APT::Update::Error-Mode=any update \
  && apt-get -o Acquire::https::Timeout=30 -o Acquire::Retries=1 install -y --no-install-recommends sudo docker-compose-v2 python3-yaml \
  && dpkg-query -W -f='${Package}\t${Version}\n' > /usr/share/sysfield-worker/packages.tsv \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
  && useradd --create-home --uid 1100 --user-group --groups docker --shell /bin/bash worker \
- && printf 'worker ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/worker && chmod 440 /etc/sudoers.d/worker \
- && update-alternatives --set iptables /usr/sbin/iptables-legacy \
- && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
+ && printf 'worker ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/worker && chmod 440 /etc/sudoers.d/worker
 COPY sshd-worker.conf /etc/ssh/sshd_config.d/00-worker.conf
 RUN systemctl enable docker.service ssh.service \
  && systemctl disable ssh.socket \

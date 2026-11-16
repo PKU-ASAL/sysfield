@@ -1,0 +1,39 @@
+# Test differences for a control plane whose execution hosts are remote workers.
+# Paths resolve relative to deploy/compose.yaml. Unlike compose.override.yaml
+# there is no local access service for the controller to wait on.
+services:
+  mock-uaaa:
+    image: ${E2E_MOCK_IDP_IMAGE:-sysfield-e2e-mock-uaaa:local}
+    build:
+      context: ..
+      dockerfile: tests/e2e/services/mock-uaaa/Dockerfile
+    environment:
+      MOCK_UAAA_ISSUER: http://127.0.0.1:${E2E_IDP_PORT}
+      MOCK_UAAA_CLIENT_ID: sysfield-e2e
+      MOCK_UAAA_CLIENT_SECRET: sysfield-e2e-secret
+    ports:
+      - "127.0.0.1:${E2E_IDP_PORT}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  postgres:
+    ports:
+      - "127.0.0.1:${E2E_POSTGRES_PORT}:5432"
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+  sysbox-postgres:
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+  api:
+    depends_on:
+      mock-uaaa:
+        condition: service_healthy
+      sysbox-api:
+        condition: service_healthy
+  prometheus:
+    ports: !override
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-0}:9090"
