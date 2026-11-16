@@ -12,8 +12,8 @@
 
 | 步骤 | 内容 | 状态 | PR |
 | --- | --- | --- | --- |
-| 0 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成，单 guest 实测通过 | 待创建 |
-| 1 远端 agent 注册 | guest 内的 Sysbox host-supervisor 与 agent 注册到控制面的 Sysbox API | 未开始 | |
+| 0 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成，单 guest 实测通过 | 分支 `feat/worker-e2e-foundation` |
+| 1 远端 agent 注册 | guest 内的 Sysbox host-supervisor 与 agent 注册到控制面的 Sysbox API | 设计已定，见[远端 worker 注册](#远端-worker-注册步骤-1)；未实现 | |
 | 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS` | 未开始 | |
 | 3 单 worker readiness 套件 | 仓库内套件：容器、写入压力、网络规则、Tetragon、Sysbox 注册、库存端点、WireGuard 握手、Sysbox 拓扑的归属事件、清理证据 | 不依赖控制面的检查已用临时脚本跑通 | |
 | 4 观测读取与导出 | worker 只读观测服务、读取授权、`gateway` 按 placement 代理 | 未开始，设计见下 | |
@@ -30,15 +30,31 @@
 ## 测试布局
 
 - 控制面层（无 profile 的服务）用 docker compose 运行在宿主上，不需要 root。
-- 两个 worker 各是一台 guest，运行 `sysbox-host`、`sysbox-agent`、`access`、`resource-exporter`、`tetragon`，之后加上只读观测服务。worker 不持有控制面数据库凭据、`SYSFIELD_MASTER_KEY` 或 Sysbox issuer 私钥。
+- 两个 worker 各是一台 guest，运行 `sysbox-host`、`sysbox-agent`、`access`、`resource-exporter`、`tetragon`，之后加上只读观测服务。worker 不持有 sysfield-match 数据库凭据、`SYSFIELD_MASTER_KEY` 或 Sysbox issuer 私钥；但按 Sysbox 的设计，它的 host-supervisor 直接读写 Sysbox 状态库，见[远端 worker 注册](#远端-worker-注册步骤-1)。
 - 参赛者客户端是 worker guest 内的一个网络命名空间。
 - 管理网络是运维预先创建的桥和两个 TAP（`deploy/test/worker-vm/prepare-network.py`），guest 不设默认路由。运行期不需要 sudo。
 
 限制与未验证项：
 
 - worker guest 内没有 KVM，验收只能用 Docker 赛题。
-- 宿主容器与 guest 经 Docker 防火墙规则的互通尚未验证。
+- 管理桥上的连通性已用两台 guest 实测：guest 访问宿主容器发布在桥地址上的端口，宿主容器访问 guest（guest 看到的源地址是桥地址），guest 之间的 TCP 与 UDP。
 - 宿主是共享机器，有其他项目的容器，也出现过其他用户的 Firecracker VM。guest 内的 Docker、防火墙和内核探针与宿主隔离，但控制面容器在宿主上。这是否满足“空闲隔离宿主”由维护者判断；对时序敏感的压力与容量验收不在本任务内。
+
+## 远端 worker 注册（步骤 1）
+
+Sysbox 的现状决定了三件事：
+
+- **每个 worker 有自己的 host 密钥对。** Sysbox API 按 agent ID 查公钥来核验宿主回执，公钥路径写在 API 配置的 `host_public_key_files` 里，只在启动时加载。所以增加 worker 要改 API 配置并重启 Sysbox API，应在开赛前或维护窗口完成。
+- **worker 的 host-supervisor 直接连接 Sysbox 状态库。** 这是 Sysbox 的信任模型（宿主服务持有 canonical repository），不是本仓库能改的。因此 Sysbox 的 PostgreSQL 要监听管理地址，worker 持有它的连接凭据。被攻破的 worker 可以改写所有拓扑的 Sysbox 状态；按 worker 划分数据库权限需要 Sysbox 侧支持，不在本任务内。
+- **`scripts/sysbox_setup.py` 把配置视为一次性发布**，内容变化即阻断，且只认识一个本机 agent。
+
+做法：新增一个独立的显式操作，不改动本机初始化的既有语义。
+
+- 控制面侧“登记 worker”：输入 agent ID 和该 worker 的 host 公钥。在实例锁内把公钥发布到 API 的私有目录、把条目加入 API 配置，并留下登记记录，使只读 `check` 能把“基础配置加已登记 worker”认作期望状态。同一 agent ID 已登记不同公钥时拒绝，不覆盖。
+- worker 侧安装：host 私钥在 worker 上生成，只把公钥交给控制面；agent 身份经 Sysbox API 注册一次，注册令牌不落盘。安装内容与 Sysbox 自带的 `deploy/prepare-worker.sh` 一致：身份、issuer 公钥、host 公钥、host 与 agent 配置。
+- 控制面可以不带本机 agent（不启用 `access` profile），只有远端 worker。
+
+完成标志：两个 guest 上的 agent 在 Sysbox API 上在线，各用自己的 host 密钥；重复执行不重复注册；删除或替换已登记的密钥被拒绝。
 
 ## E2E 分层
 
