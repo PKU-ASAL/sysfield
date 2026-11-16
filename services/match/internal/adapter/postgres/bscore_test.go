@@ -58,6 +58,13 @@ func TestBScoreReplacementAndRewardRefresh(t *testing.T) {
 	snap, err = store.Snapshot(ctx, admin, f.CampaignID, "", 50)
 	require.NoError(t, err)
 	require.EqualValues(t, 100, snap.Standings[0].Score)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET generation=generation+1 WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	require.NoError(t, store.Tick(ctx, 100))
+	snap, err = store.Snapshot(ctx, admin, f.CampaignID, "", 50)
+	require.NoError(t, err)
+	require.Equal(t, row.Assignment.Generation+1, snap.Targets[0].Generation)
+
 	var original int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT awarded_score FROM score_awards WHERE event_id=$1`, event).Scan(&original))
 	require.Equal(t, 100, original)

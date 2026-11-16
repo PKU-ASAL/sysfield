@@ -60,8 +60,9 @@ func (s *BScoreStore) refreshTarget(ctx context.Context) (resultErr error) {
 	var accepted, applied int64
 	var priorDigest, priorID string
 	var priorIncluded bool
+	var priorGeneration int
 	// Fair rotation: dirty traffic cannot starve old clean targets/new awards.
-	e = tx.QueryRow(ctx, `SELECT progress_root,bps,accepted_version,applied_version,basis_digest,assignment_id,included FROM bscore_targets ORDER BY checked_at,progress_root FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&root, &bps, &accepted, &applied, &priorDigest, &priorID, &priorIncluded)
+	e = tx.QueryRow(ctx, `SELECT progress_root,bps,accepted_version,applied_version,basis_digest,assignment_id,included,generation FROM bscore_targets ORDER BY checked_at,progress_root FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&root, &bps, &accepted, &applied, &priorDigest, &priorID, &priorIncluded, &priorGeneration)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return nil
 	}
@@ -105,7 +106,7 @@ func (s *BScoreStore) refreshTarget(ctx context.Context) (resultErr error) {
 	}
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	if priorDigest == digest && accepted == applied && priorID == id && priorIncluded == included {
+	if priorDigest == digest && accepted == applied && priorID == id && priorIncluded == included && priorGeneration == generation {
 		_, e = tx.Exec(ctx, `UPDATE bscore_targets SET observed_at=clock_timestamp(),checked_at=clock_timestamp() WHERE progress_root=$1`, root)
 		if e != nil {
 			return e
