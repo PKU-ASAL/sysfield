@@ -25,7 +25,7 @@ func ValidateServiceCredential(role, subject string, bounds Bounds, scopes []str
 		}
 		seen[scope] = true
 		switch scope {
-		case "analysis:observations:read":
+		case "analysis:observations:read", "scoring:adjustment:write":
 			if bounds.CampaignID == "" {
 				return ErrForbidden
 			}

@@ -1336,6 +1336,99 @@ paths:
         '401': {description: Invalid or revoked credential}
         '403': {description: Outside authorized campaign}
         '503': {description: Directory unavailable}
+  /v1/campaigns/{campaign_id}/b-score/config:
+    post:
+      summary: Configure the campaign B leaderboard publisher and acceptance deadline
+      description: Administrator browser with CSRF. Audited independently from immutable A scoring policy. Deadline must not precede campaign close. Existing accepted commands remain valid after publisher rotation.
+      parameters:
+      - {name: campaign_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [publisher, accept_until]
+              additionalProperties: false
+              properties:
+                publisher: {type: string, minLength: 1, maxLength: 80}
+                accept_until: {type: string, format: date-time}
+      responses:
+        '204': {description: Configuration saved and audited}
+        '400': {description: Invalid deadline or publisher}
+        '403': {description: Administrator required}
+  /v1/scoring-adjustments:
+    post:
+      summary: Accept a final environment deduction ratio without synchronous recalculation
+      description: Requires campaign-bound scoring:adjustment:write service matching configured publisher. Request IDs are publisher-scoped, identical retries are idempotent, versions increase across reset/restore. Current assignment/revision/generation required for new commands. Ratio replaces previous ratio; optional reason is not an evidence requirement.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [request_id, assignment_id, scenario_revision_id, generation, version, deduction_basis_points]
+              properties:
+                request_id: {type: string, minLength: 1, maxLength: 128}
+                assignment_id: {type: string, minLength: 1, maxLength: 128}
+                scenario_revision_id: {type: string, minLength: 1, maxLength: 256}
+                generation: {type: integer, minimum: 0}
+                version: {type: integer, minimum: 1, maximum: 9007199254740991}
+                deduction_basis_points: {type: integer, minimum: 0, maximum: 10000}
+                reason: {type: string, maxLength: 500}
+      responses:
+        '202':
+          description: Persisted; background refresh pending
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id, request_version, accepted_version, applied_version]
+                properties:
+                  request_id: {type: string}
+                  request_version: {type: integer}
+                  accepted_version: {type: integer}
+                  applied_version: {type: integer}
+        '400': {description: Invalid input}
+        '401': {description: Invalid credential}
+        '403': {description: Wrong publisher or campaign}
+        '409': {description: Stale context/version, changed retry payload or closed acceptance}
+        '429': {description: Publisher rate limit; Retry-After provided}
+        '503': {description: Temporary storage failure}
+  /v1/campaigns/{campaign_id}/b-score/snapshot:
+    get:
+      summary: Read B leaderboard totals and authorized environment reward details
+      description: Same-score teams tie; no A reached_at semantics. Results can lag A. Admin or campaign participant; campaign service requires analysis or adjustment scope. Details are limited to authorized Matches.
+      parameters:
+      - {name: campaign_id, in: path, required: true, schema: {type: string}}
+      - {name: after, in: query, schema: {type: string, maxLength: 128}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: One consistent read snapshot; absent configuration returns enabled false
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BScoreSnapshot'
+        '400': {description: Invalid pagination}
+        '403': {description: Outside campaign scope}
+  /v1/contestant/b-score/snapshot:
+    get:
+      summary: Read B leaderboard totals and authorized environment reward details
+      description: Same-score teams tie; no A reached_at semantics. Results can lag A. Admin or campaign participant; campaign service requires analysis or adjustment scope. Details are limited to authorized Matches.
+      parameters:
+      - {name: after, in: query, schema: {type: string, maxLength: 128}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: One consistent read snapshot; absent configuration returns enabled false
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BScoreSnapshot'
+        '400': {description: Invalid pagination}
+        '403': {description: Outside campaign scope}
   /v1/credentials:
     get:
       summary: List credentials created by the current browser identity
@@ -3051,6 +3144,60 @@ components:
         type: string
         pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
   schemas:
+    BScoreSnapshot:
+      type: object
+      required: [campaign_id, enabled, snapshot_at, targets, standings]
+      properties:
+        campaign_id: {type: string}
+        enabled: {type: boolean}
+        snapshot_at: {type: string, format: date-time}
+        next: {type: string}
+        config:
+          type: object
+          properties:
+            publisher: {type: string}
+            accept_until: {type: string, format: date-time}
+        standings:
+          type: array
+          items:
+            type: object
+            required: [team_id, team_name, base_score, score, pos]
+            properties:
+              team_id: {type: string}
+              team_name: {type: string}
+              base_score: {type: integer, format: int64}
+              score: {type: integer, format: int64}
+              pos: {type: integer}
+        targets:
+          type: array
+          items:
+            type: object
+            required: [assignment_id, scenario_revision_id, generation, team_id, team_name, match_id, display_name, deduction_basis_points, applied_basis_points, accepted_version, applied_version, status, awards]
+            properties:
+              assignment_id: {type: string}
+              scenario_revision_id: {type: string}
+              generation: {type: integer}
+              team_id: {type: string}
+              team_name: {type: string}
+              match_id: {type: string}
+              display_name: {type: string}
+              deduction_basis_points: {type: integer}
+              applied_basis_points: {type: integer}
+              accepted_version: {type: integer}
+              applied_version: {type: integer}
+              status: {type: string, enum: [current, no_instruction, pending, stale]}
+              calculated_at: {type: string, format: date-time}
+              basis_observed_at: {type: string, format: date-time}
+              awards:
+                type: array
+                items:
+                  type: object
+                  required: [award_id, objective_key, base_score, net_score]
+                  properties:
+                    award_id: {type: integer, format: int64}
+                    objective_key: {type: string}
+                    base_score: {type: integer, format: int64}
+                    net_score: {type: integer, format: int64}
     TeamProgressPage:
       type: object
       required: [snapshot_at, teams]

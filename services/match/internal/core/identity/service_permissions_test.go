@@ -17,7 +17,7 @@ func TestServiceCredentialPermissions(t *testing.T) {
 		{"wrong e2e subject", "super_admin", "", "catalog", []string{"e2e:run"}, false},
 		{"campaign e2e", "super_admin", "campaign", "e2e-runner", []string{"e2e:run"}, false},
 		{"empty scope", "super_admin", "", "catalog", nil, false},
-		{"unimplemented scoring", "admin", "campaign", "analysis", []string{"scoring:adjustment:write"}, false},
+		{"bounded scoring", "admin", "campaign", "analysis", []string{"scoring:adjustment:write"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ValidateServiceCredential(tc.role, tc.subject, Bounds{CampaignID: tc.campaign}, tc.scopes)

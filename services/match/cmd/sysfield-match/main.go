@@ -206,7 +206,8 @@ func run() error {
 	loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
 	exportService := archivedexport.New(pool, os.Getenv("SYSFIELD_ARCHIVE_ROOT"), os.Getenv("SYSFIELD_EXPORT_ROOT"))
 
-	api := httpapi.New(httpapi.Dependencies{
+	bscore := postgres.NewBScoreStore(pool)
+	api := httpapi.New(httpapi.Dependencies{BScore: bscore,
 		Submissions:           postgres.NewScoringStore(pool),
 		TeamProgress:          postgres.NewScoringStore(pool),
 		TeamNames:             &enrollment.Names{Store: postgres.NewTeamEnrollmentStore(pool)},
@@ -270,6 +271,7 @@ func run() error {
 	server := &http.Server{Addr: cfg.listenAddr, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, Handler: api}
 
 	errCh := make(chan error, 1)
+	go runBScore(ctx, bscore)
 	go runReconciler(ctx, loop, cfg.reconcileInterval)
 	go runResetRecovery(ctx, resetter, cfg.reconcileInterval)
 	go runCampaignExpiry(ctx, lifecycleService, cfg.reconcileInterval)
