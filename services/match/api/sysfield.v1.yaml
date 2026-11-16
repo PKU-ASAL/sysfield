@@ -1299,6 +1299,43 @@ paths:
         '400': {description: Invalid reason}
         '401': {description: Authentication required}
         '403': {description: Not authorized for this service credential}
+  /v1/campaigns/{campaign_id}/analysis/environments:
+    get:
+      summary: List retained analysis environments with exact red-seat ownership
+      description: Approved administrator or campaign-bound analysis:observations:read service. Includes retired environments. Discover generations through the existing authorized generations endpoint. No mutation permissions.
+      parameters:
+      - {name: campaign_id, in: path, required: true, schema: {type: string}}
+      - {name: after, in: query, schema: {type: string, maxLength: 128}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: ID ordered environment directory
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [environments]
+                properties:
+                  next: {type: string}
+                  environments:
+                    type: array
+                    items:
+                      type: object
+                      required: [campaign_id, match_id, red_team_id, red_team_name, assignment_id, scenario_revision_id, display_name, generation, retired]
+                      properties:
+                        campaign_id: {type: string}
+                        match_id: {type: string}
+                        red_team_id: {type: string}
+                        red_team_name: {type: string}
+                        assignment_id: {type: string}
+                        scenario_revision_id: {type: string}
+                        display_name: {type: string}
+                        generation: {type: integer, minimum: 0}
+                        retired: {type: boolean}
+        '400': {description: Invalid pagination}
+        '401': {description: Invalid or revoked credential}
+        '403': {description: Outside authorized campaign}
+        '503': {description: Directory unavailable}
   /v1/credentials:
     get:
       summary: List credentials created by the current browser identity
@@ -1322,7 +1359,7 @@ paths:
                 name: {type: string, maxLength: 80}
                 assignment_id: {type: string}
                 service: {type: string, description: Service identity; global issuance requires super administrator}
-                campaign_id: {type: string, description: Optional service campaign bound; ordinary administrators must supply it. Not accepted for participant credentials.}
+                campaign_id: {type: string, description: Optional service campaign bound; ordinary administrators must supply it. analysis:observations:read always requires a campaign and permits retained historical, retired and admin-only observations in that campaign only. Not accepted for participant credentials.}
                 scopes:
                   type: array
                   items: {type: string}

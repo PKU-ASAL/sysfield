@@ -153,7 +153,8 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 			return
 		}
 		a := row.Assignment
-		if a.Retired && !authentication.Principal(r.Context()).IsAdmin() {
+		analysis := authorization.CanAnalyzeObservations(authentication.Principal(r.Context()), a.CampaignID) && (action == authorization.ObservationsRead || action == authorization.ObservationsExport)
+		if a.Retired && !authentication.Principal(r.Context()).IsAdmin() && !analysis {
 			writeSecurityError(w, identity.ErrForbidden)
 			return
 		}
@@ -168,16 +169,18 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 				}
 				return
 			}
-			if teamID == "" && !authentication.Principal(r.Context()).IsAdmin() {
+			if teamID == "" && !authentication.Principal(r.Context()).IsAdmin() && !analysis {
 				writeSecurityError(w, identity.ErrForbidden)
 				return
 			}
 		}
-		if err = authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{CampaignID: a.CampaignID, TeamID: teamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
-			writeSecurityError(w, err)
-			return
+		if !analysis {
+			if err = authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{CampaignID: a.CampaignID, TeamID: teamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
+				writeSecurityError(w, err)
+				return
+			}
 		}
-		if !authentication.Principal(r.Context()).IsAdmin() {
+		if !authentication.Principal(r.Context()).IsAdmin() && !analysis {
 			if err = row.Release.Check(); err != nil {
 				releaseError(w, err)
 				return
@@ -189,7 +192,7 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 				writeError(w, 503, errors.New("visibility policy unavailable"))
 				return
 			}
-			if policy.AdminOnlyObservation && !authentication.Principal(r.Context()).IsAdmin() {
+			if policy.AdminOnlyObservation && !authentication.Principal(r.Context()).IsAdmin() && !analysis {
 				writeSecurityError(w, identity.ErrForbidden)
 				return
 			}
