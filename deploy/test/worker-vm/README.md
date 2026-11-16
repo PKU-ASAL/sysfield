@@ -1,0 +1,42 @@
+# Worker guest 制品
+
+构建充当 E2E worker 宿主的 Firecracker guest：用户空间模板、内核和宿主管理网络。这里的脚本都以普通用户运行，不挂载宿主目录、不用特权容器、不改宿主内核；只有 `prepare-network.py` 需要运维用 sudo 执行。进度和实测记录见[进行中任务](../../../docs/ongoing/firecracker-workers.md)。
+
+制品存在不等于 readiness。guest 是否可用只由真实启动后的检查决定。
+
+| 文件 | 用途 |
+| --- | --- |
+| `Dockerfile` | 用户空间：systemd、Docker、WireGuard 工具、SSH、`worker` 管理账号 |
+| `assemble-rootfs.sh` | 把镜像导出为独立 ext4 模板并记录摘要 |
+| `kernel-builder.Dockerfile` | 内核构建工具链镜像 |
+| `kernel-worker.fragment` | worker 在基础 microVM 配置之上需要的内核选项 |
+| `build-kernel.sh` | 无网络容器内构建内核，静态核查不通过则不产出 |
+| `prepare-network.py` | 运维创建专用管理桥和 TAP；只新建，不接管或删除已有接口 |
+| `sshd-worker.conf` | 仅密钥登录，仅允许 `worker` |
+
+## 用户空间模板
+
+```sh
+docker build --network=host -t sysfield-worker-rootfs:<tag> deploy/test/worker-vm
+deploy/test/worker-vm/assemble-rootfs.sh sysfield-worker-rootfs:<tag> <新目录> 4G
+```
+
+Ubuntu 基础镜像固定 digest，安装版本写入镜像内 `packages.tsv`。APT 源不是固定快照，结果不可位级复现，以 `manifest.json` 中的摘要为准。软件源使用中科大镜像并保留 Ubuntu 包签名校验；基础镜像没有 CA bundle，首次经 HTTP 签名源安装证书后切换到 HTTPS，没有使用 `trusted=yes`。本机默认构建网络访问镜像站超时，所以用 `--network=host`，它只影响构建期下载。
+
+模板不含任何身份：没有 SSH host key、machine-id、管理公钥、服务身份或比赛数据。`worker` 账号无密码，属于 docker 组并可免密 sudo，等同 root，只适用于一次性测试 guest。root 登录和密码登录关闭。iptables 固定为 legacy 后端。
+
+每个 guest 的根盘是模板的私有副本，启动前由 `tests/e2e/infrastructure/firecracker_host.py` 写入 hostname、machine-id、新的 SSH host key、本次运行的管理公钥和观测盘挂载项，并逐项回读核对。观测盘是独立的带卷标 ext4，挂载在 `/var/lib/sysfield/campaigns`，根目录有卷标识文件。
+
+## 内核
+
+```sh
+deploy/test/worker-vm/build-kernel.sh <linux-x.y.z.tar.xz> <sha256> <基础配置> <新目录>
+```
+
+`<sha256>` 取自 kernel.org 的 `sha256sums.asc`。这只核对摘要，不是 OpenPGP 签名验证。构建后脚本用 `tests/e2e/infrastructure/kernel.py` 核查必需选项，并核查固定版 tracing policy 的每个 kprobe 目标都在 `System.map` 中；任一缺失即拒绝产出。Tetragon 在缺少任一目标时拒绝整份策略，而部分 hook 只在较新内核存在，无法靠配置补上。
+
+guest 没有模块目录，所有选项必须编入内核。不要把宿主的 BTF 用于 guest。
+
+## 管理网络
+
+`prepare-network.py` 创建 `sfw-br01` 和两个 TAP，地址段 `10.203.254.0/28`，TAP 属主为运行测试的用户。它不改物理接口、防火墙、NAT 或默认路由；同名接口已存在或地址段冲突时直接拒绝。guest 不设默认路由，只能到达管理网段。测试结束后接口由运维核对归属再删除，测试代码不删除它们。
