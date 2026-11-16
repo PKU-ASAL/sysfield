@@ -72,6 +72,9 @@ export interface CampaignDetail {
 }
 
 export interface AssignmentSummary {
+  match_id?: string;
+  red_team_id?: string;
+  red_team_name?: string;
   release?: ReleaseDecision;
   ordinal?: number;
   display_name?: string;

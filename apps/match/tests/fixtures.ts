@@ -124,6 +124,14 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
         name: "第一队",
         assignments,
       };
+    else if (path.includes("/b-score/snapshot"))
+      body = {
+        enabled: false,
+        campaign_id: "l1",
+        snapshot_at: new Date().toISOString(),
+        targets: [],
+        standings: [],
+      };
     else if (path.includes("score"))
       return route.fulfill({
         status: 503,

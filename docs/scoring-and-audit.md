@@ -89,3 +89,22 @@ reset 不重新计数。相同 revision 的 restore 重导入沿用原奖励；f
 
 验证包含真实一次性 PostgreSQL 的 12 队并发解出、重复提交、审计失败回滚、策略冻结、
 generation 重置与 restore/fresh 重导入；不代表已经部署到生产。
+
+## B 榜派生成绩
+
+A 榜奖励保持原样。B 榜接收指定比赛服务发布的最终扣减比例，逐 reward 非负四舍五入计算净分，
+同净分并列，不使用分析处理速度决定名次。环境详情区分已接收比例和已应用比例。
+
+管理员通过比赛 B 榜配置发布服务身份和 `accept_until`；配置变更有独立审计，不改变 A 榜策略。
+比赛归档后仍可在此截止前补交。发布方凭据必须绑定比赛且拥有 `scoring:adjustment:write`；
+提交 `POST /v1/scoring-adjustments`，包括 request_id、assignment_id、scenario_revision_id、generation、
+单调 version 和 0–10000 的 deduction_basis_points。700 表示最终扣 7%，不与此前比例相加。
+原样重试幂等，旧版本和改变内容的重复键拒绝；更正使用更高版本，可降为 0。
+
+后台单 worker 每 3 秒最多处理 20 个目标，单轮限时 10 秒，数据库短事务领取和发布结果。
+同时轮转核对奖励变化，A 提交不依赖 B 事务；延迟随目标数量与数据库耗时变化，不承诺固定 SLA。
+reset/restore 沿用现有进度对应的比例与版本；fresh 的旧成绩按 A 的纳入规则排除。
+新指令须提供当前可写环境上下文，历史原样重试仅返回原接收事实。
+
+列表显示计算时间、基数观察时间及 pending/stale/no_instruction 状态。它们不证明外部检测完整，
+缺少指令不等于检测正常。B 查询在一致数据库快照中汇总环境结果，不修改 A 奖励。

@@ -21,6 +21,8 @@ type Assignment struct {
 	// contestant overview); the operator's ListAssignments and the single-row
 	// reads leave them zero-valued. A contestant uses them to know which problem
 	// an assignment is and in what order to solve them.
+	MatchID     string
+	RedTeamName string
 	DisplayName string
 	Ordinal     int
 }

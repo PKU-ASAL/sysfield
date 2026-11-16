@@ -46,6 +46,9 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		summary := summarize(row.Assignment, phase, row.DisplayName, row.Ordinal)
+		summary.MatchID = row.MatchID
+		summary.RedTeamID = row.Assignment.RedTeamID
+		summary.RedTeamName = row.RedTeamName
 		summary.Release = row.Release
 		summary.SeatRole = role
 		summaries = append(summaries, summary)

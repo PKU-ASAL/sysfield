@@ -41,6 +41,7 @@ for (const refresh of ["poll", "button", "open"] as const) {
     if (refresh === "open") {
       await page.getByRole("button", { name: "演练11的更多操作" }).click();
       await page.getByRole("menuitem", { name: "开赛", exact: true }).click();
+      await page.getByRole("button", { name: "确认开赛", exact: true }).click();
     }
     await expect.poll(() => reads).toBeGreaterThan(before);
     await expect(

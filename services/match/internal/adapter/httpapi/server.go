@@ -16,6 +16,7 @@ import (
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/accesscode"
+	bs "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/adjustedscoring"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/admins"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/announcements"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/assignmentquery"
@@ -39,6 +40,7 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
+	bscore                    bs.Store
 	teamNames                 *enrollment.Names
 	teamProgress              teamprogress.Reader
 	submissions               submissionquery.Reader
@@ -97,6 +99,7 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	BScore                bs.Store
 	TeamNames             *enrollment.Names
 	TeamProgress          teamprogress.Reader
 	Submissions           submissionquery.Reader
@@ -140,7 +143,7 @@ type Dependencies struct {
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{environmentControl: d.EnvironmentControl, observationHealth: d.ObservationHealth, observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
+	srv := &Server{bscore: d.BScore, environmentControl: d.EnvironmentControl, observationHealth: d.ObservationHealth, observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.scenarioRelease = d.ScenarioRelease
 	srv.matches = d.Matches
 	srv.generations = d.Generations
@@ -284,6 +287,10 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/platform/service-credentials", srv.requireAdmin(srv.handleListServiceCredentials))
 	mux.HandleFunc("POST /v1/platform/service-credentials/{credential_id}/revoke", srv.requireAdmin(srv.handleRevokeServiceCredential))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/analysis/environments", srv.handleAnalysisDirectory)
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/b-score/config", srv.requireAdmin(srv.handleBScoreConfig))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/b-score/snapshot", srv.handleBScoreSnapshot)
+	mux.HandleFunc("GET /v1/contestant/b-score/snapshot", srv.requireContestant(srv.handleBScoreSnapshot))
+	mux.HandleFunc("POST /v1/scoring-adjustments", srv.handleBScoreCommand)
 	mux.HandleFunc("GET /v1/credentials", srv.handleListCredentials)
 	mux.HandleFunc("POST /v1/credentials", srv.handleCreateCredential)
 	mux.HandleFunc("DELETE /v1/credentials/{credential_id}", srv.handleRevokeCredential)

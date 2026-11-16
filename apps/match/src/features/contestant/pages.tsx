@@ -165,6 +165,10 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
                   <span className="break-all">{name(a)}</span>
                 </CardTitle>
                 <CardDescription>
+                  <span className="block">
+                    红队：{a.red_team_name || a.red_team_id || "身份待更新"} ·
+                    环境 {a.assignment_id} · G{a.generation ?? 0}
+                  </span>
                   {a.release?.available === false
                     ? releaseMessage(a)
                     : a.seat_role === "blue"

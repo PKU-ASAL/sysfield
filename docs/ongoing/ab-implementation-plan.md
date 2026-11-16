@@ -353,3 +353,9 @@ pnpm check:docs
 ```
 
 吞吐验收记录 enabled 目标数、轮转周期、目标输入规模与单次查询耗时，不先承诺任意规模都在固定秒数内刷新。默认建议从单 worker、有限 batch 起步，开启后使用独立连接预算、SQL/请求超时；饱和时返回可重试状态并保留已接受请求。
+
+## 本轮实现与限制
+
+2026-11-16：PR 2 分支 ed6f85fe、PR 3 分支 3e0808b0、PR 4 dec5ef4e 及 reset 身份修正，PR 5 界面与身份字段已实现。具体实现使用原 Assignment 上下文，不增加对外 target_ref；内部沿用 progress_root。B 配置由独立审计接口管理，未改 open 冻结逻辑。后台采用单 worker、短事务行锁和有界轮转，不新增 lease 协议。
+
+验证：Go 全套、vet、真实 PostgreSQL 与 race、42 项相关浏览器测试、TypeScript/lint/format。全量浏览器曾因执行中断未完成，不宣称全量通过。独立审查代理未收到任务正文，未产生审查结论。待补：更多 restore/fresh、截止及故障恢复矩阵和真实负载验收；PR 6 未实施。

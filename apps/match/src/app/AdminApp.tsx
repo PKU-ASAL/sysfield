@@ -62,6 +62,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { NotFound } from "../components/page";
+import { ServiceCredentialsPage } from "../features/platform/service-credentials-page";
 import { AdminManagementPage } from "../features/platform/admin-management-page";
 import { PlatformOverviewPage } from "../features/platform/overview-page";
 import { ScenarioListPage } from "../features/platform/scenario-list-page";
@@ -256,6 +257,17 @@ function AdminShell({ logout }: { logout: () => void }) {
                     <span>赛题列表</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<NavLink to="/admin/service-credentials" />}
+                    isActive={
+                      location.pathname === "/admin/service-credentials"
+                    }
+                  >
+                    <Users />
+                    <span>服务凭据</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
                 {auth.mode !== "local" && (
                   <SidebarMenuItem>
                     <SidebarMenuButton
@@ -332,6 +344,10 @@ function AdminShell({ logout }: { logout: () => void }) {
               element={<Navigate replace to="/admin/users" />}
             />
             <Route path="users" element={<AdminManagementPage />} />
+            <Route
+              path="service-credentials"
+              element={<ServiceCredentialsPage />}
+            />
             <Route
               path="sla"
               element={<DashboardEntry kind="availability" />}
