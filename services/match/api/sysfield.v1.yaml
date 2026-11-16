@@ -1241,6 +1241,64 @@ paths:
                         solved_at: {type: string, format: date-time}
         '401': {description: Authentication required}
         '403': {description: Assignment belongs to another team or membership revoked}
+  /v1/platform/service-credentials:
+    get:
+      summary: Manage service credential metadata across issuers
+      description: Browser administrators must select a campaign. Super administrators may list global and campaign services. Never returns secrets or token hashes. Personal credential ownership is unchanged.
+      parameters:
+      - {name: campaign_id, in: query, schema: {type: string}}
+      - {name: after, in: query, schema: {type: string, maxLength: 128}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: Stable ID-ordered metadata page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [credentials]
+                properties:
+                  next: {type: string}
+                  credentials:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, subject_id, campaign_id, issuer_id, scopes, created_at, expires_at, status]
+                      properties:
+                        id: {type: string}
+                        name: {type: string}
+                        subject_id: {type: string}
+                        campaign_id: {type: string}
+                        issuer_id: {type: string}
+                        scopes: {type: array, items: {type: string}}
+                        created_at: {type: string, format: date-time}
+                        expires_at: {type: string, format: date-time}
+                        revoked_at: {type: string, format: date-time}
+                        status: {type: string, enum: [active, revoked, expired, issuer_disabled]}
+        '400': {description: Invalid pagination}
+        '401': {description: Authentication required}
+        '403': {description: Not a browser administrator or missing campaign scope}
+  /v1/platform/service-credentials/{credential_id}/revoke:
+    post:
+      summary: Revoke a service credential across issuers with an audit reason
+      description: Current approved administrators can revoke campaign services. Global services require super administrator. Revocation and audit commit atomically; repeated revocation is idempotent. Origin and CSRF required.
+      parameters:
+      - {name: credential_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '204': {description: Revoked or already revoked}
+        '400': {description: Invalid reason}
+        '401': {description: Authentication required}
+        '403': {description: Not authorized for this service credential}
   /v1/credentials:
     get:
       summary: List credentials created by the current browser identity
@@ -1263,7 +1321,8 @@ paths:
               properties:
                 name: {type: string, maxLength: 80}
                 assignment_id: {type: string}
-                service: {type: string, description: Administrator-only service identity}
+                service: {type: string, description: Service identity; global issuance requires super administrator}
+                campaign_id: {type: string, description: Optional service campaign bound; ordinary administrators must supply it. Not accepted for participant credentials.}
                 scopes:
                   type: array
                   items: {type: string}

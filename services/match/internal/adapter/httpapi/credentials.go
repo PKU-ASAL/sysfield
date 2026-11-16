@@ -23,6 +23,7 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 	}
 	var in struct {
 		Name         string    `json:"name"`
+		CampaignID   string    `json:"campaign_id"`
 		AssignmentID string    `json:"assignment_id"`
 		Service      string    `json:"service"`
 		Scopes       []string  `json:"scopes"`
@@ -34,8 +35,16 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 	}
 	target := identity.Principal{Kind: p.Kind, SubjectID: p.SubjectID, Scopes: []string{authorization.FlagSubmit}}
 	if in.Service != "" {
-		target = identity.Principal{Kind: identity.Service, SubjectID: in.Service, Scopes: in.Scopes}
+		if in.AssignmentID != "" {
+			writeError(w, 400, errors.New("service credentials require campaign bounds only"))
+			return
+		}
+		target = identity.Principal{Kind: identity.Service, SubjectID: in.Service, Scopes: in.Scopes, Bounds: identity.Bounds{CampaignID: in.CampaignID}}
 	} else {
+		if in.CampaignID != "" {
+			writeError(w, 400, errors.New("participant bounds are derived from assignment"))
+			return
+		}
 		row, err := s.assignments.GetAssignment(r.Context(), in.AssignmentID)
 		if err != nil {
 			if releaseError(w, err) {

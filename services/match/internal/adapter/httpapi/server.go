@@ -281,6 +281,8 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/contestant/scoreboard/history", srv.requireContestant(srv.handleContestantScoreboardHistory))
 	mux.HandleFunc("GET /v1/contestant/sla", srv.requireContestant(srv.handleContestantSla))
 
+	mux.HandleFunc("GET /v1/platform/service-credentials", srv.requireAdmin(srv.handleListServiceCredentials))
+	mux.HandleFunc("POST /v1/platform/service-credentials/{credential_id}/revoke", srv.requireAdmin(srv.handleRevokeServiceCredential))
 	mux.HandleFunc("GET /v1/credentials", srv.handleListCredentials)
 	mux.HandleFunc("POST /v1/credentials", srv.handleCreateCredential)
 	mux.HandleFunc("DELETE /v1/credentials/{credential_id}", srv.handleRevokeCredential)
