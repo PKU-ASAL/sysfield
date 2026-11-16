@@ -51,7 +51,13 @@ SYSFIELD_WG_PRIVATE_KEY=<本 worker 专用，openssl rand -hex 32>
 SYSFIELD_WG_ENDPOINT=<参赛者可达的本机地址>:39820
 SYSFIELD_WG_LISTEN_ADDR=<本机管理地址>:39881
 SYSFIELD_INVENTORY_HOST_ADDR=<本机管理地址>
+
+# 观测源（observe profile，默认启用）
+SYSFIELD_TETRAGON_IMAGE=<固定版本的观测源镜像>
+SYSFIELD_OBS_VOLUME_ID=<本机观测盘的卷标识>
 ```
+
+每个 worker 的观测源只写本机的 `${SYSFIELD_DATA_DIR}/campaigns`，专用观测盘的要求与单机相同，见[观测存储](observation.md#观测磁盘安全门槛)。不需要观测的 worker 在环境文件中设 `PROFILES=`。
 
 控制面需要 Sysbox 提供 `/v1/topologies/{topology}/placement`，旧版 Sysbox 镜像没有这个接口，接入包会被拒绝签发。worker 不从源码构建，后端服务使用 `SYSFIELD_IMAGE` 指定的发布镜像。赛题镜像由 worker 上的 Docker 按赛题声明的来源拉取，worker 需要能访问对应的镜像仓库，或事先载入镜像。
 
@@ -111,7 +117,7 @@ SYSFIELD_INVENTORY_HOST_ADDR=<本机管理地址>
 
 ### 当前范围
 
-worker 栈包含 Sysbox 的 host-supervisor 和 agent、接入网关 `access`，以及只报告本机子网的 `resource-exporter`。worker 上的 `resource-exporter` 不连接控制面数据库，因此不提供按 assignment 的资源用量指标，用量面板只覆盖控制面本机。观测源在 worker 上的部署、跨 worker 的观测读取，以及自包含的 worker 安装包，尚未提供，状态见[进行中任务](ongoing/firecracker-workers.md)。控制面可以不启用 `access` profile，即不带本机执行宿主。
+worker 栈包含 Sysbox 的 host-supervisor 和 agent、接入网关 `access`、只报告本机子网的 `resource-exporter`，以及观测源 `tetragon`。worker 上的 `resource-exporter` 不连接控制面数据库，因此不提供按 assignment 的资源用量指标，用量面板只覆盖控制面本机。worker 上的观测消费者、跨 worker 的观测查询与导出，以及自包含的 worker 安装包，尚未提供，状态见[进行中任务](ongoing/firecracker-workers.md)。控制面可以不启用 `access` profile，即不带本机执行宿主。
 
 ### 信任边界
 
