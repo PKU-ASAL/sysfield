@@ -5,6 +5,7 @@
 #
 # 服务定义与 deploy/compose.yaml 中的同名服务保持一致，由
 # tests/python/test_sysbox_setup_worker_role.py 逐字段核对；改动时两处一起改。
+# 后端服务使用发布镜像（SYSFIELD_IMAGE），worker 不从源码构建。
 # 本文件不引用任何控制面秘密。登记步骤见 docs/distributed-runtime.md。
 x-logging: &bounded-logs
   driver: json-file
@@ -13,6 +14,50 @@ x-logging: &bounded-logs
     max-file: "3"
 
 services:
+  # 数据面：本机环境的 WireGuard 接入网关。控制口应监听管理网络地址
+  # （SYSFIELD_WG_LISTEN_ADDR），端点（SYSFIELD_WG_ENDPOINT）须对参赛者可达。
+  access:
+    image: ${SYSFIELD_IMAGE:?set the backend release image}
+    logging: *bounded-logs
+    entrypoint: ["sysfield-access"]
+    # 数据面是特权进程：创建 TUN 需 CAP_NET_ADMIN，而 capability 在 setuid 到
+    # 非 root（Dockerfile 的 USER app）时会被清掉，导致 create TUN 报 EPERM。
+    # 故这里以 root 运行；控制面 api 保持非 root。
+    user: "0:0"
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - "/dev/net/tun"
+    network_mode: host
+    environment:
+      SYSFIELD_WG_CONTROL_TOKEN: ${SYSFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
+      # 数据面持久 X25519 身份，64 位十六进制。生成：openssl rand -hex 32
+      # 必须固定：每次启动生成新 key 会作废所有已签发的 peer config，数据面
+      # 重启后既有接入无法恢复。自测要临时身份时另设
+      # SYSFIELD_WG_ALLOW_EPHEMERAL_IDENTITY=true，不要用它跑比赛。
+      SYSFIELD_WG_PRIVATE_KEY: ${SYSFIELD_WG_PRIVATE_KEY:?set a fixed 64-hex data-plane identity (openssl rand -hex 32)}
+      # 向参赛者广播的 WireGuard 端点。host 网络下须是宿主机可达地址
+      # （公网 IP 或内网 IP）；127.0.0.1 只在单机自测时成立。
+      SYSFIELD_WG_ENDPOINT: ${SYSFIELD_WG_ENDPOINT:-127.0.0.1:39820}
+      SYSFIELD_WG_LISTEN_ADDR: ${SYSFIELD_WG_LISTEN_ADDR:-:39881}
+      # FORWARD 放行策略：auto（默认，探测 DOCKER-USER 否则 FORWARD）|
+      # docker-user | forward | none（不碰防火墙，operator 自行配置规则）。
+      SYSFIELD_WG_FORWARD_POLICY: ${SYSFIELD_WG_FORWARD_POLICY:-auto}
+    restart: unless-stopped
+
+  # 只读报告本机 Docker 已占用的子网，供控制面在分配新网段前汇总。
+  # 不配置控制面数据库，因此不提供按 assignment 的资源指标。
+  resource-exporter:
+    image: ${SYSFIELD_IMAGE:?set the backend release image}
+    logging: *bounded-logs
+    entrypoint: ["resource-exporter"]
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "${SYSFIELD_INVENTORY_HOST_ADDR:?set the management address}:${SYSFIELD_INVENTORY_HOST_PORT:-39892}:39892"
+    restart: unless-stopped
+
   # Privileged execution is isolated from the unprivileged communication worker.
   sysbox-host:
     image: ${SYSBOX_IMAGE:-sysbox:runtime-release}

@@ -24,6 +24,8 @@ REQUIRED_BUILTINS = (
     'CONFIG_NETFILTER_XT_MATCH_MULTIPORT', 'CONFIG_NETFILTER_XT_MARK',
     # Sysbox per-topology rules use `nft` ip tables with conntrack and NAT.
     'CONFIG_NF_TABLES_IPV4', 'CONFIG_NFT_CT', 'CONFIG_NFT_NAT', 'CONFIG_NFT_MASQ',
+    # Docker, the access gateway and Sysbox share the nft backend of iptables.
+    'CONFIG_NFT_COMPAT',
 )
 
 

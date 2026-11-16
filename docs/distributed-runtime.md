@@ -43,7 +43,17 @@ SYSBOX_IMAGE=<与控制面相同>
 SYSBOX_AGENT_ID=worker-01
 SYSBOX_AGENT_API=http://<控制面管理地址>:39876
 SYSBOX_AGENT_STATE_BACKEND=postgres://<账号>:<口令>@<控制面管理地址>:35432/sysbox?sslmode=disable&topology={topology}
+
+# 接入网关与子网库存
+SYSFIELD_IMAGE=<后端发布镜像，与控制面相同>
+SYSFIELD_WG_CONTROL_TOKEN=<本 worker 专用，至少 32 字符>
+SYSFIELD_WG_PRIVATE_KEY=<本 worker 专用，openssl rand -hex 32>
+SYSFIELD_WG_ENDPOINT=<参赛者可达的本机地址>:39820
+SYSFIELD_WG_LISTEN_ADDR=<本机管理地址>:39881
+SYSFIELD_INVENTORY_HOST_ADDR=<本机管理地址>
 ```
+
+控制面需要 Sysbox 提供 `/v1/topologies/{topology}/placement`，旧版 Sysbox 镜像没有这个接口，接入包会被拒绝签发。worker 不从源码构建，后端服务使用 `SYSFIELD_IMAGE` 指定的发布镜像。赛题镜像由 worker 上的 Docker 按赛题声明的来源拉取，worker 需要能访问对应的镜像仓库，或事先载入镜像。
 
 `SYSFIELD_NODE_ROLE=worker` 使 `./sysfield sysbox …` 与 `scripts/compose.py` 改用 [worker 栈](../deploy/worker/compose.yaml)；不设置时行为与单机部署相同。
 
@@ -70,14 +80,25 @@ SYSBOX_AGENT_STATE_BACKEND=postgres://<账号>:<口令>@<控制面管理地址>:
    ./sysfield sysbox check
    ```
 
-4. 每个 worker：注册 agent 身份并启动服务。注册需要 Sysbox API 令牌，只在这一次经进程环境传入，不要写进 worker 的环境文件。
+4. 控制面：把每个 worker 的网关和库存地址写入 `.env`（格式见下文两节），然后启动或更新 `api`。
+
+   ```dotenv
+   SYSFIELD_GATEWAYS_JSON={"worker-01":{"id":"gateway-worker-01","url":"http://<worker 管理地址>:39881","control_token":"<该 worker 的控制令牌>"}}
+   SYSFIELD_SUBNET_INVENTORY_URLS=["http://<worker 管理地址>:39892/network-subnets"]
+   ```
+
+5. 每个 worker：注册 agent 身份并启动服务。注册需要 Sysbox API 令牌，只在这一次经进程环境传入，不要写进 worker 的环境文件。
 
    ```sh
    SYSBOX_API_TOKEN=… ./sysfield sysbox enroll --env-file worker.env
    python3 scripts/compose.py --env-file worker.env -- up -d
    ```
 
-之后在控制面用 `GET /v1/agents` 确认该 worker 为 `online`。给已运行的实例追加 worker 时重复第 2 至 4 步。
+之后在控制面用 `GET /v1/agents` 确认该 worker 为 `online`。给已运行的实例追加 worker 时重复第 2 至 5 步。
+
+### 环境如何分配到 worker
+
+放置由 Sysbox 决定，sysfield-match 只读取结果。Sysbox 按 Agent ID 的顺序选第一个容量足够的在线 worker：先填满第一个，再用下一个，不做均衡。容量取自 worker 上报的 CPU 和内存，需求取自赛题节点声明的 `vcpus` 与 `memory`。环境一旦放置就固定在该 worker 上，reset 后也是。
 
 ### 行为约束
 
@@ -90,7 +111,7 @@ SYSBOX_AGENT_STATE_BACKEND=postgres://<账号>:<口令>@<控制面管理地址>:
 
 ### 当前范围
 
-worker 栈目前只有 Sysbox 的 host-supervisor 和 agent。接入网关、子网库存和观测源在 worker 上的部署，以及自包含的 worker 安装包，尚未提供，状态见[进行中任务](ongoing/firecracker-workers.md)。控制面可以不启用 `access` profile，即不带本机执行宿主。
+worker 栈包含 Sysbox 的 host-supervisor 和 agent、接入网关 `access`，以及只报告本机子网的 `resource-exporter`。worker 上的 `resource-exporter` 不连接控制面数据库，因此不提供按 assignment 的资源用量指标，用量面板只覆盖控制面本机。观测源在 worker 上的部署、跨 worker 的观测读取，以及自包含的 worker 安装包，尚未提供，状态见[进行中任务](ongoing/firecracker-workers.md)。控制面可以不启用 `access` profile，即不带本机执行宿主。
 
 ### 信任边界
 
@@ -108,4 +129,4 @@ worker 上只有 host-supervisor 持有特权。按 Sysbox 的设计，它直接
 
 ## 多节点子网库存
 
-每个运行 worker 同时部署现有 `resource-exporter`，只读访问该 worker 的 Docker 库存。在控制面设置 `SYSFIELD_SUBNET_INVENTORY_URLS` 为全部 worker 库存端点的 JSON 数组，例如 `["http://worker-01:39892/network-subnets","http://worker-02:39892/network-subnets"]`，通过受信任的管理网络访问。新代际分配前取所有来源的已占用 CIDR 并集；任一来源失败、重定向或返回不完整数据，均拒绝分配。默认空配置保留单机 Compose 的 `resource-exporter:39892`；扩容 worker 时必须同时更新来源列表。它补充数据库中保留的代际租约，不替代 Sysbox 的 network lease 和最终准入。
+每个 worker 的 [worker 栈](../deploy/worker/compose.yaml)运行 `resource-exporter`，只读访问该 worker 的 Docker 库存，监听 `SYSFIELD_INVENTORY_HOST_ADDR` 指定的管理地址。在控制面设置 `SYSFIELD_SUBNET_INVENTORY_URLS` 为全部 worker 库存端点的 JSON 数组，例如 `["http://worker-01:39892/network-subnets","http://worker-02:39892/network-subnets"]`，通过受信任的管理网络访问。新代际分配前取所有来源的已占用 CIDR 并集；任一来源失败、重定向或返回不完整数据，均拒绝分配。默认空配置保留单机 Compose 的 `resource-exporter:39892`；扩容 worker 时必须同时更新来源列表。它补充数据库中保留的代际租约，不替代 Sysbox 的 network lease 和最终准入。

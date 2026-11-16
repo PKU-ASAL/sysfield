@@ -13,9 +13,9 @@
 | 步骤 | 内容 | 状态 | PR |
 | --- | --- | --- | --- |
 | 0 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成，单 guest 实测通过 | #47 |
-| 1a 控制面登记 worker | Sysbox API 信任多个 worker 的 host 公钥：声明、导入公钥、更新已发布的 API 配置 | 完成，用真实 Sysbox 镜像和 API 验证，见[多宿主运行](../distributed-runtime.md#加入-worker-宿主) | 分支 `feat/worker-e2e-remote-enrollment` |
-| 1b worker 侧安装 | worker 上生成 host 密钥、注册身份、启动 host-supervisor 与 agent | 完成，两台 guest 的 agent 在线且签名库存被接受 | 分支 `feat/worker-e2e-worker-setup` |
-| 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS` | 未开始 | |
+| 1a 控制面登记 worker | Sysbox API 信任多个 worker 的 host 公钥：声明、导入公钥、更新已发布的 API 配置 | 完成，用真实 Sysbox 镜像和 API 验证，见[多宿主运行](../distributed-runtime.md#加入-worker-宿主) | 已合入 `dev` |
+| 1b worker 侧安装 | worker 上生成 host 密钥、注册身份、启动 host-supervisor 与 agent | 完成，两台 guest 的 agent 在线且签名库存被接受 | 已合入 `dev` |
+| 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS`；worker 栈加入接入网关与库存 | 完成，四个环境分布在两个 worker 上，各队经所在 worker 的网关接入 | 分支 `feat/worker-e2e-control-wiring` |
 | 3 单 worker readiness 套件 | 仓库内套件：容器、写入压力、网络规则、Tetragon、Sysbox 注册、库存端点、WireGuard 握手、Sysbox 拓扑的归属事件、清理证据 | 不依赖控制面的检查已用临时脚本跑通 | |
 | 4 观测读取与导出 | worker 只读观测服务、读取授权、`gateway` 按 placement 代理 | 未开始，设计见下 | |
 | 5 双 worker 全流程验收 | 见完成条件 | 未开始 | |
@@ -24,8 +24,6 @@
 
 已知缺口：
 
-- `scripts/sysbox_setup.py` 只处理一个本机 agent。
-- `deploy/compose.yaml` 的 `api` 没有传入网关和库存两个变量；对应的控制面代码与单测已有（迁移 032）。
 - `gateway`、导出 reader、Loki、观测健康和三个消费者都只认一个本地归档或单个地址，环境不在控制面所在机器时读不到它的观测。
 
 ## 测试布局
@@ -62,6 +60,24 @@ Sysbox 的现状决定了做法：
 
 套件需要注意：控制面的数据目录由容器以 root 创建，不用 root 运行套件时要用挂载该目录的容器来读取公钥和清理。
 
+## 控制面接线（步骤 2）
+
+真实运行 `e2e-worker-0a96672d07f5`：完整的控制面栈在宿主上（不启用 `access` profile），两台 guest 各运行 worker 栈，用现有 harness 的比赛流程驱动两场比赛、每场两队、每队一个单节点环境。
+
+- 控制面读到两个 worker 的子网库存。
+- 四个环境全部就绪，两个在 worker-a、两个在 worker-b。分布来自 Sysbox 的容量准入：每台 guest 2 个 vCPU，每个环境声明 1 个，先填满 worker-a 再用 worker-b。
+- 每队接入包里的端点是其环境所在 worker 的网关，租约按该网关记录。
+- 各队经 WireGuard 握手后访问自己的环境得到 HTTP 200，访问另一队的环境超时。
+
+由临时脚本驱动，步骤 3 把它写进仓库。未验证：flag 提交、reset、归档与清理证据、worker 上的 Tetragon。
+
+这次运行确定的事实和修复：
+
+- **Sysbox 版本**：此前使用的镜像没有 placement 接口，接入包无法签发。改用从 Sysbox 仓库 `ddbed0be` 构建的镜像。
+- **防火墙后端**：guest 的 Docker 之前固定用 legacy iptables，而 access 网关和 Sysbox 容器用 nft 后端；legacy 表里 Docker 的 FORWARD 默认丢弃拦掉了经网关进入环境的流量。模板改回发行版默认的 nft 后端，内核核查增加 `NFT_COMPAT`。
+- **`resource-exporter` 的 worker 模式**：不配置控制面数据库时只提供本机子网库存。
+- **镜像分发**：赛题节点声明了镜像仓库来源，由 worker 的 Docker 拉取。guest 没有外网，测试中预先载入。
+
 ## E2E 分层
 
 真实套件沿用 `tests/e2e/harness/` 的 API、等待、报告和清理能力。
@@ -92,7 +108,7 @@ deploy/test/worker-vm/     guest 模板、内核和管理网络的构建定义
 
 | 制品 | 来源 | SHA-256 |
 | --- | --- | --- |
-| guest 模板 r4 | `Dockerfile` 加 `assemble-rootfs.sh` | `570b4c0b9f5fd3c0199106078086eac7d4096052267e7fd32075270c856fcfc3` |
+| guest 模板 r5 | `Dockerfile` 加 `assemble-rootfs.sh` | `301a09adaf07185f00aca6e3d1a1332930c6c1cabee98dee509b898cabd1f98c` |
 | 内核 6.1.190 `vmlinux` | `build-kernel.sh`，源码包摘要 `8aa50daca0412a3d0a61a87af3744f39773d40b3132635fb7bc9be652cdb7b0c` | `a71b70a579d33bebdfe25dc89f956ee94c888ed502bb3dc8b8fcf17528a83428` |
 
 APT 源不是固定快照，模板不可位级复现。内核源码按 kernel.org 的 `sha256sums.asc` 核对摘要，没有做 OpenPGP 签名验证。Firecracker 对 6.1 的官方 guest 支持范围尚未对照其文档核对。

@@ -134,6 +134,10 @@ services:
       # access 以 host 网络跑在宿主机，监听 :39881；bridge 里的
       # api 经 host.docker.internal 触达它。
       SYSFIELD_WG_URL: ${SYSFIELD_WG_URL:-http://host.docker.internal:39881}
+      # 多宿主：按 Sysbox Agent ID 选择 worker 上的接入网关，并汇总各 worker 的已占用子网。
+      # 留空即单机模式，使用上面的 SYSFIELD_WG_URL 与本栈的 resource-exporter。见 docs/distributed-runtime.md。
+      SYSFIELD_GATEWAYS_JSON: ${SYSFIELD_GATEWAYS_JSON:-}
+      SYSFIELD_SUBNET_INVENTORY_URLS: ${SYSFIELD_SUBNET_INVENTORY_URLS:-}
       SYSFIELD_SERVICE_IDENTITY_PATH: /var/lib/sysfield/service-tokens/sampler
       SYSFIELD_OBSERVATION_IDENTITY_PATH: /var/lib/sysfield/observation-identity/token
       SYSFIELD_MASTER_KEY: ${SYSFIELD_MASTER_KEY:?set SYSFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
