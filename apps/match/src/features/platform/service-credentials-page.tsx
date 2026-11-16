@@ -1,0 +1,302 @@
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useAuthSession } from "../auth/session";
+import { useResource } from "../../hooks/use-resource";
+import { adminApi } from "../../lib/api";
+import { errorMessage } from "../../lib/errors";
+import { Page, ResourceState, Choice, CopyValue } from "../../components/page";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import type { CampaignList } from "../../types";
+
+interface ServiceCredential {
+  id: string;
+  name: string;
+  subject_id: string;
+  campaign_id: string;
+  issuer_id: string;
+  scopes: string[];
+  expires_at: string;
+  status: string;
+}
+export function ServiceCredentialsPage() {
+  const auth = useAuthSession();
+  const [params, setParams] = useSearchParams();
+  const campaign = params.get("campaign") ?? "";
+  return (
+    <ServiceCredentialContent
+      key={`${auth.user?.id}:${campaign}`}
+      campaign={campaign}
+      superAdmin={auth.user?.role === "super_admin"}
+      onCampaign={(id) => setParams(id ? { campaign: id } : {})}
+    />
+  );
+}
+function ServiceCredentialContent({
+  campaign,
+  superAdmin,
+  onCampaign,
+}: {
+  campaign: string;
+  superAdmin: boolean;
+  onCampaign: (id: string) => void;
+}) {
+  const campaigns = useResource("service-credential-campaigns", () =>
+    adminApi.get<CampaignList>("/v1/campaigns"),
+  );
+  const [after, setAfter] = useState("");
+  const allowed = superAdmin || !!campaign;
+  const list = useResource(
+    `managed-services:${campaign}:${after}:${allowed}`,
+    () =>
+      allowed
+        ? adminApi.get<{ credentials: ServiceCredential[]; next?: string }>(
+            `/v1/platform/service-credentials?campaign_id=${encodeURIComponent(campaign)}&after=${encodeURIComponent(after)}&limit=50`,
+          )
+        : Promise.resolve({ credentials: [] }),
+  );
+  const [name, setName] = useState("");
+  const [service, setService] = useState("");
+  const [scope, setScope] = useState(
+    campaign ? "analysis:observations:read" : "scenario:read",
+  );
+  const [days, setDays] = useState("7");
+  const [secret, setSecret] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [revoking, setRevoking] = useState<ServiceCredential | null>(null);
+  const [reason, setReason] = useState("");
+  async function issue() {
+    setPending(true);
+    setError("");
+    try {
+      const n = Number(days);
+      if (
+        !name.trim() ||
+        !service.trim() ||
+        !Number.isInteger(n) ||
+        n < 1 ||
+        n > 30
+      )
+        throw new Error("请填写名称、服务身份和 1–30 天有效期");
+      const result = await adminApi.post<{ token: string }>("/v1/credentials", {
+        name,
+        service,
+        campaign_id: campaign,
+        scopes: [scope],
+        expires_at: new Date(Date.now() + n * 86400000).toISOString(),
+      });
+      setSecret(result.token);
+      list.refresh();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPending(false);
+    }
+  }
+  async function revoke() {
+    if (!revoking || !reason.trim()) return;
+    setPending(true);
+    setError("");
+    try {
+      await adminApi.post(
+        `/v1/platform/service-credentials/${encodeURIComponent(revoking.id)}/revoke`,
+        { reason },
+      );
+      setRevoking(null);
+      setReason("");
+      list.refresh();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Page
+      title="服务凭据"
+      description="管理员管理比赛服务；超级管理员管理全局服务。原文仅在签发时显示，轮换请先部署新凭据再撤销旧凭据。"
+    >
+      <ResourceState resource={campaigns}>
+        <Choice
+          label="比赛范围"
+          value={campaign}
+          onChange={onCampaign}
+          options={[
+            {
+              value: "",
+              label: superAdmin ? "全部服务（签发为全局）" : "请选择比赛",
+            },
+            ...(campaigns.data?.campaigns ?? []).map((c) => ({
+              value: c.id,
+              label: c.name || c.id,
+            })),
+          ]}
+        />
+      </ResourceState>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      {allowed && (
+        <Card>
+          <CardHeader>
+            <CardTitle>签发服务凭据</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <Input
+              aria-label="凭据名称"
+              placeholder="凭据名称"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={80}
+            />
+            <Input
+              aria-label="服务身份"
+              placeholder="稳定服务身份，例如 analysis-worker"
+              value={service}
+              onChange={(e) => setService(e.target.value)}
+              maxLength={80}
+            />
+            <Choice
+              label="授权用途"
+              value={scope}
+              onChange={setScope}
+              options={
+                campaign
+                  ? [
+                      {
+                        value: "analysis:observations:read",
+                        label: "本场保留遥测只读（含历史、退休和 admin-only）",
+                      },
+                    ]
+                  : [
+                      { value: "scenario:read", label: "全局赛题只读" },
+                      { value: "scenario:publish", label: "全局赛题发布" },
+                    ]
+              }
+            />
+            <Input
+              aria-label="有效天数"
+              type="number"
+              min={1}
+              max={30}
+              value={days}
+              onChange={(e) => setDays(e.target.value)}
+            />
+            <Button disabled={pending} onClick={issue}>
+              签发
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+      <ResourceState resource={list}>
+        {!allowed ? (
+          <p>请选择需要管理的比赛。</p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {list.data?.credentials.length === 0 && <p>此范围暂无服务凭据。</p>}
+            {list.data?.credentials.map((c) => (
+              <Card key={c.id}>
+                <CardHeader>
+                  <CardTitle>{c.name}</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  <p>
+                    服务：{c.subject_id} · 范围：{c.campaign_id || "全局"}
+                  </p>
+                  <p>{c.scopes.join(", ")}</p>
+                  <p>
+                    签发者：<span>{c.issuer_id}</span>
+                  </p>
+                  <p>
+                    状态：{c.status} · 到期：
+                    {new Date(c.expires_at).toLocaleString()}
+                  </p>
+                  <Button
+                    variant="outline"
+                    disabled={pending || c.status === "revoked"}
+                    onClick={() => {
+                      setRevoking(c);
+                      setReason("");
+                    }}
+                  >
+                    撤销
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                disabled={!after}
+                onClick={() => setAfter("")}
+              >
+                第一页
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!list.data?.next}
+                onClick={() => setAfter(list.data?.next ?? "")}
+              >
+                下一页
+              </Button>
+              <Button variant="outline" onClick={() => list.refresh()}>
+                刷新
+              </Button>
+            </div>
+          </div>
+        )}
+      </ResourceState>
+      <Dialog
+        open={!!secret}
+        onOpenChange={(open) => {
+          if (!open) setSecret("");
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>保存新凭据</DialogTitle>
+            <DialogDescription>
+              只显示一次。请保存到服务的私有配置，不放入仓库或日志。关闭后无法恢复原文。
+            </DialogDescription>
+          </DialogHeader>
+          <CopyValue value={secret} label="复制新凭据" />
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={!!revoking}
+        onOpenChange={(open) => {
+          if (!open && !pending) setRevoking(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>撤销服务凭据</DialogTitle>
+            <DialogDescription>
+              该凭据将不能发起新的授权请求，已完成操作不会回滚。此操作不重置队伍登录或网络接入。
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            aria-label="撤销原因"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={500}
+          />
+          <Button disabled={pending || !reason.trim()} onClick={revoke}>
+            确认撤销
+          </Button>
+        </DialogContent>
+      </Dialog>
+    </Page>
+  );
+}
