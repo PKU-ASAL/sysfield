@@ -91,13 +91,49 @@ func (s *BScoreStore) refreshTarget(ctx context.Context) (resultErr error) {
 	if e = json.Unmarshal(raw, &awards); e != nil {
 		return e
 	}
+	// Objective overrides are scoped to the stable progress root. A row marked
+	// use_environment_default deliberately falls back to the target ratio.
+	objectiveBPS := map[string]int{}
+	objectiveSource := map[string]string{}
+	rows, e := tx.Query(ctx, `SELECT objective_key,bps,use_environment_default FROM bscore_objective_adjustments WHERE progress_root=$1`, root)
+	if e != nil {
+		return e
+	}
+	for rows.Next() {
+		var key string
+		var value int
+		var useDefault bool
+		if e = rows.Scan(&key, &value, &useDefault); e != nil {
+			rows.Close()
+			return e
+		}
+		if useDefault {
+			objectiveBPS[key] = bps
+			objectiveSource[key] = "environment"
+		} else {
+			objectiveBPS[key] = value
+			objectiveSource[key] = "objective"
+		}
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return e
+	}
 	var base, net int64
 	for i := range awards {
-		v, err := core.NetScore(awards[i].Base, bps)
+		applied := bps
+		source := "environment"
+		if value, ok := objectiveBPS[awards[i].Objective]; ok {
+			applied = value
+			source = objectiveSource[awards[i].Objective]
+		}
+		v, err := core.NetScore(awards[i].Base, applied)
 		if err != nil {
 			return err
 		}
 		awards[i].Net = v
+		awards[i].AppliedBPS = applied
+		awards[i].DeductionSource = source
 		base += awards[i].Base
 		net += v
 		if base > 9007199254740991 {
@@ -106,7 +142,11 @@ func (s *BScoreStore) refreshTarget(ctx context.Context) (resultErr error) {
 	}
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	if priorDigest == digest && accepted == applied && priorID == id && priorIncluded == included && priorGeneration == generation {
+	var objectiveDirty bool
+	if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM bscore_objective_adjustments WHERE progress_root=$1 AND dirty)`, root).Scan(&objectiveDirty); e != nil {
+		return e
+	}
+	if priorDigest == digest && accepted == applied && priorID == id && priorIncluded == included && priorGeneration == generation && !objectiveDirty {
 		_, e = tx.Exec(ctx, `UPDATE bscore_targets SET observed_at=clock_timestamp(),checked_at=clock_timestamp() WHERE progress_root=$1`, root)
 		if e != nil {
 			return e
@@ -121,6 +161,10 @@ func (s *BScoreStore) refreshTarget(ctx context.Context) (resultErr error) {
  awards=$9,base_score=$10,net_score=$11,basis_digest=$12,applied_version=$13,applied_bps=bps,dirty=false,
  calculated_at=CASE WHEN calculated_at IS NULL OR basis_digest<>$12 OR applied_version<>$13 OR included<>$8 THEN clock_timestamp() ELSE calculated_at END,
  observed_at=clock_timestamp(),checked_at=clock_timestamp() WHERE progress_root=$1`, root, id, rev, generation, team, match, name, included, result, base, net, digest, accepted)
+	if e != nil {
+		return e
+	}
+	_, e = tx.Exec(ctx, `UPDATE bscore_objective_adjustments SET applied_version=accepted_version,applied_bps=CASE WHEN use_environment_default THEN $2 ELSE bps END,dirty=false WHERE progress_root=$1`, root, bps)
 	if e != nil {
 		return e
 	}

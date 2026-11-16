@@ -42,6 +42,17 @@ test("B leaderboard shows projected score and pending applied version separately
                 net_score: 90,
               },
             ],
+            objective_adjustments: [
+              {
+                objective_key: "flag-1",
+                deduction_basis_points: 2000,
+                applied_basis_points: 1000,
+                accepted_version: 2,
+                applied_version: 1,
+                use_environment_default: false,
+                status: "pending",
+              },
+            ],
           },
         ],
       },

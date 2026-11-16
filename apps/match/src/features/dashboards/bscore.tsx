@@ -51,6 +51,17 @@ interface BSnapshot {
       objective_key: string;
       base_score: number;
       net_score: number;
+      applied_basis_points?: number;
+      deduction_source?: "environment" | "objective";
+    }[];
+    objective_adjustments?: {
+      objective_key: string;
+      deduction_basis_points: number;
+      applied_basis_points: number;
+      accepted_version: number;
+      applied_version: number;
+      use_environment_default: boolean;
+      status: string;
     }[];
   }[];
 }
@@ -187,6 +198,17 @@ function BScoreContent({
                           已应用 {t.applied_basis_points / 100}% · 已接收{" "}
                           {t.deduction_basis_points / 100}%
                         </p>
+                        {t.objective_adjustments?.length ? (
+                          <p className="text-xs text-muted-foreground">
+                            计分点独立扣减：
+                            {t.objective_adjustments
+                              .map(
+                                (a) =>
+                                  `${a.objective_key} ${a.applied_basis_points / 100}%`,
+                              )
+                              .join("、")}
+                          </p>
+                        ) : null}
                         <p className="text-xs text-muted-foreground">
                           指令版本 {t.applied_version}/{t.accepted_version} ·
                           计算于{" "}

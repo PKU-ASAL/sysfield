@@ -60,7 +60,10 @@ func (s *BScoreStore) Accept(ctx context.Context, p identity.Principal, c bs.Com
 	if p.Kind != identity.Service || p.TokenID == "" || p.Bounds.CampaignID == "" || p.Bounds.AssignmentID != "" || p.Bounds.TeamID != "" || p.Bounds.Generation != 0 {
 		return out, identity.ErrForbidden
 	}
-	if c.RequestID == "" || len(c.RequestID) > 128 || c.AssignmentID == "" || len(c.AssignmentID) > 128 || c.RevisionID == "" || len(c.RevisionID) > 256 || c.Generation < 0 || c.Version < 1 || c.Version > 9007199254740991 || c.BPS < 0 || c.BPS > 10000 || len(c.Reason) > 500 {
+	if c.RequestID == "" || len(c.RequestID) > 128 || c.AssignmentID == "" || len(c.AssignmentID) > 128 || c.RevisionID == "" || len(c.RevisionID) > 256 || c.Generation < 0 || c.Version < 1 || c.Version > 9007199254740991 || c.BPS < 0 || c.BPS > 10000 || len(c.ObjectiveKey) > 128 || (c.UseEnvironmentDefault && c.ObjectiveKey == "") || len(c.Reason) > 500 {
+		return out, bs.ErrInvalid
+	}
+	if c.UseEnvironmentDefault && c.BPS != 0 {
 		return out, bs.ErrInvalid
 	}
 	tx, e := s.pool.Begin(ctx)
@@ -113,13 +116,17 @@ func (s *BScoreStore) Accept(ctx context.Context, p identity.Principal, c bs.Com
 	raw, _ := json.Marshal(c)
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	var oldDigest, oldRoot string
-	e = tx.QueryRow(ctx, `SELECT payload_digest,progress_root FROM bscore_commands WHERE publisher=$1 AND request_id=$2`, publisher, c.RequestID).Scan(&oldDigest, &oldRoot)
+	var oldDigest, oldRoot, oldObjective string
+	e = tx.QueryRow(ctx, `SELECT payload_digest,progress_root,objective_key FROM bscore_commands WHERE publisher=$1 AND request_id=$2`, publisher, c.RequestID).Scan(&oldDigest, &oldRoot, &oldObjective)
 	if e == nil {
 		if oldDigest != digest {
 			return out, bs.ErrConflict
 		}
-		e = tx.QueryRow(ctx, `SELECT accepted_version,applied_version FROM bscore_targets WHERE progress_root=$1 AND campaign_id=$2`, oldRoot, p.Bounds.CampaignID).Scan(&out.AcceptedVersion, &out.AppliedVersion)
+		if oldObjective == "" {
+			e = tx.QueryRow(ctx, `SELECT accepted_version,applied_version FROM bscore_targets WHERE progress_root=$1 AND campaign_id=$2`, oldRoot, p.Bounds.CampaignID).Scan(&out.AcceptedVersion, &out.AppliedVersion)
+		} else {
+			e = tx.QueryRow(ctx, `SELECT accepted_version,applied_version FROM bscore_objective_adjustments WHERE progress_root=$1 AND objective_key=$2`, oldRoot, oldObjective).Scan(&out.AcceptedVersion, &out.AppliedVersion)
+		}
 		if e != nil {
 			return out, e
 		}
@@ -147,6 +154,15 @@ func (s *BScoreStore) Accept(ctx context.Context, p identity.Principal, c bs.Com
 	if rev != c.RevisionID || generation != c.Generation || !included {
 		return out, bs.ErrConflict
 	}
+	if c.ObjectiveKey != "" {
+		var exists bool
+		if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jsonb_array_elements(canary_variable) f WHERE f->>'name'=$2) FROM assignments WHERE id=$1`, c.AssignmentID, c.ObjectiveKey).Scan(&exists); e != nil {
+			return out, e
+		}
+		if !exists {
+			return out, bs.ErrInvalid
+		}
+	}
 	var newer bool
 	e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignments WHERE progress_root=$1 AND id<>$2 AND retired_at IS NULL)`, root, c.AssignmentID).Scan(&newer)
 	if e != nil {
@@ -158,7 +174,15 @@ func (s *BScoreStore) Accept(ctx context.Context, p identity.Principal, c bs.Com
 	if e = s.ensureTarget(ctx, tx, c.AssignmentID); e != nil {
 		return out, e
 	}
-	if e = tx.QueryRow(ctx, `SELECT accepted_version,applied_version FROM bscore_targets WHERE progress_root=$1 FOR UPDATE`, root).Scan(&out.AcceptedVersion, &out.AppliedVersion); e != nil {
+	if c.ObjectiveKey == "" {
+		e = tx.QueryRow(ctx, `SELECT accepted_version,applied_version FROM bscore_targets WHERE progress_root=$1 FOR UPDATE`, root).Scan(&out.AcceptedVersion, &out.AppliedVersion)
+	} else {
+		_, e = tx.Exec(ctx, `INSERT INTO bscore_objective_adjustments(progress_root,objective_key) VALUES($1,$2) ON CONFLICT DO NOTHING`, root, c.ObjectiveKey)
+		if e == nil {
+			e = tx.QueryRow(ctx, `SELECT accepted_version,applied_version FROM bscore_objective_adjustments WHERE progress_root=$1 AND objective_key=$2 FOR UPDATE`, root, c.ObjectiveKey).Scan(&out.AcceptedVersion, &out.AppliedVersion)
+		}
+	}
+	if e != nil {
 		return out, e
 	}
 	// Check again after serializing target updates, including simultaneous retries.
@@ -175,11 +199,15 @@ func (s *BScoreStore) Accept(ctx context.Context, p identity.Principal, c bs.Com
 	if c.Version <= out.AcceptedVersion {
 		return out, bs.ErrConflict
 	}
-	_, e = tx.Exec(ctx, `INSERT INTO bscore_commands(publisher,request_id,progress_root,campaign_id,credential_id,version,payload_digest,payload) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, publisher, c.RequestID, root, cid, p.TokenID, c.Version, digest, raw)
+	_, e = tx.Exec(ctx, `INSERT INTO bscore_commands(publisher,request_id,progress_root,campaign_id,credential_id,objective_key,version,payload_digest,payload) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, publisher, c.RequestID, root, cid, p.TokenID, c.ObjectiveKey, c.Version, digest, raw)
 	if e != nil {
 		return out, e
 	}
-	_, e = tx.Exec(ctx, `UPDATE bscore_targets SET bps=$2,accepted_version=$3,dirty=true WHERE progress_root=$1`, root, c.BPS, c.Version)
+	if c.ObjectiveKey == "" {
+		_, e = tx.Exec(ctx, `UPDATE bscore_targets SET bps=$2,accepted_version=$3,dirty=true WHERE progress_root=$1`, root, c.BPS, c.Version)
+	} else {
+		_, e = tx.Exec(ctx, `UPDATE bscore_objective_adjustments SET bps=$3,use_environment_default=$4,accepted_version=$5,dirty=true WHERE progress_root=$1 AND objective_key=$2`, root, c.ObjectiveKey, c.BPS, c.UseEnvironmentDefault, c.Version)
+	}
 	if e != nil {
 		return out, e
 	}

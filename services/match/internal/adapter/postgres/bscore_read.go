@@ -82,7 +82,8 @@ func (s *BScoreStore) Snapshot(ctx context.Context, p identity.Principal, cid, a
 	}
 	// Public leaderboard totals are campaign-wide; detailed objective data remains
 	// administrator/service only, or restricted to the caller's red/observer Match.
-	rows, e = tx.Query(ctx, `SELECT b.assignment_id,b.revision_id,b.generation,b.team_id,t.name,b.match_id,b.display_name,b.bps,b.applied_bps,b.accepted_version,b.applied_version,b.dirty,b.calculated_at,b.observed_at,b.awards
+	rows, e = tx.Query(ctx, `SELECT b.assignment_id,b.revision_id,b.generation,b.team_id,t.name,b.match_id,b.display_name,b.bps,b.applied_bps,b.accepted_version,b.applied_version,b.dirty,b.calculated_at,b.observed_at,b.awards,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('objective_key',oa.objective_key,'deduction_basis_points',oa.bps,'applied_basis_points',oa.applied_bps,'accepted_version',oa.accepted_version,'applied_version',oa.applied_version,'use_environment_default',oa.use_environment_default,'dirty',oa.dirty) ORDER BY oa.objective_key) FROM bscore_objective_adjustments oa WHERE oa.progress_root=b.progress_root),'[]'::jsonb)
  FROM bscore_targets b JOIN campaign_teams t ON t.campaign_id=b.campaign_id AND t.team_id=b.team_id
  WHERE b.campaign_id=$1 AND b.included AND b.assignment_id>$2 AND ($4 OR EXISTS(
  SELECT 1 FROM matches m LEFT JOIN match_observers o ON o.match_id=m.id WHERE m.id=b.match_id AND (m.red_team_id=$5 OR COALESCE(o.team_id,m.blue_team_id)=$5)))
@@ -93,14 +94,37 @@ func (s *BScoreStore) Snapshot(ctx context.Context, p identity.Principal, cid, a
 	for rows.Next() {
 		var x bs.Target
 		var dirty bool
-		var raw []byte
-		if e = rows.Scan(&x.AssignmentID, &x.RevisionID, &x.Generation, &x.TeamID, &x.TeamName, &x.MatchID, &x.Name, &x.BPS, &x.AppliedBPS, &x.Accepted, &x.Applied, &dirty, &x.CalculatedAt, &x.BasisObservedAt, &raw); e != nil {
+		var raw, rawAdjustments []byte
+		if e = rows.Scan(&x.AssignmentID, &x.RevisionID, &x.Generation, &x.TeamID, &x.TeamName, &x.MatchID, &x.Name, &x.BPS, &x.AppliedBPS, &x.Accepted, &x.Applied, &dirty, &x.CalculatedAt, &x.BasisObservedAt, &raw, &rawAdjustments); e != nil {
 			rows.Close()
 			return out, e
 		}
 		if e = json.Unmarshal(raw, &x.Awards); e != nil {
 			rows.Close()
 			return out, e
+		}
+		var adjustments []struct {
+			ObjectiveKey          string `json:"objective_key"`
+			BPS                   int    `json:"deduction_basis_points"`
+			AppliedBPS            int    `json:"applied_basis_points"`
+			Accepted              int64  `json:"accepted_version"`
+			Applied               int64  `json:"applied_version"`
+			UseEnvironmentDefault bool   `json:"use_environment_default"`
+			Dirty                 bool   `json:"dirty"`
+		}
+		if e = json.Unmarshal(rawAdjustments, &adjustments); e != nil {
+			rows.Close()
+			return out, e
+		}
+		for _, rawAdjustment := range adjustments {
+			a := bs.Adjustment{ObjectiveKey: rawAdjustment.ObjectiveKey, BPS: rawAdjustment.BPS, AppliedBPS: rawAdjustment.AppliedBPS, Accepted: rawAdjustment.Accepted, Applied: rawAdjustment.Applied, UseEnvironmentDefault: rawAdjustment.UseEnvironmentDefault}
+			a.Status = "current"
+			if a.Accepted == 0 {
+				a.Status = "no_instruction"
+			} else if rawAdjustment.Dirty || a.Applied < a.Accepted {
+				a.Status = "pending"
+			}
+			x.Adjustments = append(x.Adjustments, a)
 		}
 		if !p.IsAdmin() && p.Kind != identity.Service {
 			for i := range x.Awards {

@@ -1359,8 +1359,8 @@ paths:
         '403': {description: Administrator required}
   /v1/scoring-adjustments:
     post:
-      summary: Accept a final environment deduction ratio without synchronous recalculation
-      description: Requires campaign-bound scoring:adjustment:write service matching configured publisher. Request IDs are publisher-scoped, identical retries are idempotent, versions increase across reset/restore. Current assignment/revision/generation required for new commands. Ratio replaces previous ratio; optional reason is not an evidence requirement.
+      summary: Accept an environment or objective deduction ratio without synchronous recalculation
+      description: Requires campaign-bound scoring:adjustment:write service matching configured publisher. Omit objective_key to set the environment default; include it to set an objective-specific ratio. For objective requests, use_environment_default restores the environment default. Request IDs are publisher-scoped and identical retries are idempotent.
       requestBody:
         required: true
         content:
@@ -1368,14 +1368,16 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [request_id, assignment_id, scenario_revision_id, generation, version, deduction_basis_points]
+              required: [request_id, assignment_id, scenario_revision_id, generation, version]
               properties:
                 request_id: {type: string, minLength: 1, maxLength: 128}
                 assignment_id: {type: string, minLength: 1, maxLength: 128}
                 scenario_revision_id: {type: string, minLength: 1, maxLength: 256}
                 generation: {type: integer, minimum: 0}
+                objective_key: {type: string, minLength: 1, maxLength: 128}
                 version: {type: integer, minimum: 1, maximum: 9007199254740991}
                 deduction_basis_points: {type: integer, minimum: 0, maximum: 10000}
+                use_environment_default: {type: boolean, description: For an objective request, restore the environment default instead of setting an objective-specific ratio}
                 reason: {type: string, maxLength: 500}
       responses:
         '202':
@@ -3185,6 +3187,19 @@ components:
               applied_basis_points: {type: integer}
               accepted_version: {type: integer}
               applied_version: {type: integer}
+              objective_adjustments:
+                type: array
+                items:
+                  type: object
+                  required: [objective_key, deduction_basis_points, applied_basis_points, accepted_version, applied_version, use_environment_default, status]
+                  properties:
+                    objective_key: {type: string}
+                    deduction_basis_points: {type: integer}
+                    applied_basis_points: {type: integer}
+                    accepted_version: {type: integer}
+                    applied_version: {type: integer}
+                    use_environment_default: {type: boolean}
+                    status: {type: string, enum: [current, no_instruction, pending]}
               status: {type: string, enum: [current, no_instruction, pending, stale]}
               calculated_at: {type: string, format: date-time}
               basis_observed_at: {type: string, format: date-time}
@@ -3198,6 +3213,8 @@ components:
                     objective_key: {type: string}
                     base_score: {type: integer, format: int64}
                     net_score: {type: integer, format: int64}
+                    applied_basis_points: {type: integer}
+                    deduction_source: {type: string, enum: [environment, objective]}
     TeamProgressPage:
       type: object
       required: [snapshot_at, teams]

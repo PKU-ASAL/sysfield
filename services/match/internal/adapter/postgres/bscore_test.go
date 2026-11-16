@@ -65,6 +65,29 @@ func TestBScoreReplacementAndRewardRefresh(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, row.Assignment.Generation+1, snap.Targets[0].Generation)
 
+	// An objective command overrides the environment default for only that
+	// objective; the existing flag remains at the environment's 0% ratio.
+	_, err = pool.Exec(ctx, `UPDATE assignments SET canary_variable='[{"name":"flag","value":100},{"name":"second","value":100}]' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	var secondEvent int64
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at) VALUES($1,$2,$2||':second','flag',100,now()) RETURNING id`, f.CampaignID, f.AssignmentID).Scan(&secondEvent))
+	_, err = pool.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,match_id,red_seat_id,awarded_at) SELECT $1,$2,$3,$4,$3||':second','flag',100,m.id,s.id,now() FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id AND s.role='red' WHERE m.assignment_id=$3`, secondEvent, f.CampaignID, f.AssignmentID, f.TeamID)
+	require.NoError(t, err)
+	cmd.RequestID = "objective"
+	cmd.Generation = row.Assignment.Generation + 1
+	cmd.Version = 1
+	cmd.ObjectiveKey = "second"
+	cmd.BPS = 2000
+	_, err = store.Accept(ctx, principal, cmd)
+	require.NoError(t, err)
+	require.NoError(t, store.Tick(ctx, 100))
+	snap, err = store.Snapshot(ctx, admin, f.CampaignID, "", 50)
+	require.NoError(t, err)
+	require.EqualValues(t, 180, snap.Standings[0].Score)
+	require.Len(t, snap.Targets[0].Adjustments, 1)
+	require.Equal(t, "second", snap.Targets[0].Adjustments[0].ObjectiveKey)
+	require.Equal(t, 2000, snap.Targets[0].Adjustments[0].AppliedBPS)
+
 	var original int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT awarded_score FROM score_awards WHERE event_id=$1`, event).Scan(&original))
 	require.Equal(t, 100, original)
