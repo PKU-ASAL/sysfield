@@ -46,6 +46,8 @@ def _run_sysbox_step(args: argparse.Namespace, action: str) -> None:
         command += ['--project', args.project]
     if getattr(args, 'identity', None):
         command += ['--identity', str(args.identity.expanduser().resolve())]
+    if action == 'trust-worker':
+        command += ['--agent-id', args.agent_id, '--host-public-key', str(args.host_public_key.expanduser().resolve())]
     _run(command)
 
 
@@ -220,13 +222,18 @@ def main() -> None:
     sysbox_actions = sysbox.add_subparsers(dest='action', required=True)
     for action, description in [('check', '只读检查初始化阶段、缺失项与冲突'),
                                 ('prepare', '生成签名宿主配置，不注册身份'),
-                                ('enroll', '注册并安装宿主身份，不覆盖已存在身份')]:
+                                ('enroll', '注册并安装宿主身份，不覆盖已存在身份'),
+                                ('trust-worker', '导入一个已声明 worker 的宿主公钥，不替换已有公钥')]:
         item = sysbox_actions.add_parser(action, help=description)
         item.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
         item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
         if action == 'enroll':
             item.add_argument('--identity', type=Path,
                               help='显式指定本实例此前注册的身份文件；不会轮换身份')
+        if action == 'trust-worker':
+            item.add_argument('--agent-id', required=True, help='SYSBOX_WORKER_AGENT_IDS 中声明的 worker Agent ID')
+            item.add_argument('--host-public-key', type=Path, required=True,
+                              help='在该 worker 上生成的 32 字节 Ed25519 公钥文件')
         item.set_defaults(func=cmd_sysbox)
     bootstrap = sysbox_actions.add_parser('bootstrap', help='首次启动：准备、注册 Sysbox 身份并启动全栈')
     bootstrap.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
