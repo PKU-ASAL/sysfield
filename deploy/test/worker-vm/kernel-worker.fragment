@@ -1,0 +1,44 @@
+# Options the worker stack needs on top of the base microVM config.
+# Everything is built in: the guest ships no module tree.
+# tests/e2e/infrastructure/kernel.py holds the subset that is enforced.
+
+# Tetragon: BTF, the pinned policy's security_path_* and delete_module hooks.
+CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y
+CONFIG_DEBUG_INFO_BTF=y
+CONFIG_SECURITY=y
+CONFIG_SECURITY_PATH=y
+CONFIG_MODULES=y
+CONFIG_MODULE_UNLOAD=y
+CONFIG_KALLSYMS_ALL=y
+CONFIG_FTRACE_SYSCALLS=y
+
+# Docker 29 bridge networking (raw table) and conntrack maintenance.
+CONFIG_IP_NF_RAW=y
+CONFIG_IP6_NF_RAW=y
+CONFIG_NF_CONNTRACK_NETLINK=y
+CONFIG_IP_SET=y
+CONFIG_IP_SET_HASH_IP=y
+CONFIG_IP_SET_HASH_NET=y
+CONFIG_NETFILTER_XT_SET=y
+
+# sysfield-access forwarding and isolation rules.
+CONFIG_NETFILTER_XT_MATCH_COMMENT=y
+CONFIG_NETFILTER_XT_MATCH_MULTIPORT=y
+CONFIG_NETFILTER_XT_MARK=y
+CONFIG_NETFILTER_XT_MATCH_STATE=y
+CONFIG_NETFILTER_XT_MATCH_LIMIT=y
+CONFIG_NETFILTER_XT_MATCH_IPRANGE=y
+CONFIG_NETFILTER_XT_MATCH_OWNER=y
+CONFIG_NETFILTER_XT_MATCH_PHYSDEV=y
+
+# Sysbox per-topology `nft` rules.
+CONFIG_NF_TABLES_INET=y
+CONFIG_NF_TABLES_IPV4=y
+CONFIG_NF_TABLES_IPV6=y
+CONFIG_NFT_CT=y
+CONFIG_NFT_NAT=y
+CONFIG_NFT_MASQ=y
+CONFIG_NFT_REJECT=y
+CONFIG_NFT_LOG=y
+CONFIG_NFT_LIMIT=y
+CONFIG_NFT_COMPAT=y

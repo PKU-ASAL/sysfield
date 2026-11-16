@@ -1,29 +1,133 @@
+# Firecracker worker E2E
 
-## E2E 架构分层
+用 Firecracker VM 充当独立 worker 宿主，在真实的两个 worker 上验收多节点全流程：建赛与队伍、导入题目、开赛、接入、解题与 A 榜、B 榜扣分、观测读取与导出、reset、归档和清理。
 
-真实套件沿用 `tests/e2e/harness/` 的 API、等待、报告和清理能力，新增三层：
+## 完成条件
+
+一次串行执行的真实双 worker 运行，其证据通过 `tests/e2e/suites/multihost_acceptance.py` 的 `assess`，清理后无残留进程、TAP 或磁盘。清单中的每一项都要由真实运行给出 `passed`，包括 `observation_read`、`export_integrity` 和 `b_deduction`。Fake provider 单测、静态内核检查和预检都不算验收。
+
+## 步骤与状态
+
+每步一个 PR，目标分支都是 `dev`；前一步合入后再提交下一步。
+
+| 步骤 | 内容 | 状态 | PR |
+| --- | --- | --- | --- |
+| 0 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成，单 guest 实测通过 | 分支 `feat/worker-e2e-foundation` |
+| 1 远端 agent 注册 | guest 内的 Sysbox host-supervisor 与 agent 注册到控制面的 Sysbox API | 设计已定，见[远端 worker 注册](#远端-worker-注册步骤-1)；未实现 | |
+| 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS` | 未开始 | |
+| 3 单 worker readiness 套件 | 仓库内套件：容器、写入压力、网络规则、Tetragon、Sysbox 注册、库存端点、WireGuard 握手、Sysbox 拓扑的归属事件、清理证据 | 不依赖控制面的检查已用临时脚本跑通 | |
+| 4 观测读取与导出 | worker 只读观测服务、读取授权、`gateway` 按 placement 代理 | 未开始，设计见下 | |
+| 5 双 worker 全流程验收 | 见完成条件 | 未开始 | |
+
+本任务不做：节点清单生成工具、worker 子命令、完整的控制面与 worker Compose 拆分。它们等出现第二个使用场景再做。
+
+已知缺口：
+
+- `scripts/sysbox_setup.py` 只处理一个本机 agent。
+- `deploy/compose.yaml` 的 `api` 没有传入网关和库存两个变量；对应的控制面代码与单测已有（迁移 032）。
+- `gateway`、导出 reader、Loki、观测健康和三个消费者都只认一个本地归档或单个地址，环境不在控制面所在机器时读不到它的观测。
+
+## 测试布局
+
+- 控制面层（无 profile 的服务）用 docker compose 运行在宿主上，不需要 root。
+- 两个 worker 各是一台 guest，运行 `sysbox-host`、`sysbox-agent`、`access`、`resource-exporter`、`tetragon`，之后加上只读观测服务。worker 不持有 sysfield-match 数据库凭据、`SYSFIELD_MASTER_KEY` 或 Sysbox issuer 私钥；但按 Sysbox 的设计，它的 host-supervisor 直接读写 Sysbox 状态库，见[远端 worker 注册](#远端-worker-注册步骤-1)。
+- 参赛者客户端是 worker guest 内的一个网络命名空间。
+- 管理网络是运维预先创建的桥和两个 TAP（`deploy/test/worker-vm/prepare-network.py`），guest 不设默认路由。运行期不需要 sudo。
+
+限制与未验证项：
+
+- worker guest 内没有 KVM，验收只能用 Docker 赛题。
+- 管理桥上的连通性已用两台 guest 实测：guest 访问宿主容器发布在桥地址上的端口，宿主容器访问 guest（guest 看到的源地址是桥地址），guest 之间的 TCP 与 UDP。
+- 宿主是共享机器，有其他项目的容器，也出现过其他用户的 Firecracker VM。guest 内的 Docker、防火墙和内核探针与宿主隔离，但控制面容器在宿主上。这是否满足“空闲隔离宿主”由维护者判断；对时序敏感的压力与容量验收不在本任务内。
+
+## 远端 worker 注册（步骤 1）
+
+Sysbox 的现状决定了三件事：
+
+- **每个 worker 有自己的 host 密钥对。** Sysbox API 按 agent ID 查公钥来核验宿主回执，公钥路径写在 API 配置的 `host_public_key_files` 里，只在启动时加载。所以增加 worker 要改 API 配置并重启 Sysbox API，应在开赛前或维护窗口完成。
+- **worker 的 host-supervisor 直接连接 Sysbox 状态库。** 这是 Sysbox 的信任模型（宿主服务持有 canonical repository），不是本仓库能改的。因此 Sysbox 的 PostgreSQL 要监听管理地址，worker 持有它的连接凭据。被攻破的 worker 可以改写所有拓扑的 Sysbox 状态；按 worker 划分数据库权限需要 Sysbox 侧支持，不在本任务内。
+- **`scripts/sysbox_setup.py` 把配置视为一次性发布**，内容变化即阻断，且只认识一个本机 agent。
+
+做法：新增一个独立的显式操作，不改动本机初始化的既有语义。
+
+- 控制面侧“登记 worker”：输入 agent ID 和该 worker 的 host 公钥。在实例锁内把公钥发布到 API 的私有目录、把条目加入 API 配置，并留下登记记录，使只读 `check` 能把“基础配置加已登记 worker”认作期望状态。同一 agent ID 已登记不同公钥时拒绝，不覆盖。
+- worker 侧安装：host 私钥在 worker 上生成，只把公钥交给控制面；agent 身份经 Sysbox API 注册一次，注册令牌不落盘。安装内容与 Sysbox 自带的 `deploy/prepare-worker.sh` 一致：身份、issuer 公钥、host 公钥、host 与 agent 配置。
+- 控制面可以不带本机 agent（不启用 `access` profile），只有远端 worker。
+
+完成标志：两个 guest 上的 agent 在 Sysbox API 上在线，各用自己的 host 密钥；重复执行不重复注册；删除或替换已登记的密钥被拒绝。
+
+## E2E 分层
+
+真实套件沿用 `tests/e2e/harness/` 的 API、等待、报告和清理能力。
 
 ```text
 tests/e2e/infrastructure/
-  workers.py       provider 无关的 worker 规格、归属安全生命周期
-  firecracker.py   Firecracker 制品/VM provider 适配边界
-
+  workers.py           provider 无关的 worker 规格与归属安全的生命周期
+  firecracker.py       FirecrackerProvider：每个 worker 一个运行目录和归属记录
+  firecracker_host.py  宿主适配：进程启动与识别、TAP 检查、guest 磁盘构建
+  kernel.py            内核配置与 tracing policy hook 的静态核查
 tests/e2e/suites/
-  multihost.py     双 worker 能力套件入口，不包含具体赛题解题
-
-tests/e2e/unit/
-  test_worker_cluster.py
-  test_firecracker_provider.py
+  multihost.py             双 worker 套件入口
+  multihost_acceptance.py  验收证据的完整性检查
+deploy/test/worker-vm/     guest 模板、内核和管理网络的构建定义
 ```
 
-`WorkerProvider` 只定义 `provision/inspect/destroy`；Fake provider 用于编排单测，物理机 provider 将来实现同一接口。`WorkerCluster` 只销毁当前 run ID、worker 名称、端点和 provider identity 全部匹配的资源；部分创建失败按反向顺序回收，清理失败不能覆盖原始测试异常，且外部接管资源时拒绝删除。
+`WorkerProvider` 只有 `provision/inspect/destroy`，物理机 provider 将来实现同一接口。约束：
 
-Firecracker 当前是 plan-only provider：缺少已核验的 worker guest 模板时显式拒绝启动。多宿主 suite 要求恰好两个 worker，不能把两个同宿主 agent 伪装成多节点。
+- provider 只停止和删除记录在本次运行目录 `owner.json` 里、由它自己创建的资源。进程归属由 PID、内核启动时间和命令行中的配置路径共同确认，经 pidfd 发信号。
+- TAP 和桥属于运维，只检查，不创建也不删除。
+- 每台 guest 的根盘是模板的私有副本，写入独立的 hostname、machine-id、SSH host key 和本次运行的管理公钥；观测盘是独立的带卷标文件系统。
+- `WorkerCluster` 按反向顺序回收，清理失败不覆盖原始异常，失败的资源保留以便重试；归属不匹配时拒绝删除。
+- 多宿主套件要求恰好两个 worker，不能用同一宿主上的两个 agent 冒充。
 
-## 当前验证
+## 制品
 
-- `tests/e2e/unit/test_worker_cluster.py`、`test_firecracker_provider.py` 与 `tests/python/test_worker_vm_plan.py`：20 项通过。
-- 预检只读核验仍使用独立制品摘要和私有测试地址；不启动 VM、不改网络、不复制服务身份。
-- 真实 worker VM、Docker/Sysbox/WireGuard/Tetragon readiness、placement、库存、跨节点观测归属和清理证据尚未验收。
+制品不进仓库，由 `deploy/test/worker-vm` 的脚本构建，以摘要标识。
 
-下一步先构建专用 worker rootfs（包含 Docker/WireGuard 和经核验的观测依赖），再实现 Firecracker provider 的受控启动/inspect/destroy；完成单 worker 后才启用双 worker 多宿主 suite。
+| 制品 | 来源 | SHA-256 |
+| --- | --- | --- |
+| guest 模板 r2 | `Dockerfile` 加 `assemble-rootfs.sh` | `0530b2818af4f6122e2ccc85e07d1993306347a1f1cd641f1cc39672bf673218` |
+| 内核 6.1.190 `vmlinux` | `build-kernel.sh`，源码包摘要 `8aa50daca0412a3d0a61a87af3744f39773d40b3132635fb7bc9be652cdb7b0c` | `a71b70a579d33bebdfe25dc89f956ee94c888ed502bb3dc8b8fcf17528a83428` |
+
+APT 源不是固定快照，模板不可位级复现。内核源码按 kernel.org 的 `sha256sums.asc` 核对摘要，没有做 OpenPGP 签名验证。Firecracker 对 6.1 的官方 guest 支持范围尚未对照其文档核对。
+
+### 内核版本的依据
+
+| 版本 | 结果 |
+| --- | --- |
+| 5.10.245 | 不可用。缺 raw 表，Docker 29 无法在默认桥上运行容器；缺 `SECURITY_PATH` 等选项，固定版 Tetragon 拒绝整份策略；策略中的 `security_create_user_ns` 与 `sys_mount_setattr` 分别自 6.1 和 5.12 才存在，配置补不上 |
+| 6.1.191、6.1.192 | 不可用。`ext4_mb_load_buddy_gfp` 改用 folio 接口后以 `IS_ERR` 判断失败，而 6.1 的 `__filemap_get_folio` 未命中时返回 `NULL`；buddy 页被回收后分配即空指针解引用。向 guest 加载 636 MB 镜像时实际触发，文件系统挂起 |
+| 6.1.190 | 采用。上述 ext4 改动之前的最后一个版本，策略需要的 hook 都在 |
+
+放宽 tracing policy 会改变规范观测内容，不作为选项。`kernel.py` 核查必需选项，并按 `System.map` 核对固定策略的每个 kprobe 目标；`build-kernel.sh` 在产出前强制执行。ext4 这类缺陷静态核查发现不了，所以 readiness 套件必须包含写入压力检查。
+
+## 已验证与未验证
+
+单台 guest（模板 r2，内核 6.1.190，2 vCPU / 4 GiB）上通过，内核故障为 0：
+
+- 启动、严格 host key 校验登录、观测盘按卷标挂载、无失败 unit。
+- 写入压力：加载 636 MB 镜像；根盘三轮共写 9216 MiB，每轮同步并清空页缓存；观测盘写 1.5 GiB。
+- 默认桥上运行容器，自定义网络内容器互访。
+- WireGuard 接口；`sysfield-access` 用到的 comment、multiport、mark 匹配；用 Sysbox 镜像内的 `nft` 建立并删除 ip 表的 NAT 与 conntrack 规则。
+- 固定版 Tetragon 加载固定策略并报告 `ready=true`；带 `sysbox.topology` 标签的容器的事件提交到规范归档，无标签容器没有归档目录。
+- guest 重启后 Firecracker 自行退出；provider 销毁后磁盘删除、TAP 空闲。
+
+这些检查由临时脚本驱动，步骤 3 把它们写进仓库。标签是手工设置的，不是 Sysbox 创建的拓扑。
+
+未验证：Sysbox 注册、库存端点、WireGuard 握手、来自 Sysbox 拓扑的归属事件、资源清理证据、双 worker，以及全部比赛流程。
+
+## 观测读取设计（步骤 4）
+
+每个 worker 的 Tetragon 仍是本机 `campaigns/observations` 的唯一 writer，证据留在产生它的 worker，不回传控制面集中存储。
+
+- **worker 只读服务**：只读挂载本机归档，只监听管理网络，不面向浏览器，不做业务授权判断，只校验控制面签发的读取授权。
+- **控制面 `gateway`**：保留现有的会话、Match、Assignment、席位、generation、可见性和分析凭据授权；通过后按 placement 选择 worker，签发短期读取授权并代理查询、流和导出。浏览器入口和 OpenAPI 路径不变。
+- **读取授权**：独立签名密钥，worker 只持公钥，不复用主密钥。绑定 assignment、topology、generation、worker、操作类型、有效期和 nonce。
+- **续传**：continuation 由控制面生成，绑定已提交 manifest 前缀与 segment、字节偏移；worker 不接受调用方给出的路径。每个导出 chunk 重新授权，`complete` 只表示整个快照完成。
+- **错误**：worker 不可达、段缺失、截断、摘要不符、placement 与 worker 不一致、代际不匹配都是错误，不返回成功的空结果。
+- **健康**：管理端按 worker 展示 source ready、容量、封存和丢失计数；任一 worker 未就绪不能汇总成整体就绪。
+- **单机兼容**：没有配置 worker 读取地址时，沿用现有的本机归档读取。
+
+开工前待定：Loki 与 `observation-consumer` 放在每个 worker 还是集中部署。前者需要给 worker 一个范围受限的服务身份来读取引用元数据，后者需要跨宿主读取已提交前缀；两者都不能让 worker 获得数据库凭据或主密钥。
+
+容易混淆的两样东西都不是这里的读取机制：`RemoteEvidenceStore` 是 ROADMAP 中远端保全的端口；Sysbox 的 `/v1/agents/{agent}/observations` 是宿主资源库存上报。

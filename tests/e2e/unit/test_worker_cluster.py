@@ -96,3 +96,43 @@ def test_public_worker_endpoint_rejected_before_provider_call():
     with pytest.raises(ValueError, match="private"):
         WorkerCluster(provider, "e2e-worker-000000000997", invalid)
     assert provider.started == []
+
+
+def test_failed_cleanup_remains_retryable():
+    class RetryProvider(FakeProvider):
+        failed = True
+        def destroy(self, expected):
+            if self.failed:
+                raise RuntimeError('temporary cleanup failure')
+            super().destroy(expected)
+    provider = RetryProvider()
+    cluster = WorkerCluster(provider, 'e2e-worker-000000000111', specs()[:1])
+    cluster.__enter__()
+    with pytest.raises(RuntimeError):
+        cluster.__exit__(None, None, None)
+    assert len(cluster.workers) == 1
+    provider.failed = False
+    cluster.__exit__(None, None, None)
+    assert cluster.workers == ()
+
+
+def test_setup_failure_preserved_when_cleanup_also_fails():
+    class BrokenProvider(FakeProvider):
+        def destroy(self, expected):
+            raise RuntimeError('cleanup failed')
+    provider = BrokenProvider(fail_at='worker-b')
+    cluster = WorkerCluster(provider, 'e2e-worker-000000000112', specs())
+    with pytest.raises(RuntimeError, match='provision failed') as caught:
+        cluster.__enter__()
+    assert caught.value.__notes__
+    assert len(cluster.workers) == 1
+
+
+def test_reentry_rejected_without_creating_more_resources():
+    provider = FakeProvider()
+    cluster = WorkerCluster(provider, 'e2e-worker-000000000113', specs()[:1])
+    cluster.__enter__()
+    with pytest.raises(RuntimeError, match='already'):
+        cluster.__enter__()
+    assert len(provider.started) == 1
+    cluster.__exit__(None, None, None)

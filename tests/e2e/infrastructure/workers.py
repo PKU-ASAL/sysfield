@@ -61,26 +61,29 @@ class WorkerCluster:
         validate_specs(specs)
         self.provider, self.run_id, self.specs = provider, run_id, tuple(specs)
         self._workers: list[WorkerState] = []
+        self._entered = False
 
     @property
     def workers(self) -> tuple[WorkerState, ...]:
         return tuple(self._workers)
 
     def __enter__(self) -> tuple[WorkerState, ...]:
+        if self._entered:
+            raise RuntimeError("worker cluster already entered")
+        self._entered = True
         try:
             for spec in self.specs:
                 state = self.provider.provision(self.run_id, spec)
                 self._assert_owned(spec, state)
                 self._workers.append(state)
             return self.workers
-        except BaseException:
-            cleanup_errors = self._destroy_owned(False)
-            if cleanup_errors:
-                raise RuntimeError("worker setup failed and cleanup was incomplete") from cleanup_errors[0]
+        except BaseException as original:
+            for error in self._destroy_owned():
+                original.add_note(f"worker cleanup: {error}")
             raise
 
     def __exit__(self, exc_type, exc, traceback) -> bool:
-        cleanup_errors = self._destroy_owned(exc_type is None)
+        cleanup_errors = self._destroy_owned()
         if cleanup_errors and exc is not None:
             for error in cleanup_errors:
                 exc.add_note(f"worker cleanup: {error}")
@@ -92,15 +95,21 @@ class WorkerCluster:
         if state.run_id != self.run_id or state.name != spec.name or state.endpoint != spec.endpoint or not state.identity:
             raise RuntimeError("worker provider returned a resource with mismatched ownership")
 
-    def _destroy_owned(self, raise_errors: bool) -> list[Exception]:
+    def _destroy_owned(self) -> list[Exception]:
         errors = []
+        remaining = []
         for expected in reversed(self._workers):
             try:
+                spec = next((s for s in self.specs if s.name == expected.name), None)
+                if spec is None:
+                    raise RuntimeError("unknown worker ownership")
+                self._assert_owned(spec, expected)
                 actual = self.provider.inspect(expected)
                 if actual != expected:
                     raise RuntimeError("refusing to delete worker whose ownership changed")
                 self.provider.destroy(expected)
             except Exception as err:
                 errors.append(err)
-        self._workers.clear()
+                remaining.append(expected)
+        self._workers = list(reversed(remaining))
         return errors
