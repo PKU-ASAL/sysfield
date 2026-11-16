@@ -29,6 +29,7 @@ class FakeInstance:
     env_file = Path('/tmp/instance.env')
     api_url = 'http://127.0.0.1:39880'
     profiles = ()
+    role = 'control'
 
     def __init__(self, root: Path):
         self.data_root = root

@@ -13,8 +13,8 @@
 | 步骤 | 内容 | 状态 | PR |
 | --- | --- | --- | --- |
 | 0 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成，单 guest 实测通过 | #47 |
-| 1a 控制面登记 worker | Sysbox API 信任多个 worker 的 host 公钥：声明、导入公钥、更新已发布的 API 配置 | 完成，用真实 Sysbox 镜像和 API 验证，见[多宿主运行](../distributed-runtime.md#登记-worker-宿主) | 分支 `feat/worker-e2e-remote-enrollment` |
-| 1b worker 侧安装 | worker 上生成 host 密钥、注册身份、启动 host-supervisor 与 agent；两台 guest 的 agent 在线 | 未开始 | |
+| 1a 控制面登记 worker | Sysbox API 信任多个 worker 的 host 公钥：声明、导入公钥、更新已发布的 API 配置 | 完成，用真实 Sysbox 镜像和 API 验证，见[多宿主运行](../distributed-runtime.md#加入-worker-宿主) | 分支 `feat/worker-e2e-remote-enrollment` |
+| 1b worker 侧安装 | worker 上生成 host 密钥、注册身份、启动 host-supervisor 与 agent | 完成，两台 guest 的 agent 在线且签名库存被接受 | 分支 `feat/worker-e2e-worker-setup` |
 | 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS` | 未开始 | |
 | 3 单 worker readiness 套件 | 仓库内套件：容器、写入压力、网络规则、Tetragon、Sysbox 注册、库存端点、WireGuard 握手、Sysbox 拓扑的归属事件、清理证据 | 不依赖控制面的检查已用临时脚本跑通 | |
 | 4 观测读取与导出 | worker 只读观测服务、读取授权、`gateway` 按 placement 代理 | 未开始，设计见下 | |
@@ -46,14 +46,21 @@
 Sysbox 的现状决定了做法：
 
 - 每个 worker 有自己的 host 密钥对，公钥路径写在 Sysbox API 配置里，只在启动时加载。
-- worker 的 host-supervisor 直接连接 Sysbox 状态库。这是 Sysbox 有意的设计，相对单机部署是收紧，边界与部署约束见[多宿主运行](../distributed-runtime.md#登记-worker-宿主)。
+- worker 的 host-supervisor 直接连接 Sysbox 状态库。这是 Sysbox 有意的设计，相对单机部署是收紧，边界与部署约束见[多宿主运行](../distributed-runtime.md#信任边界)。
 - `scripts/sysbox_setup.py` 原先只认识一个本机 agent，并把已发布的配置视为不可变。
 
 **1a 控制面登记（完成）。** `SYSBOX_WORKER_AGENT_IDS` 声明 worker，`trust-worker` 导入公钥，`prepare` 更新 API 配置；不改动本机初始化的既有行为，未声明 worker 时生成的配置与此前逐字节相同。用真实 Sysbox 镜像验证过：给已初始化的实例追加 worker 后 API 正常启动；所列公钥缺失时 API 拒绝启动，`check` 报告同一状况。
 
-**1b worker 侧安装（未开始）。** host 私钥在 worker 上生成，只把公钥交给控制面；agent 身份经 Sysbox API 注册一次，注册令牌不落盘；安装内容与 Sysbox 自带的 `deploy/prepare-worker.sh` 一致。打算复用同一个 step 脚本的注册流程（意图标记、原子发布、不重复注册），为 worker 增加一种不生成 issuer 密钥、不产出 API 配置的角色，并提供只含 worker 服务的 Compose 文件。guest 模板需要补 Compose 插件和 PyYAML。控制面可以不带本机 agent。
+**1b worker 侧安装（完成）。** 初始化工具增加 worker 角色：worker 自己生成 host 密钥，导入控制面的 issuer 公钥，注册自己的 agent 身份；不持有 issuer 私钥，不生成 API 配置。`SYSFIELD_NODE_ROLE=worker` 让仓库的 Compose 入口改用 `deploy/worker/compose.yaml`，其中的服务定义由测试逐字段核对与主 Compose 一致。操作步骤见[多宿主运行](../distributed-runtime.md#加入-worker-宿主)。
 
-1b 完成标志：两台 guest 上的 agent 在 Sysbox API 上在线，各用自己的 host 密钥；重复执行不重复注册。
+真实运行 `e2e-worker-2c22d30b40d1`（Sysbox API 与其数据库在宿主上，两台 guest 各为一个 worker）按文档步骤走通：控制面在缺公钥时扣住 API 配置；两个 worker 各自生成 host 密钥；控制面登记后 API 启动；两个 worker 注册并启动服务；两个 agent 在线，两份宿主签名的库存都被 API 接受；在 worker 上重复执行不重复注册。由临时脚本驱动，尚未写成仓库内套件。尚未在 worker 上执行过 apply。
+
+这次运行暴露并修复了两个问题：
+
+- 控制面原先在 worker 公钥到齐前不发布任何内容，而 worker 要先拿到 issuer 公钥，新部署会互相等待。现在只扣住 API 配置。
+- guest 模板带着 `docker create` 留下的 `/.dockerenv`，systemd 因此把 guest 当作容器，根挂载不是共享的，host-supervisor 无法启动。组装时已排除该文件并核查。此前的模板 r2 有同样的缺陷。
+
+套件需要注意：控制面的数据目录由容器以 root 创建，不用 root 运行套件时要用挂载该目录的容器来读取公钥和清理。
 
 ## E2E 分层
 
@@ -85,7 +92,7 @@ deploy/test/worker-vm/     guest 模板、内核和管理网络的构建定义
 
 | 制品 | 来源 | SHA-256 |
 | --- | --- | --- |
-| guest 模板 r2 | `Dockerfile` 加 `assemble-rootfs.sh` | `0530b2818af4f6122e2ccc85e07d1993306347a1f1cd641f1cc39672bf673218` |
+| guest 模板 r4 | `Dockerfile` 加 `assemble-rootfs.sh` | `570b4c0b9f5fd3c0199106078086eac7d4096052267e7fd32075270c856fcfc3` |
 | 内核 6.1.190 `vmlinux` | `build-kernel.sh`，源码包摘要 `8aa50daca0412a3d0a61a87af3744f39773d40b3132635fb7bc9be652cdb7b0c` | `a71b70a579d33bebdfe25dc89f956ee94c888ed502bb3dc8b8fcf17528a83428` |
 
 APT 源不是固定快照，模板不可位级复现。内核源码按 kernel.org 的 `sha256sums.asc` 核对摘要，没有做 OpenPGP 签名验证。Firecracker 对 6.1 的官方 guest 支持范围尚未对照其文档核对。
@@ -102,7 +109,7 @@ APT 源不是固定快照，模板不可位级复现。内核源码按 kernel.or
 
 ## 已验证与未验证
 
-单台 guest（模板 r2，内核 6.1.190，2 vCPU / 4 GiB）上通过，内核故障为 0：
+单台 guest（模板 r2，内核 6.1.190，2 vCPU / 4 GiB）上通过，内核故障为 0。模板 r4 上只重新确认了启动、登录和无失败 unit：
 
 - 启动、严格 host key 校验登录、观测盘按卷标挂载、无失败 unit。
 - 写入压力：加载 636 MB 镜像；根盘三轮共写 9216 MiB，每轮同步并清空页缓存；观测盘写 1.5 GiB。
@@ -113,7 +120,9 @@ APT 源不是固定快照，模板不可位级复现。内核源码按 kernel.or
 
 这些检查由临时脚本驱动，步骤 3 把它们写进仓库。标签是手工设置的，不是 Sysbox 创建的拓扑。
 
-未验证：Sysbox 注册、库存端点、WireGuard 握手、来自 Sysbox 拓扑的归属事件、资源清理证据、双 worker，以及全部比赛流程。
+两台 guest 上的 Sysbox 注册已通过，见[远端 worker 注册](#远端-worker-注册步骤-1)。
+
+未验证：在 worker 上执行 apply、库存端点、WireGuard 握手、来自 Sysbox 拓扑的归属事件、资源清理证据，以及全部比赛流程。
 
 ## 观测读取设计（步骤 4）
 

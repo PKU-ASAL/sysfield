@@ -25,7 +25,9 @@ docker export "$container" -o "$out/userspace.tar"
 # without real root; both steps must share one fakeroot session.
 fakeroot sh -eu -c '
   mkdir "$1/tree"
-  tar -xf "$1/userspace.tar" -C "$1/tree" --numeric-owner
+  # docker create adds /.dockerenv. With it systemd believes the guest is a
+  # container and leaves / as a private mount, which breaks rshared bind mounts.
+  tar -xf "$1/userspace.tar" -C "$1/tree" --numeric-owner --anchored --exclude=.dockerenv
   mkfs.ext4 -q -F -d "$1/tree" "$1/worker.ext4" "$2"
 ' sh "$out" "$size"
 chmod -R u+rwX "$out/tree"
@@ -34,6 +36,10 @@ rm -rf "$out/tree" "$out/userspace.tar"
 e2fsck -fn "$out/worker.ext4" >/dev/null
 if ! debugfs -R 'cat /etc/passwd' "$out/worker.ext4" 2>/dev/null | grep -q '^worker:'; then
   echo "assembled template has no worker account" >&2
+  exit 1
+fi
+if debugfs -R 'stat /.dockerenv' "$out/worker.ext4" 2>/dev/null | grep -q '^Inode:'; then
+  echo "assembled template still carries /.dockerenv" >&2
   exit 1
 fi
 if [ -n "$(debugfs -R 'cat /etc/machine-id' "$out/worker.ext4" 2>/dev/null)" ]; then

@@ -1,0 +1,62 @@
+# Worker 宿主栈：只运行执行宿主需要的服务，不含控制面、数据库或入口。
+#
+# 在环境文件中设置 SYSFIELD_NODE_ROLE=worker 后，仓库的 Compose 入口选择本文件：
+#   python3 scripts/compose.py --env-file /private/worker.env -- up -d
+#
+# 服务定义与 deploy/compose.yaml 中的同名服务保持一致，由
+# tests/python/test_sysbox_setup_worker_role.py 逐字段核对；改动时两处一起改。
+# 本文件不引用任何控制面秘密。登记步骤见 docs/distributed-runtime.md。
+x-logging: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # Privileged execution is isolated from the unprivileged communication worker.
+  sysbox-host:
+    image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
+    logging: *bounded-logs
+    restart: unless-stopped
+    user: "0:0"
+    privileged: true
+    network_mode: host
+    pid: host
+    entrypoint: ["sysbox"]
+    command: ["host-supervisor", "--identity", "/etc/sysbox-host/identity.json", "--config", "/etc/sysbox-host/sysbox.yaml"]
+    volumes:
+      - ${SYSBOX_HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - ${SYSBOX_HOST_NETNS_DIR:-/var/run/netns}:/var/run/netns:rshared
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox:/var/lib/sysbox
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/cache/sysbox:/var/cache/sysbox
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-security/host:/etc/sysbox-host:ro
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-security/worker:/etc/sysbox-worker:ro
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-host:/var/lib/sysbox-host
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-socket:/run/sysbox-host
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/sysbox-host/host.sock"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  sysbox-agent:
+    image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
+    logging: *bounded-logs
+    restart: unless-stopped
+    user: "32000:32000"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    network_mode: host
+    depends_on:
+      sysbox-host:
+        condition: service_healthy
+    entrypoint: ["sysbox"]
+    command: ["agent", "start", "--identity", "/var/lib/sysbox-agent/identity.json", "--config", "/etc/sysbox-worker/agent.yaml"]
+    volumes:
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-agent:/var/lib/sysbox-agent
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-security/worker:/etc/sysbox-worker:ro
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-socket:/run/sysbox-host:ro
+    environment:
+      SYSBOX_CONFIG: /etc/sysbox-worker/agent.yaml

@@ -46,6 +46,8 @@ def _run_sysbox_step(args: argparse.Namespace, action: str) -> None:
         command += ['--project', args.project]
     if getattr(args, 'identity', None):
         command += ['--identity', str(args.identity.expanduser().resolve())]
+    if getattr(args, 'issuer_public_key', None):
+        command += ['--issuer-public-key', str(args.issuer_public_key.expanduser().resolve())]
     if action == 'trust-worker':
         command += ['--agent-id', args.agent_id, '--host-public-key', str(args.host_public_key.expanduser().resolve())]
     _run(command)
@@ -230,6 +232,9 @@ def main() -> None:
         if action == 'enroll':
             item.add_argument('--identity', type=Path,
                               help='显式指定本实例此前注册的身份文件；不会轮换身份')
+        if action == 'prepare':
+            item.add_argument('--issuer-public-key', type=Path,
+                              help='仅 worker 宿主：控制面的 issuer 公钥（32 字节 Ed25519）')
         if action == 'trust-worker':
             item.add_argument('--agent-id', required=True, help='SYSBOX_WORKER_AGENT_IDS 中声明的 worker Agent ID')
             item.add_argument('--host-public-key', type=Path, required=True,
