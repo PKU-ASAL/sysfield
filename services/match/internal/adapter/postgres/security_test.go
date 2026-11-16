@@ -192,7 +192,7 @@ func TestBrowserCSRFAndServiceCredential(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	var userID string
-	err := pool.QueryRow(ctx, `INSERT INTO users(name,role) VALUES($1,'admin') RETURNING id`, "Admin").Scan(&userID)
+	err := pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES($1,'super_admin','approved') RETURNING id`, "Admin").Scan(&userID)
 	require.NoError(t, err)
 	sessions := postgres.NewIdentityRepository(pool)
 	rawSession := "session-" + userID

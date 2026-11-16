@@ -6,7 +6,6 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/jackc/pgx/v5"
-	"slices"
 	"time"
 )
 
@@ -51,28 +50,23 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 	b := p.Bounds
 	// User credentials always inherit their issuer. Only administrators may create services.
 	if p.Kind == identity.Service {
-		var role string
+		var role, status string
 		if !issuer.IsAdmin() {
 			return identity.ErrForbidden
 		}
-		if err = tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 FOR SHARE`, issuer.SubjectID).Scan(&role); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT role,status FROM users WHERE id=$1 FOR SHARE`, issuer.SubjectID).Scan(&role, &status); err != nil {
 			return securityErr(err)
 		}
-		if role != "admin" && role != "super_admin" {
+		if status != "approved" {
 			return identity.ErrForbidden
 		}
-		if p.SubjectID == "" || b != (identity.Bounds{}) {
-			return credentials.ErrInvalidRequest
+		if err = identity.ValidateServiceCredential(role, p.SubjectID, b, p.Scopes); err != nil {
+			return err
 		}
-		if p.SubjectID != "e2e-runner" && slices.Contains(p.Scopes, authorization.E2ERun) {
-			return identity.ErrForbidden
-		}
-		for _, scope := range p.Scopes {
-			if scope != authorization.ScenarioRead && scope != authorization.ScenarioPublish && scope != authorization.E2ERun {
-				return identity.ErrForbidden
-			}
-			if p.SubjectID == "e2e-runner" && scope == authorization.ScenarioRead {
-				return identity.ErrForbidden
+		if b.CampaignID != "" {
+			var campaignID string
+			if err = tx.QueryRow(ctx, `SELECT id FROM campaigns WHERE id=$1 FOR SHARE`, b.CampaignID).Scan(&campaignID); err != nil {
+				return securityErr(err)
 			}
 		}
 	} else {
@@ -160,7 +154,7 @@ func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity
 	}
 	if p.Kind == identity.Service {
 		var enabled bool
-		err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM api_credentials k JOIN users u ON u.id=k.issuer_user_id WHERE k.id=$1 AND u.role IN ('admin','super_admin'))`, t.ID).Scan(&enabled)
+		err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM api_credentials k JOIN users u ON u.id=k.issuer_user_id WHERE k.id=$1 AND u.role IN ('admin','super_admin') AND u.status='approved')`, t.ID).Scan(&enabled)
 		if err != nil {
 			return identity.Principal{}, err
 		}
@@ -211,6 +205,22 @@ func (s *SecurityStore) Revoke(ctx context.Context, p identity.Principal, id str
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// Credential scope and subject are immutable. Read them without taking the
+	// credential lock, then lock the administrator before UPDATE, as management does.
+	var kind, campaignID string
+	if err = tx.QueryRow(ctx, `SELECT subject_kind,campaign_id FROM api_credentials WHERE id=$1`, id).Scan(&kind, &campaignID); err != nil {
+		return securityErr(err)
+	}
+	if kind == "service" {
+		role, roleErr := serviceManagerRole(ctx, tx, p)
+		if roleErr != nil {
+			return roleErr
+		}
+		if campaignID == "" && role != "super_admin" {
+			return identity.ErrForbidden
+		}
+	}
+
 	userID, externalID := principalColumns(p)
 	tag, err := tx.Exec(ctx, `UPDATE api_credentials SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1 AND issuer_kind=$2 AND issuer_user_id IS NOT DISTINCT FROM $3 AND issuer_external_id IS NOT DISTINCT FROM $4 AND ($2!='team' OR campaign_id=$5) AND ($6='' OR (campaign_id=$6 AND team_id=$7))`, id, p.Kind, userID, externalID, p.CampaignID, p.ScopeCampaignID, p.ScopeTeamID)
 	if err != nil {
