@@ -7,9 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/placement"
 )
 
 var ErrApplyPayloadConflict = errors.New("immutable apply payload conflict")
+
+// Placer records which execution host a topology runs on. It is idempotent:
+// once a topology is placed, every later call returns the same worker. With no
+// eligible host it returns placement.ErrNoEligibleWorker and nothing is sent.
+type Placer interface {
+	Place(ctx context.Context, assignmentID, topology string) (string, error)
+}
 
 type ApplyOperationStore interface {
 	RuntimeOperationStore
@@ -34,10 +43,18 @@ type ApplyOperationExecutor struct {
 	store   ApplyOperationStore
 	runtime ApplyRuntime
 	inputs  ApplyInputsProvider
+	placer  Placer
 }
 
 func NewApplyOperationExecutor(s ApplyOperationStore, r ApplyRuntime, p ApplyInputsProvider) *ApplyOperationExecutor {
-	return &ApplyOperationExecutor{s, r, p}
+	return &ApplyOperationExecutor{store: s, runtime: r, inputs: p}
+}
+
+// WithPlacement makes the worker part of what an apply fixes before it is
+// submitted. Without it the runtime has a single execution host.
+func (e *ApplyOperationExecutor) WithPlacement(placer Placer) *ApplyOperationExecutor {
+	e.placer = placer
+	return e
 }
 
 // Step issues at most one request. Unknown outcomes never authorize a new key.
@@ -60,7 +77,11 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 		if stepErr != nil {
 			bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			if retryErr := e.store.RecordRetry(bounded, op, "request_interrupted"); retryErr != nil && !errors.Is(retryErr, ErrRuntimeOperationConflict) {
+			code := "request_interrupted"
+			if errors.Is(stepErr, placement.ErrNoEligibleWorker) {
+				code = "placement_unavailable"
+			}
+			if retryErr := e.store.RecordRetry(bounded, op, code); retryErr != nil && !errors.Is(retryErr, ErrRuntimeOperationConflict) {
 				stepErr = errors.Join(stepErr, retryErr)
 			}
 		}
@@ -76,6 +97,13 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 		}
 		if ApplyInputDigest(inputs) != op.InputDigest {
 			return errors.New("apply input identity mismatch")
+		}
+		// The worker goes on record before any host can receive the request, so
+		// an unknown outcome is retried against the same host.
+		if e.placer != nil {
+			if _, err := e.placer.Place(ctx, op.AssignmentID, op.Topology); err != nil {
+				return err
+			}
 		}
 		receipt, err := e.runtime.SubmitApply(ctx, ApplyRequest{Topology: op.Topology, OperationKey: op.OperationKey, Revision: op.Revision, Deadline: op.Deadline, Inputs: inputs})
 		if errors.Is(err, ErrApplyPayloadConflict) {

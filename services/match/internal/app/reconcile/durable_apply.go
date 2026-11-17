@@ -16,7 +16,17 @@ func (l *Loop) WithApplyTTL(ttl time.Duration) *Loop { l.applyTTL = ttl; return 
 // WithApplyOperations derives secret inputs from trusted state on submission.
 func (l *Loop) WithApplyOperations(store ApplyOperationStore, runtime ApplyRuntime) *Loop {
 	l.applyStore = store
-	l.applyExecutor = NewApplyOperationExecutor(store, runtime, l.reconstructApplyInputs)
+	l.applyExecutor = NewApplyOperationExecutor(store, runtime, l.reconstructApplyInputs).WithPlacement(l.placer)
+	return l
+}
+
+// WithPlacement records each topology's execution host before its apply is
+// first sent. Order relative to WithApplyOperations does not matter.
+func (l *Loop) WithPlacement(placer Placer) *Loop {
+	l.placer = placer
+	if l.applyExecutor != nil {
+		l.applyExecutor.WithPlacement(placer)
+	}
 	return l
 }
 func (l *Loop) reconstructApplyInputs(ctx context.Context, op RuntimeOperation) (map[string]string, error) {

@@ -326,6 +326,7 @@ def test_controller_receives_the_multi_host_settings():
     api = stacks()[0]['api']['environment']
     assert api['SYSFIELD_GATEWAYS_JSON'] == '${SYSFIELD_GATEWAYS_JSON:-}'
     assert api['SYSFIELD_SUBNET_INVENTORY_URLS'] == '${SYSFIELD_SUBNET_INVENTORY_URLS:-}'
+    assert api['SYSFIELD_SYSBOX_WORKERS_JSON'] == '${SYSFIELD_SYSBOX_WORKERS_JSON:-}'
 
 
 def test_cli_forwards_the_issuer_public_key_to_prepare(monkeypatch, tmp_path):
