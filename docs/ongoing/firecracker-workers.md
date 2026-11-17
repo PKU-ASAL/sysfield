@@ -13,14 +13,19 @@
 | 步骤 | 内容 | 状态 | PR |
 | --- | --- | --- | --- |
 | 0 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成，单 guest 实测通过 | #47 |
-| 1a 控制面登记 worker | Sysbox API 信任多个 worker 的 host 公钥：声明、导入公钥、更新已发布的 API 配置 | 完成，用真实 Sysbox 镜像和 API 验证，见[多宿主运行](../distributed-runtime.md#加入-worker-宿主) | 已合入 `dev` |
-| 1b worker 侧安装 | worker 上生成 host 密钥、注册身份、启动 host-supervisor 与 agent | 完成，两台 guest 的 agent 在线且签名库存被接受 | 已合入 `dev` |
-| 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS`；worker 栈加入接入网关与库存 | 完成，四个环境分布在两个 worker 上，各队经所在 worker 的网关接入 | 已合入 `dev` |
-| 3 worker readiness 套件 | 仓库内套件 `make e2e-multihost`：每个 worker 的就绪检查，以及一场比赛在 worker 上的放置、接入、观测归属和清理；worker 栈加入观测源 | 完成，双 worker 真实运行通过 | 分支 `feat/worker-e2e-readiness-suite` |
-| 4 观测读取与导出 | worker 只读观测服务与观测消费者、控制面 `gateway` 的联合读取与写入口、套件加入 `observation_read` 与 `export_integrity` | 实现完成，双 worker 真实运行见下 | 分支 `feat/worker-e2e-observation-read` |
-| 5 双 worker 全流程验收 | 见完成条件 | 未开始 | |
+| 1 Sysbox 跨机信任 | 一套 Sysbox 信任多台 worker 的 host 公钥，worker 只运行 host-supervisor 与 agent | **已被步骤 6 取代并移除** | 曾合入 `dev` |
+| 2 控制面接线 | 按 worker 配置接入网关与子网库存 | 完成；放置的来源在步骤 6 改为 sysfield 自己的记录 | 已合入 `dev` |
+| 3 worker readiness 套件 | 仓库内套件 `make e2e-multihost`：每个 worker 的就绪检查，以及一场比赛在 worker 上的放置、接入、观测归属和清理 | 完成 | 已合入 `dev` |
+| 4 观测读取与导出 | worker 只读观测服务与观测消费者、控制面 `gateway` 的联合读取与写入口 | 完成 | 已合入 `dev` |
+| 6a 验证与复现 | 每个 worker 一套独立 Sysbox 是否可行；复现“执行中的 apply 被杀后重置卡住” | 完成，见下 | 本分支 |
+| 6b 清单与放置 | sysfield 的 worker 清单、放置决定与记录、按拓扑路由到所在 worker | 完成 | 本分支 |
+| 6c worker 栈与安装 | worker 栈带自己的 Sysbox；移除跨机密钥交换；控制面不再运行 Sysbox | 完成，双 worker 真实运行通过 | 本分支 |
+| 6d 不再支持跨 worker 分片 | 导入时拒绝分片赛题；清理只认所属宿主的回执 | 完成（单元测试；真实运行随下一步） | 本分支 |
+| 6e 管理端可见性 | 管理端显示拓扑、所在 worker 和运行日志状态 | 未开始 | |
+| 7 Sysbox 宿主内生命周期 | 中断的执行可收尾、destroy 幂等、本机 `status` | 设计草案待评审，在 Sysbox 仓库 | |
+| 5 双 worker 全流程验收 | 见完成条件；加入“重置卡住后恢复”的用例 | 未开始 | |
 
-本任务不做：节点清单生成工具、worker 子命令、完整的控制面与 worker Compose 拆分。它们等出现第二个使用场景再做。
+本任务不做：自动迁移环境、按 CPU 与内存的跨 worker 调度（准入仍由各 worker 的 Sysbox 负责）、worker 安装镜像。
 
 已知缺口：
 
@@ -28,8 +33,8 @@
 
 ## 测试布局
 
-- 控制面层（无 profile 的服务）用 docker compose 运行在宿主上，不需要 root。
-- 两个 worker 各是一台 guest，运行 `sysbox-host`、`sysbox-agent`、`access`、`resource-exporter`、`tetragon`、`observation-consumer`、`observation-reader`。worker 不持有 sysfield-match 数据库凭据、`SYSFIELD_MASTER_KEY` 或 Sysbox issuer 私钥；但按 Sysbox 的设计，它的 host-supervisor 直接读写 Sysbox 状态库，见[远端 worker 注册](#远端-worker-注册步骤-1)。
+- 控制面层（无 profile 的服务）用 docker compose 运行在宿主上，不需要 root，不运行 Sysbox。
+- 两个 worker 各是一台 guest，各带一套完整的 Sysbox（`sysbox-postgres`、`sysbox-api`、`sysbox-host`、`sysbox-agent`），外加 `access`、`resource-exporter`、`tetragon`、`observation-consumer`、`observation-reader`。worker 之间、worker 与控制面之间不共享任何 Sysbox 状态或密钥；sysfield-match 数据库凭据和 `SYSFIELD_MASTER_KEY` 不在 worker 上。
 - 参赛者客户端是 worker guest 内的一个网络命名空间。
 - 管理网络是运维预先创建的桥和两个 TAP（`deploy/test/worker-vm/prepare-network.py`），guest 不设默认路由。运行期不需要 sudo。
 
@@ -39,50 +44,29 @@
 - 管理桥上的连通性已用两台 guest 实测：guest 访问宿主容器发布在桥地址上的端口，宿主容器访问 guest（guest 看到的源地址是桥地址），guest 之间的 TCP 与 UDP。
 - 宿主是共享机器，有其他项目的容器，也出现过其他用户的 Firecracker VM。guest 内的 Docker、防火墙和内核探针与宿主隔离，但控制面容器在宿主上。这是否满足“空闲隔离宿主”由维护者判断；对时序敏感的压力与容量验收不在本任务内。
 
-## 远端 worker 注册（步骤 1）
+## 每个 worker 一套独立 Sysbox（步骤 6）
 
-Sysbox 的现状决定了做法：
+**决定。** Sysbox 只管拓扑，并且一套 Sysbox 只管它所在的那台宿主；分布式调度放在 sysfield。步骤 1 建立的“一套 Sysbox 管多台 worker”因此被取代：跨机密钥交换、worker 角色的初始化分支和 `SYSBOX_WORKER_AGENT_IDS` 都已移除。运维说明见[多宿主运行](../distributed-runtime.md#worker-宿主)。
 
-- 每个 worker 有自己的 host 密钥对，公钥路径写在 Sysbox API 配置里，只在启动时加载。
-- worker 的 host-supervisor 直接连接 Sysbox 状态库。这是 Sysbox 有意的设计，相对单机部署是收紧，边界与部署约束见[多宿主运行](../distributed-runtime.md#信任边界)。
-- `scripts/sysbox_setup.py` 原先只认识一个本机 agent，并把已发布的配置视为不可变。
+**6a 验证（运行 `e2e-worker-f6e8dad05b1f`，临时脚本驱动）。**
 
-**1a 控制面登记（完成）。** `SYSBOX_WORKER_AGENT_IDS` 声明 worker，`trust-worker` 导入公钥，`prepare` 更新 API 配置；不改动本机初始化的既有行为，未声明 worker 时生成的配置与此前逐字节相同。用真实 Sysbox 镜像验证过：给已初始化的实例追加 worker 后 API 正常启动；所列公钥缺失时 API 拒绝启动，`check` 报告同一状况。
+- 两台 guest 用仓库现有的单机初始化步骤各自装起一套 Sysbox，没有交换任何密钥。两边使用同一个 Agent ID、同一个拓扑名、同一个 Run ID 和同一个环境地址，互不影响；同一份赛题在两边得到同一个内容摘要。
+- 在其中一台上复现了重置卡住的链路，请求序列与 sysfield 实际发出的一致：apply 提交 1 秒后杀掉 host-supervisor；apply 保持 `running` 到租约到期（20 分钟）后变为 `failed / lease_expired`，但它的执行授权仍是 `active`；随后的 destroy 被接受，10 毫秒后在申请执行授权时得到 `409 Conflict`，再等 30 分钟租约到期后 `failed`；3 个资源仍在。这与线上现象一致。
+- 现有出口全部无效：`remote/observe` 只读；`remote/recover` 执行成功但不改变任何状态；再次 destroy 同样 409；host-fence 报 `Agent is not enrolled as a disposable fencing target`；再重启一次 host-supervisor 也不收尾。
+- 卡住的拓扑不影响同一台 worker 上的其他拓扑，也不影响另一台 worker。
+- 完整时间线和处置设计在 Sysbox 仓库的 `docs/design/host-local-lifecycle.md`（步骤 7）。sysfield 一侧的对应现象来自代码核对，没有单独跑：清理行在观察到 Run 失败后进入 `failed`，此后只返回 `requires operator recovery`，`running` 的重置没有超时。
 
-**1b worker 侧安装（完成）。** 初始化工具增加 worker 角色：worker 自己生成 host 密钥，导入控制面的 issuer 公钥，注册自己的 agent 身份；不持有 issuer 私钥，不生成 API 配置。`SYSFIELD_NODE_ROLE=worker` 让仓库的 Compose 入口改用 `deploy/worker/compose.yaml`，其中的服务定义由测试逐字段核对与主 Compose 一致。操作步骤见[多宿主运行](../distributed-runtime.md#加入-worker-宿主)。
+**6b 清单与放置。** `SYSFIELD_SYSBOX_WORKERS_JSON` 登记 worker；每个拓扑第一次 apply 之前由 sysfield 选定 worker 并写入 `runtime_placements`，之后该拓扑的所有操作只发往这个 worker。不配置清单时，原来那一套 Sysbox 是唯一的 worker `local`，已有部署不变。代码：`core/placement`（策略）、`app/placement`、`adapter/postgres/runtime_placement.go`、`adapter/sysbox/fleet.go`。
 
-真实运行 `e2e-worker-2c22d30b40d1`（Sysbox API 与其数据库在宿主上，两台 guest 各为一个 worker）按文档步骤走通：控制面在缺公钥时扣住 API 配置；两个 worker 各自生成 host 密钥；控制面登记后 API 启动；两个 worker 注册并启动服务；两个 agent 在线，两份宿主签名的库存都被 API 接受；在 worker 上重复执行不重复注册。由临时脚本驱动，尚未写成仓库内套件。尚未在 worker 上执行过 apply。
+**6c worker 栈与安装。** worker 栈加入 `sysbox-postgres` 与 `sysbox-api`，API 只发布在管理地址上。基础栈里 Sysbox 的四个服务都归入 `access` 层，环境全部在 worker 上的控制面不运行 Sysbox。真实运行 `e2e-worker-3c7cfcc0600c`（两个 worker，四个环境，每个 worker 两个）全部通过，用时约 6 分钟，包括观测读取与导出。其中一个环境的首次 apply 因 host-supervisor 的授权核对超时而失败，控制面清理后以新一代重建并留在原 worker 上；这是 Sysbox 在小规格 guest 上的时序问题，前几次运行也出现过，已记入步骤 7 的未决问题。
 
-这次运行暴露并修复了两个问题：
-
-- 控制面原先在 worker 公钥到齐前不发布任何内容，而 worker 要先拿到 issuer 公钥，新部署会互相等待。现在只扣住 API 配置。
-- guest 模板带着 `docker create` 留下的 `/.dockerenv`，systemd 因此把 guest 当作容器，根挂载不是共享的，host-supervisor 无法启动。组装时已排除该文件并核查。此前的模板 r2 有同样的缺陷。
-
-套件需要注意：控制面的数据目录由容器以 root 创建，不用 root 运行套件时要用挂载该目录的容器来读取公钥和清理。
-
-## 控制面接线（步骤 2）
-
-真实运行 `e2e-worker-0a96672d07f5`：完整的控制面栈在宿主上（不启用 `access` profile），两台 guest 各运行 worker 栈，用现有 harness 的比赛流程驱动两场比赛、每场两队、每队一个单节点环境。
-
-- 控制面读到两个 worker 的子网库存。
-- 四个环境全部就绪，两个在 worker-a、两个在 worker-b。分布来自 Sysbox 的容量准入：每台 guest 2 个 vCPU，每个环境声明 1 个，先填满 worker-a 再用 worker-b。
-- 每队接入包里的端点是其环境所在 worker 的网关，租约按该网关记录。
-- 各队经 WireGuard 握手后访问自己的环境得到 HTTP 200，访问另一队的环境超时。
-
-由临时脚本驱动，步骤 3 把它写进仓库。未验证：flag 提交、reset、归档与清理证据、worker 上的 Tetragon。
-
-这次运行确定的事实和修复：
-
-- **Sysbox 版本**：此前使用的镜像没有 placement 接口，接入包无法签发。改用从 Sysbox 仓库 `ddbed0be` 构建的镜像。
-- **防火墙后端**：guest 的 Docker 之前固定用 legacy iptables，而 access 网关和 Sysbox 容器用 nft 后端；legacy 表里 Docker 的 FORWARD 默认丢弃拦掉了经网关进入环境的流量。模板改回发行版默认的 nft 后端，内核核查增加 `NFT_COMPAT`。
-- **`resource-exporter` 的 worker 模式**：不配置控制面数据库时只提供本机子网库存。
-- **镜像分发**：赛题节点声明了镜像仓库来源，由 worker 的 Docker 拉取。guest 没有外网，测试中预先载入。
+**6d 不再支持跨 worker 分片。** 含 `distributed.sysbox.json` 的赛题在导入时被拒绝；销毁完成只认所属宿主的清理回执，协调者 Run 不被接受。仓库自带的赛题都不使用分片。Sysbox 一侧的分片与跨机代码是否移除另行决定。
 
 ## readiness 套件（步骤 3）
 
-`make e2e-multihost` 读取私有的 lab 描述（制品摘要、管理桥、每个 worker 的地址与 TAP），启动 guest，按[多宿主运行](../distributed-runtime.md#加入-worker-宿主)的运维步骤加入 worker，然后运行两个测试：
+`make e2e-multihost` 读取私有的 lab 描述（制品摘要、管理桥、每个 worker 的地址与 TAP），启动 guest，按[多宿主运行](../distributed-runtime.md#worker-宿主)的运维步骤加入 worker，然后运行两个测试：
 
-- 每个 worker 就绪：是独立的 KVM guest 而不是容器；根盘和观测盘各写入 1 GiB 并清空页缓存后内核无故障；worker 栈的七个服务在运行；agent 在线且宿主签名的库存被接受；控制面能读到它的子网库存和网关健康；观测源就绪。
+- 每个 worker 就绪：是独立的 KVM guest 而不是容器；根盘和观测盘各写入 1 GiB 并清空页缓存后内核无故障；worker 栈的九个服务在运行；agent 在线且宿主签名的库存被接受；控制面能读到它的子网库存和网关健康；观测源就绪。
 - 一场比赛运行在 worker 上：队伍数等于各 worker 的 vCPU 总数，使每个 worker 都承载环境；环境容器只出现在 Sysbox 报告的 worker 上；每队的接入包指向该 worker 的网关，握手后访问自己的环境成功、访问另一队的环境失败；每个环境的事件只提交到所在 worker 的归档；归档后现有的五项清理不变量成立，worker 上没有残留的环境容器和网络。
 
 真实运行 `e2e-worker-18e9a7d9f511`（两个 worker，四个环境）全部通过，用时约 5 分钟，以非 root 用户执行。运行目录中的 `evidence.json` 按 worker 记录了 `multihost_acceptance.py` 清单里的八项检查。观测读取与导出在步骤 4 加入同一套件；其余平台侧清单项（flag、A/B 榜、reset）在步骤 5 加入。
@@ -150,11 +134,9 @@ APT 源不是固定快照，模板不可位级复现。内核源码按 kernel.or
 - 固定版 Tetragon 加载固定策略并报告 `ready=true`；带 `sysbox.topology` 标签的容器的事件提交到规范归档，无标签容器没有归档目录。
 - guest 重启后 Firecracker 自行退出；provider 销毁后磁盘删除、TAP 空闲。
 
-这些检查由临时脚本驱动，步骤 3 把它们写进仓库。标签是手工设置的，不是 Sysbox 创建的拓扑。
+这些是底座阶段的单 guest 检查，由临时脚本驱动。apply、库存端点、WireGuard 握手、来自 Sysbox 拓扑的归属事件和资源清理证据此后都已由 `make e2e-multihost` 在两个 worker 上验证。
 
-两台 guest 上的 Sysbox 注册已通过，见[远端 worker 注册](#远端-worker-注册步骤-1)。
-
-未验证：在 worker 上执行 apply、库存端点、WireGuard 握手、来自 Sysbox 拓扑的归属事件、资源清理证据，以及全部比赛流程。
+仍未验证：flag 提交、A/B 榜、reset、接入撤销等比赛流程（步骤 5），以及时序敏感的压力与容量。
 
 ## 观测读取与导出（步骤 4）
 
