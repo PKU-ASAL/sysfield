@@ -7,8 +7,8 @@
 | [身份与凭据归并](identity-access-consolidation.md) | PR 1 已合并；PR 2–5 已提交堆叠 PR，待评审 | 按顺序评审分析读取与管理 UI | [#41](https://git.pku.edu.cn/oslab/sysfield/pulls/41)、[#42](https://git.pku.edu.cn/oslab/sysfield/pulls/42) |
 | [A/B 双榜与独立分析模块](ab-leaderboards.md) | PR 2–5 平台实现已提交分支；[计划](ab-implementation-plan.md)保留待验收边界 | 审查 PR 2–5，之后实施独立分析模块 PR 6 | [#43](https://git.pku.edu.cn/oslab/sysfield/pulls/43)、[#44](https://git.pku.edu.cn/oslab/sysfield/pulls/44) |
 | [质量与架构改进](review-remediation.md) | 复核与分批方案完成，代码未实施 | 独立落实 race、静态检查、契约断言与回归测试 | 尚未创建 |
-| [运行架构](runtime-architecture.md) | 目标架构已写定；[实施计划](runtime-implementation.md)列出差距与工作项。sysfield 的清单、放置、worker 栈在本地分支；Sysbox：策略证据的修复已在其 `dev`，授权核对的修复在 Sysbox #98 待评审 | Sysbox：Apply 失败即关闭 | 尚未创建 |
-| [Firecracker worker E2E](firecracker-workers.md) | 验收环境与套件完成；套件在运行架构的 S2、S3 完成前不稳定 | 全流程验收（实施计划 F3） | [#47](https://git.pku.edu.cn/oslab/sysfield/pulls/47) |
+| [运行架构](runtime-architecture.md) | 目标架构已写定；[实施计划](runtime-implementation.md)列出差距与工作项。sysfield 的清单、放置、worker 栈在本地分支；Sysbox：策略证据、授权核对、执行结束即关闭三项修复已在其 `dev`（#96、#101、#99） | Sysbox：Destroy 清点并处置未结动作（S4a–S4c） | 尚未创建 |
+| [Firecracker worker E2E](firecracker-workers.md) | 验收环境与套件完成；S2、S3 已合入 Sysbox，套件尚未用新镜像重跑 | 全流程验收（实施计划 F3） | [#47](https://git.pku.edu.cn/oslab/sysfield/pulls/47) |
 | [邀请导出工具](invitation-export.md) | 正式批量导出已存在，旧脚本用途待复核 | 确认是否仍有独立恢复需求，避免重复实现 | 尚未创建 |
 
 任务开工前记入 [ROADMAP](../ROADMAP.md)。验收完成后更新核心指南，在 [CHANGELOG](../CHANGELOG.md) 记录重要变化，删除该任务及索引行；过程留在 Git 和 PR，不建立 archive。
