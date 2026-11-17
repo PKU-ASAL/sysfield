@@ -85,5 +85,5 @@ Destroy 的 `done` 只有携带匹配 Run 身份、排队时间、revision 和�
 
 释放意图先写入 `assignment_runtime_operations`，再观察或调用 provider；provider 不可达时意图保留并在后续轮次重试。
 确认无需新 Destroy 仍须完成本次业务意图，尤其暂停要保留 reset 所要求的精确 generation/revision 记录。
-空 `external_ref` 只表示本地未记录回执，不证明 provider 从未受理。已记录 Run 引用的失败操作保留错误分类并等待 operator recovery。
+空 `external_ref` 只表示本地未记录回执，不证明 provider 从未受理。释放在 worker 上执行失败时，该行保留 Run 引用与错误分类并继续持有拓扑。控制器每轮向 worker 查询：拓扑已带当前清理回执释放时，直接进入元数据删除；否则在退避（30 秒起，加倍，最长 10 分钟）之后把这一行交给同一意图的下一次尝试，新的一行使用新的 operation key，旧行留作历史。重试不设上限，失败 5 次后诊断升级为需要人工排查。失败的 apply 从不原地重试；被 worker 以内容冲突拒绝的 apply 与失败的 apply 同样处理，由重建、暂停或归档接手清理。
 `archive_cleanup_absent` 表示本次结清依赖目录缺失，`archive_cleanup` 表示使用 provider 确认的释放；两者不推断环境是否从未创建。

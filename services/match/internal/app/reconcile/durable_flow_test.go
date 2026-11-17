@@ -15,6 +15,7 @@ type flowJournal struct {
 	mu       sync.Mutex
 	ops      map[string]reconcile.RuntimeOperation
 	handoffs int
+	retries  int
 	created  map[string]int
 }
 
@@ -106,6 +107,23 @@ func (j *flowJournal) ResolveAbsentRelease(_ context.Context, op reconcile.Runti
 	j.ops[op.ID] = current
 	return nil
 }
+func (j *flowJournal) RetryFailedRelease(_ context.Context, failed reconcile.RuntimeOperation) (reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	current, ok := j.ops[failed.ID]
+	if !ok || current.Version != failed.Version || current.Status != reconcile.RuntimeStatusFailed || current.Intent == reconcile.RuntimeIntentApply {
+		return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
+	}
+	current.Status = reconcile.RuntimeStatusHandedOff
+	current.Version++
+	j.ops[current.ID] = current
+	j.retries++
+	key := reconcile.ReleaseAttemptKey(current.AssignmentID, current.Generation, current.Intent, current.IntentRevision, current.Retry+1)
+	next := reconcile.RuntimeOperation{ID: key, OperationKey: key, AssignmentID: current.AssignmentID, Generation: current.Generation, Intent: current.Intent, Topology: current.Topology, IntentRevision: current.IntentRevision, Retry: current.Retry + 1, Version: 1, Status: reconcile.RuntimeStatusPending}
+	j.ops[key] = next
+	j.created[key] = len(j.created) + 1
+	return next, nil
+}
 func (j *flowJournal) RecordRetry(context.Context, reconcile.RuntimeOperation, string) error {
 	return nil
 }
@@ -121,7 +139,7 @@ func (j *flowJournal) Transition(_ context.Context, op reconcile.RuntimeOperatio
 func (j *flowJournal) HandoffFailedApply(ctx context.Context, op reconcile.RuntimeOperation, intent reconcile.RuntimeOperationIntent, rev int64) (reconcile.RuntimeOperation, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if op.Status != reconcile.RuntimeStatusApplyFailed {
+	if op.Status != reconcile.RuntimeStatusApplyFailed && op.Status != reconcile.RuntimeStatusBlocked {
 		return op, errors.New("unconfirmed handoff")
 	}
 	j.handoffs++
@@ -136,6 +154,10 @@ type flowRuntime struct {
 	destroyKeys       []string
 	failApply         bool
 	loseFirstApply    bool
+	conflictApply     bool
+	failDestroys      int
+	failedDestroys    map[string]bool
+	unreleased        bool
 }
 
 func (r *flowRuntime) SubmitApply(_ context.Context, req reconcile.ApplyRequest) (reconcile.OperationReceipt, error) {
@@ -143,6 +165,9 @@ func (r *flowRuntime) SubmitApply(_ context.Context, req reconcile.ApplyRequest)
 	if r.loseFirstApply {
 		r.loseFirstApply = false
 		return reconcile.OperationReceipt{}, errors.New("lost accepted response")
+	}
+	if r.conflictApply {
+		return reconcile.OperationReceipt{}, reconcile.ErrApplyPayloadConflict
 	}
 	return reconcile.OperationReceipt{ExternalRef: req.OperationKey}, nil
 }
@@ -157,12 +182,31 @@ func (r *flowRuntime) ObserveApply(_ context.Context, ref, name, key string) (re
 }
 func (r *flowRuntime) SubmitDestroy(_ context.Context, req reconcile.DestroyRequest) (reconcile.OperationReceipt, error) {
 	r.destroyKeys = append(r.destroyKeys, req.OperationKey)
+	if r.failDestroys > 0 {
+		r.failDestroys--
+		if r.failedDestroys == nil {
+			r.failedDestroys = map[string]bool{}
+		}
+		r.failedDestroys[req.OperationKey] = true
+		r.unreleased = true
+	} else {
+		r.unreleased = false
+	}
 	return reconcile.OperationReceipt{ExternalRef: req.OperationKey}, nil
 }
 func (r *flowRuntime) ObserveOperation(_ context.Context, ref, name, key string) (reconcile.OperationObservation, error) {
+	if r.failedDestroys[ref] {
+		return reconcile.OperationObservation{ExternalRef: ref, Topology: name, OperationKey: key, State: reconcile.OperationStateFailed, ErrorCode: "action_uncertain"}, nil
+	}
 	return reconcile.OperationObservation{ExternalRef: ref, Topology: name, OperationKey: key, State: reconcile.OperationStateSucceeded}, nil
 }
+
+// InspectResources mirrors the worker: a topology whose last Destroy failed
+// has no current cleanup receipt.
 func (r *flowRuntime) InspectResources(context.Context, string) ([]reconcile.RuntimeResource, error) {
+	if r.unreleased {
+		return nil, errors.New("cleanup lacks current recorded receipt")
+	}
 	return nil, nil
 }
 func (r *flowRuntime) DeleteMetadata(ctx context.Context, name string) error {
@@ -378,5 +422,104 @@ func TestFailedApplyCleanupChoosesGenerationBeforeSuspension(t *testing.T) {
 				t.Fatal("applied before old cleanup")
 			}
 		})
+	}
+}
+
+// The production incident, as the control plane saw it: an environment's
+// Apply fails, the control plane moves to the next generation and asks for
+// the old one to be destroyed, and that Destroy fails on the worker. Nothing
+// used to look at the failed release again, so the contestant waited forever.
+func TestFailedCleanupOfAFailedEnvironmentIsRetriedUntilTheNextGenerationIsReady(t *testing.T) {
+	store, journal, runtime, loop, a := newDurableFlow(t)
+	runtime.failApply = true
+	runtime.failDestroys = 2
+	oldName := topologyNameFor(t, a)
+	rounds := 0
+	for ; rounds < 40; rounds++ {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if journal.retries == 2 && runtime.failApply {
+			// The old generation's cleanup is on its third attempt; let the
+			// replacement come up.
+			runtime.failApply = false
+		}
+		if current := store.get(a.ID).Assignment; current.Outcome != nil && *current.Outcome == campaign.OutcomeReady {
+			break
+		}
+	}
+	current := store.get(a.ID).Assignment
+	if current.Outcome == nil || *current.Outcome != campaign.OutcomeReady {
+		t.Fatalf("environment never became ready after %d rounds: generation=%d outcome=%v retries=%d destroys=%v", rounds, current.Generation, current.Outcome, journal.retries, runtime.destroyKeys)
+	}
+	if current.Generation != 1 {
+		t.Fatalf("generation=%d", current.Generation)
+	}
+	if journal.retries != 2 || len(runtime.destroyKeys) != 3 {
+		t.Fatalf("retries=%d destroys=%v", journal.retries, runtime.destroyKeys)
+	}
+	seen := map[string]bool{}
+	for _, key := range runtime.destroyKeys {
+		if seen[key] {
+			t.Fatalf("a failed request was repeated under its old key: %v", runtime.destroyKeys)
+		}
+		seen[key] = true
+	}
+	if unfinished, _ := journal.FindUnfinished(context.Background(), oldName); unfinished != nil {
+		t.Fatalf("old generation still holds its topology: %+v", unfinished)
+	}
+	latest, _ := journal.FindLatest(context.Background(), oldName)
+	if latest == nil || latest.Status != reconcile.RuntimeStatusSucceeded || latest.Retry != 2 {
+		t.Fatalf("latest=%+v", latest)
+	}
+}
+
+// An apply the worker refuses as a conflicting payload can never run. It used
+// to sit in front of every decision: no rebuild, not even a timeout failure.
+func TestBlockedApplyIsRebuiltLikeAnyVerifiedFailure(t *testing.T) {
+	store, journal, runtime, loop, a := newDurableFlow(t)
+	runtime.conflictApply = true
+	if _, err := loop.RunRound(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	oldName := topologyNameFor(t, a)
+	blocked, _ := journal.FindUnfinished(context.Background(), oldName)
+	if blocked == nil || blocked.Status != reconcile.RuntimeStatusBlocked {
+		t.Fatalf("fixture did not block the apply: %+v", blocked)
+	}
+	runtime.conflictApply = false
+	for range 12 {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := store.get(a.ID).Assignment
+	if current.Generation != 1 || current.Outcome == nil || *current.Outcome != campaign.OutcomeReady {
+		t.Fatalf("blocked apply was not replaced: generation=%d outcome=%v", current.Generation, current.Outcome)
+	}
+	if journal.handoffs != 1 || len(runtime.destroyKeys) != 1 {
+		t.Fatalf("the refused generation was not handed to cleanup: handoffs=%d destroys=%v", journal.handoffs, runtime.destroyKeys)
+	}
+}
+
+func TestArchiveHandsABlockedApplyToCleanup(t *testing.T) {
+	store, journal, runtime, loop, a := newDurableFlow(t)
+	runtime.conflictApply = true
+	if _, err := loop.RunRound(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	r := store.records[a.ID]
+	r.CampaignState = campaign.StateArchived
+	r.Assignment.IntentRevision = 2
+	store.records[a.ID] = r
+	store.mu.Unlock()
+	for range 8 {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !store.get(a.ID).CleanupComplete {
+		t.Fatalf("archive never completed behind a blocked apply: handoffs=%d destroys=%v", journal.handoffs, runtime.destroyKeys)
 	}
 }

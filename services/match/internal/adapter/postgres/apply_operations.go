@@ -28,7 +28,7 @@ func (r *AssignmentRepository) EnsureApply(ctx context.Context, a string, g int,
 		return reconcile.RuntimeOperation{}, err
 	}
 	key := reconcile.RuntimeOperationKey(a, g, reconcile.RuntimeIntentApply, intentRevision)
-	_, err = tx.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision,apply_revision,input_digest,apply_deadline) VALUES($1,$2,'apply',$3,$4,$5,$6,$7,$8) ON CONFLICT(assignment_id,generation,intent,intent_revision) DO NOTHING`, a, g, topology, key, intentRevision, revision, digest, deadline)
+	_, err = tx.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision,apply_revision,input_digest,apply_deadline) VALUES($1,$2,'apply',$3,$4,$5,$6,$7,$8) ON CONFLICT(assignment_id,generation,intent,intent_revision,retry) DO NOTHING`, a, g, topology, key, intentRevision, revision, digest, deadline)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -62,8 +62,10 @@ var _ reconcile.ApplyOperationStore = (*AssignmentRepository)(nil)
 // HandoffFailedApply preserves a verified failure while atomically transferring
 // topology ownership to cleanup for a newer business intent. It never invents
 // a success, retries a failed apply, or releases ownership on a network error.
+// An apply the worker refused as a conflicting payload is such a failure too:
+// it will never run, with or without a run reference.
 func (r *AssignmentRepository) HandoffFailedApply(ctx context.Context, old reconcile.RuntimeOperation, intent reconcile.RuntimeOperationIntent, revision int64) (reconcile.RuntimeOperation, error) {
-	if old.Intent != reconcile.RuntimeIntentApply || old.Status != reconcile.RuntimeStatusApplyFailed || (intent != reconcile.RuntimeIntentArchive && intent != reconcile.RuntimeIntentSuspend && intent != reconcile.RuntimeIntentDestroy && intent != reconcile.RuntimeIntentRebuild) {
+	if old.Intent != reconcile.RuntimeIntentApply || (old.Status != reconcile.RuntimeStatusApplyFailed && old.Status != reconcile.RuntimeStatusBlocked) || (intent != reconcile.RuntimeIntentArchive && intent != reconcile.RuntimeIntentSuspend && intent != reconcile.RuntimeIntentDestroy && intent != reconcile.RuntimeIntentRebuild) {
 		return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -92,7 +94,7 @@ func (r *AssignmentRepository) HandoffFailedApply(ctx context.Context, old recon
 	if (intent == reconcile.RuntimeIntentRebuild && generation <= old.Generation) || revision != expectedRevision || revision <= old.IntentRevision || (intent == reconcile.RuntimeIntentArchive && state != "archived") {
 		return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
 	}
-	tag, err := tx.Exec(ctx, `UPDATE assignment_runtime_operations SET status='handed_off',version=version+1,updated_at=now() WHERE id=$1 AND version=$2 AND intent='apply' AND status='apply_failed' AND external_ref=$3 AND operation_key=$4 AND assignment_id=$5 AND topology=$6 AND generation=$7 AND intent_revision=$8`, old.ID, old.Version, old.ExternalRef, old.OperationKey, old.AssignmentID, old.Topology, old.Generation, old.IntentRevision)
+	tag, err := tx.Exec(ctx, `UPDATE assignment_runtime_operations SET status='handed_off',version=version+1,updated_at=now() WHERE id=$1 AND version=$2 AND intent='apply' AND status=$9 AND COALESCE(external_ref,'')=$3 AND operation_key=$4 AND assignment_id=$5 AND topology=$6 AND generation=$7 AND intent_revision=$8`, old.ID, old.Version, old.ExternalRef, old.OperationKey, old.AssignmentID, old.Topology, old.Generation, old.IntentRevision, old.Status)
 	if err != nil {
 		return reconcile.RuntimeOperation{}, err
 	}

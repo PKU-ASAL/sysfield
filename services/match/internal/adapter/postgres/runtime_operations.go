@@ -10,12 +10,12 @@ import (
 	"time"
 )
 
-const runtimeOperationColumns = `id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,''),intent_revision,version,attempts,next_attempt_at,COALESCE(apply_revision,''),COALESCE(input_digest,''),apply_deadline`
+const runtimeOperationColumns = `id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,''),intent_revision,version,attempts,next_attempt_at,COALESCE(apply_revision,''),COALESCE(input_digest,''),apply_deadline,retry`
 
 func scanRuntimeOperation(row rowScanner) (reconcile.RuntimeOperation, error) {
 	var op reconcile.RuntimeOperation
 	var deadline *time.Time
-	err := row.Scan(&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError, &op.IntentRevision, &op.Version, &op.Attempts, &op.NextAttemptAt, &op.Revision, &op.InputDigest, &deadline)
+	err := row.Scan(&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError, &op.IntentRevision, &op.Version, &op.Attempts, &op.NextAttemptAt, &op.Revision, &op.InputDigest, &deadline, &op.Retry)
 	if deadline != nil {
 		op.Deadline = *deadline
 	}
@@ -33,7 +33,7 @@ func (r *AssignmentRepository) Ensure(ctx context.Context, assignment string, ge
 	}
 	defer tx.Rollback(ctx)
 	key := reconcile.RuntimeOperationKey(assignment, generation, intent, revision)
-	_, err = tx.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (assignment_id,generation,intent,intent_revision) DO NOTHING`, assignment, generation, intent, topology, key, revision)
+	_, err = tx.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (assignment_id,generation,intent,intent_revision,retry) DO NOTHING`, assignment, generation, intent, topology, key, revision)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -41,7 +41,9 @@ func (r *AssignmentRepository) Ensure(ctx context.Context, assignment string, ge
 		}
 		return reconcile.RuntimeOperation{}, err
 	}
-	op, err := scanRuntimeOperation(tx.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE operation_key=$1`, key))
+	// A failed attempt may have been handed to a later one: the intent is
+	// represented by its newest attempt.
+	op, err := scanRuntimeOperation(tx.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE assignment_id=$1 AND generation=$2 AND intent=$3 AND intent_revision=$4 ORDER BY retry DESC LIMIT 1`, assignment, generation, intent, revision))
 	if err != nil {
 		return op, err
 	}
@@ -99,6 +101,48 @@ func (r *AssignmentRepository) FindLatest(ctx context.Context, topology string) 
 		return nil, err
 	}
 	return &op, nil
+}
+
+// RetryFailedRelease replaces a failed release attempt with the next one in a
+// single transaction. The failed row keeps its run reference and error and
+// gives up the topology; the new row takes it under a new operation key. Only
+// a row that is still failed at the caller's version qualifies, so a run that
+// may still be working is never duplicated and two callers cannot fork.
+func (r *AssignmentRepository) RetryFailedRelease(ctx context.Context, failed reconcile.RuntimeOperation) (reconcile.RuntimeOperation, error) {
+	switch failed.Intent {
+	case reconcile.RuntimeIntentArchive, reconcile.RuntimeIntentSuspend, reconcile.RuntimeIntentDestroy, reconcile.RuntimeIntentRebuild:
+	default:
+		return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
+	}
+	if failed.Status != reconcile.RuntimeStatusFailed {
+		return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return reconcile.RuntimeOperation{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err = lockAssignmentLifecycle(ctx, tx, failed.AssignmentID); err != nil {
+		return reconcile.RuntimeOperation{}, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE assignment_runtime_operations SET status='handed_off',version=version+1,updated_at=now() WHERE id=$1 AND version=$2 AND status='failed' AND intent=$3 AND operation_key=$4 AND topology=$5 AND retry=$6`, failed.ID, failed.Version, failed.Intent, failed.OperationKey, failed.Topology, failed.Retry)
+	if err != nil {
+		return reconcile.RuntimeOperation{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
+	}
+	retry := failed.Retry + 1
+	key := reconcile.ReleaseAttemptKey(failed.AssignmentID, failed.Generation, failed.Intent, failed.IntentRevision, retry)
+	op, err := scanRuntimeOperation(tx.QueryRow(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision,retry) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING `+runtimeOperationColumns, failed.AssignmentID, failed.Generation, failed.Intent, failed.Topology, key, failed.IntentRevision, retry))
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
+		}
+		return op, err
+	}
+	return op, tx.Commit(ctx)
 }
 
 // ResolveAbsentRelease settles a pending/failed release without a recorded run

@@ -2350,8 +2350,10 @@ paths:
         Administrator only. For every generation of the Assignment, newest first: the topology
         name its worker's Sysbox knows it by, the worker it was placed on, and the newest runtime
         journal operation with a diagnosis. A reset or cleanup that does not advance is explained
-        by the oldest generation whose diagnosis is not settled; needs_recovery means the
-        controller will not move it again and the topology must be inspected on that worker.
+        by the oldest generation whose diagnosis is not settled. retrying_cleanup means a
+        release failed on its worker and the controller is checking and submitting it again;
+        needs_recovery means it has failed repeatedly, so the topology must be inspected on
+        that worker while the controller keeps trying.
         Reads only the control plane's records: it contacts no worker and changes nothing.
       parameters:
       - $ref: '#/components/parameters/AssignmentID'
@@ -4239,17 +4241,18 @@ components:
               placed_at: {type: string, format: date-time}
               diagnosis:
                 type: string
-                enum: [not_started, in_progress, waiting_for_worker, awaiting_cleanup, needs_recovery, settled]
+                enum: [not_started, in_progress, waiting_for_worker, awaiting_cleanup, retrying_cleanup, needs_recovery, settled]
               operation:
                 type: [object, 'null']
                 description: Newest runtime journal operation of this topology
-                required: [intent, status, attempts]
+                required: [intent, status, attempts, retries]
                 properties:
                   intent: {type: string, enum: [apply, suspend, rebuild, destroy, archive]}
                   status: {type: string}
                   run_id: {type: string, description: Run on the worker's Sysbox}
                   error_code: {type: string, description: Bounded local code, never provider text}
                   attempts: {type: integer, minimum: 0}
+                  retries: {type: integer, minimum: 0, description: Earlier attempts of this release that failed on the worker}
     AssignmentDetail:
       type: object
       required:

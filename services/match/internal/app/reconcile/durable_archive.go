@@ -37,7 +37,7 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 			}
 		}
 		if old != nil {
-			if old.Intent == RuntimeIntentApply && old.Status == RuntimeStatusApplyFailed {
+			if applyWillNotRun(*old) {
 				if l.applyStore == nil {
 					return ErrApplyAdmissionUnconfirmed
 				}
