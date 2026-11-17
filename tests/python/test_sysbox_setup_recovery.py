@@ -66,30 +66,27 @@ exit 1
 '''
 
 
-def write_configs(root: Path, workers: tuple[str, ...] = (), role: str = 'standalone',
-                  issuer_public_key: bytes | None = None) -> tuple[dict[str, bytes], bytes]:
-    configs = sysbox_setup.configurations({'host_backend': 'postgres://fixture:fixture-secret-db@127.0.0.1:35432/sysbox'}, AGENT_ID, workers, role)
-    payload = sysbox_setup.prepare_payload(configs, issuer_public_key)
+def write_configs(root: Path) -> tuple[dict[str, bytes], bytes]:
+    configs = sysbox_setup.configurations({'host_backend': 'postgres://fixture:fixture-secret-db@127.0.0.1:35432/sysbox'}, AGENT_ID)
+    payload = sysbox_setup.archive({name: (data, 0o444 if name.startswith('worker/') else 0o600, 0)
+                                   for name, data in configs.items()})
     return configs, payload
 
 
-def instance(tmp_path: Path, workers: tuple[str, ...] = (), role: str = 'standalone',
-             issuer_public_key: bytes | None = None):
-    """May be called again on the same root to model a later run with other settings."""
+def instance(tmp_path: Path):
     dirs = {'setup': tmp_path / 'security', 'agent': tmp_path / 'agent',
             'sysbox': tmp_path / 'sysbox', 'host': tmp_path / 'host', 'socket': tmp_path / 'socket'}
     bin_dir = tmp_path / 'bin'
-    bin_dir.mkdir(exist_ok=True)
+    bin_dir.mkdir()
     fake = bin_dir / 'sysbox'
     fake.write_text(FAKE_SYSBOX)
     fake.chmod(0o755)
     log = tmp_path / 'sysbox.log'
-    configs, payload = write_configs(tmp_path, workers, role, issuer_public_key)
+    configs, payload = write_configs(tmp_path)
     expected = {name: hashlib.sha256(data).hexdigest() for name, data in configs.items()}
 
     def env(action: str, *, payload_kind: str = 'none', fault: int = 0, allow_register: bool = False,
-            identity_source: str = '', fail_register: bool = False, prior_api_config: str = '',
-            worker_key_id: str = '') -> dict[str, str]:
+            identity_source: str = '', fail_register: bool = False) -> dict[str, str]:
         base = dict(os.environ)
         base.update({
             'PATH': str(bin_dir) + os.pathsep + base.get('PATH', ''),
@@ -104,13 +101,10 @@ def instance(tmp_path: Path, workers: tuple[str, ...] = (), role: str = 'standal
             'AGENT_ID_RE': __import__('re').escape(AGENT_ID),
             'API_URL_RE': __import__('re').escape(API_URL),
             'SUBSTRATES': 'docker',
-            'ROLE': role,
-            'EXPECTED_API_CONFIG_SHA256': expected.get('api/sysbox.yaml', ''),
+            'EXPECTED_API_CONFIG_SHA256': expected['api/sysbox.yaml'],
             'EXPECTED_HOST_CONFIG_SHA256': expected['host/sysbox.yaml'],
             'EXPECTED_AGENT_CONFIG_SHA256': expected['worker/agent.yaml'],
             'IDENTITY_SOURCE': identity_source,
-            'WORKER_IDS': ' '.join(workers), 'PRIOR_API_CONFIG_SHA256': prior_api_config,
-            'WORKER_KEY_ID': worker_key_id,
             'SYSBOX_SETUP_FAULT_AFTER': str(fault),
             'OWNER_UID': str(os.getuid()), 'OWNER_GID': str(os.getgid()),
             'WORKER_UID': str(os.getuid()), 'WORKER_GID': str(os.getgid()),
@@ -129,7 +123,7 @@ def instance(tmp_path: Path, workers: tuple[str, ...] = (), role: str = 'standal
         result = run('check', **kwargs)
         return sysbox_setup.parse_report(result.stdout.decode()) | {'exit_code': result.returncode}
 
-    dirs['setup'].mkdir(mode=0o700, exist_ok=True)
+    dirs['setup'].mkdir(mode=0o700)
     return {'dirs': dirs, 'run': run, 'check': check, 'payload': payload, 'log': log,
             'configs': configs, 'expected': expected, 'env': env}
 

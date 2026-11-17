@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/placement"
 )
 
 type applyMemoryStore struct{ memoryRuntimeOperationStore }
@@ -126,5 +128,63 @@ func TestApplyConflictBlocksWithoutInventingTerminalFailure(t *testing.T) {
 	}
 	if err := e.Step(context.Background(), "op"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type placementProbe struct {
+	calls [][2]string
+	err   error
+}
+
+func (p *placementProbe) Place(_ context.Context, assignmentID, topology string) (string, error) {
+	p.calls = append(p.calls, [2]string{assignmentID, topology})
+	return "worker-a", p.err
+}
+
+type retryCodes struct {
+	applyMemoryStore
+	codes []string
+}
+
+func (s *retryCodes) RecordRetry(_ context.Context, _ RuntimeOperation, code string) error {
+	s.codes = append(s.codes, code)
+	return nil
+}
+
+func pendingApply(inputs map[string]string) RuntimeOperation {
+	return RuntimeOperation{ID: "op", AssignmentID: "assign-1", Intent: RuntimeIntentApply, Status: RuntimeStatusPending,
+		OperationKey: "apply:assign-1:0:1", Topology: "cf-a", Revision: "rev", InputDigest: ApplyInputDigest(inputs), Deadline: time.Now().Add(time.Hour)}
+}
+
+// A lost response is retried on the same worker, so the worker must be on
+// record before the first request can reach any host.
+func TestApplyFixesItsWorkerBeforeEverySubmission(t *testing.T) {
+	inputs := map[string]string{"flag": "sensitive"}
+	s := &applyMemoryStore{memoryRuntimeOperationStore{op: pendingApply(inputs)}}
+	runtime, placer := &applyProbe{unknown: true}, &placementProbe{}
+	e := NewApplyOperationExecutor(s, runtime, func(context.Context, RuntimeOperation) (map[string]string, error) { return inputs, nil }).WithPlacement(placer)
+	for range 2 {
+		if e.Step(context.Background(), "op") == nil {
+			t.Fatal("expected unknown submission")
+		}
+	}
+	if len(placer.calls) != 2 || placer.calls[0] != [2]string{"assign-1", "cf-a"} || len(runtime.requests) != 2 {
+		t.Fatalf("placements %v, requests %d", placer.calls, len(runtime.requests))
+	}
+}
+
+func TestApplyWithoutAnEligibleWorkerSendsNothingAndSaysWhy(t *testing.T) {
+	inputs := map[string]string{"flag": "sensitive"}
+	s := &retryCodes{applyMemoryStore: applyMemoryStore{memoryRuntimeOperationStore{op: pendingApply(inputs)}}}
+	runtime, placer := &applyProbe{}, &placementProbe{err: placement.ErrNoEligibleWorker}
+	e := NewApplyOperationExecutor(s, runtime, func(context.Context, RuntimeOperation) (map[string]string, error) { return inputs, nil }).WithPlacement(placer)
+	if err := e.Step(context.Background(), "op"); !errors.Is(err, placement.ErrNoEligibleWorker) {
+		t.Fatalf("got %v", err)
+	}
+	if len(runtime.requests) != 0 || s.op.Status != RuntimeStatusPending {
+		t.Fatalf("requests %d, status %s", len(runtime.requests), s.op.Status)
+	}
+	if len(s.codes) != 1 || s.codes[0] != "placement_unavailable" {
+		t.Fatalf("retry codes %v", s.codes)
 	}
 }

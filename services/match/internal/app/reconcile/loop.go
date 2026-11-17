@@ -33,6 +33,7 @@ type Loop struct {
 	applyTTL        time.Duration
 	applyStore      ApplyOperationStore
 	applyExecutor   *ApplyOperationExecutor
+	placer          Placer
 	runtimeInputs   RuntimeInputsProvider
 }
 

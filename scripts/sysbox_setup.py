@@ -5,11 +5,6 @@ items, conflict categories and the only safe actions. `prepare` and `enroll`
 re-run the same classification under the instance bootstrap lock and publish
 files atomically; an old report is never trusted.
 
-Remote worker hosts are declared in SYSBOX_WORKER_AGENT_IDS. `trust-worker`
-imports one worker's host public key without ever replacing a stored one, and
-`prepare` then updates the API configuration to name it. The API loads these
-keys only at startup.
-
 All secret material stays in the selected instance. Identity contents, keys,
 database credentials and full private configuration are never printed. Docker
 receives configuration and the enrollment token over stdin.
@@ -52,68 +47,16 @@ def archive(files: dict[str, tuple[bytes, int, int]]) -> bytes:
     return output.getvalue()
 
 
-def worker_agent_ids(value: str, local_agent_id: str) -> tuple[str, ...]:
-    """Remote worker hosts whose receipts the API must be able to verify."""
-    ids = [item for item in re.split(r'[,\s]+', value or '') if item]
-    if len(set(ids)) != len(ids) or local_agent_id in ids:
-        raise ValueError('worker agent IDs must be unique and differ from the local agent')
-    if any(not AGENT_ID_PATTERN.fullmatch(item) for item in ids):
-        raise ValueError('worker agent ID is not a valid identifier')
-    return tuple(sorted(ids))
-
-
-def configurations(env: dict[str, str], agent_id: str, workers: tuple[str, ...] = (),
-                   role: str = 'standalone') -> dict[str, bytes]:
+def configurations(env: dict[str, str], agent_id: str) -> dict[str, bytes]:
     api = yaml.safe_load((ROOT / 'deploy/config/sysbox/sysbox.yaml').read_text())
-    # Each host signs with its own key; the API loads exactly these at startup.
-    api['api']['execution_grant']['host_public_key_files'] = {
-        agent_id: '/etc/sysbox-api/host.pub', **{worker: f'/etc/sysbox-api/hosts/{worker}.pub' for worker in workers}}
+    api['api']['execution_grant']['host_public_key_files'] = {agent_id: '/etc/sysbox-api/host.pub'}
     host = yaml.safe_load((ROOT / 'deploy/config/sysbox/host.yaml').read_text())
     # The supervisor deliberately clears inherited environment before providers.
     host['state'] = {'backend': env['host_backend']}
     worker = yaml.safe_load((ROOT / 'deploy/config/sysbox/agent.yaml').read_text())
-    configs = {'api/sysbox.yaml': json.dumps(api).encode(),
-               'host/sysbox.yaml': json.dumps(host).encode(),
-               'worker/agent.yaml': json.dumps(worker).encode()}
-    if role == 'worker':
-        del configs['api/sysbox.yaml']
-    return configs
-
-
-def prepare_payload(configs: dict[str, bytes], issuer_public_key: bytes | None = None) -> bytes:
-    """Files `prepare` may publish. A worker also receives the issuer public key."""
-    files = {name: (data, 0o444 if name.startswith('worker/') else 0o600, 0) for name, data in configs.items()}
-    if issuer_public_key is not None:
-        files['authority/issuer.pub'] = (issuer_public_key, 0o444, 0)
-    return archive(files)
-
-
-def worker_settings(values: dict[str, str]) -> dict:
-    """A worker has no local API or database to derive defaults from."""
-    agent_id, api_url = values.get('SYSBOX_AGENT_ID') or '', values.get('SYSBOX_AGENT_API') or ''
-    backend = values.get('SYSBOX_AGENT_STATE_BACKEND') or ''
-    if not AGENT_ID_PATTERN.fullmatch(agent_id) or not API_URL_PATTERN.fullmatch(api_url) or not backend:
-        raise ValueError('a worker needs explicit SYSBOX_AGENT_ID, SYSBOX_AGENT_API and SYSBOX_AGENT_STATE_BACKEND')
-    if (values.get('SYSBOX_WORKER_AGENT_IDS') or '').strip():
-        raise ValueError('workers are declared on the control plane, not on a worker')
-    return {'agent_id': agent_id, 'api_url': api_url, 'backend': backend, 'workers': (),
-            'substrates': values.get('SYSBOX_AGENT_SUBSTRATES') or 'docker',
-            'token': values.get('SYSBOX_API_TOKEN') or '', 'role': 'worker'}
-
-
-def prior_api_config(report: dict, settings: dict) -> str | None:
-    """Digest of the API configuration this instance should hold right now.
-
-    Declaring more workers changes the expected configuration. The published
-    one is accepted as the starting point of an update only if it is exactly
-    what the same settings produce for the workers it already names; any other
-    difference stays a conflict.
-    """
-    applied, declared = set(report.get('api_workers', [])), set(settings['workers'])
-    if 'configuration_drift_api' not in report.get('conflicts', []) or not applied < declared:
-        return None
-    return digest(configurations({'host_backend': settings['backend']}, settings['agent_id'],
-                                 tuple(sorted(applied)))['api/sysbox.yaml'])
+    return {'api/sysbox.yaml': json.dumps(api).encode(),
+            'host/sysbox.yaml': json.dumps(host).encode(),
+            'worker/agent.yaml': json.dumps(worker).encode()}
 
 
 def validate_identity(identity: dict, agent_id: str, api_url: str) -> None:
@@ -153,24 +96,6 @@ EXPECTED_API_CONFIG_SHA256=${EXPECTED_API_CONFIG_SHA256:-}
 EXPECTED_HOST_CONFIG_SHA256=${EXPECTED_HOST_CONFIG_SHA256:-}
 EXPECTED_AGENT_CONFIG_SHA256=${EXPECTED_AGENT_CONFIG_SHA256:-}
 FAULT_AFTER=${SYSBOX_SETUP_FAULT_AFTER:-0}
-# Remote worker hosts (space-separated agent IDs) whose public keys the API loads.
-WORKER_IDS=${WORKER_IDS:-}
-PRIOR_API_CONFIG_SHA256=${PRIOR_API_CONFIG_SHA256:-}
-WORKER_KEY_ID=${WORKER_KEY_ID:-}
-
-# What this host holds. A worker generates its own host key and imports the
-# issuer public key; it never has the issuer private key or an API configuration.
-ROLE=${ROLE:-standalone}
-if [ "$ROLE" = worker ]; then
-  AUTHORITY_FILES='host.key host.pub issuer.pub'
-  DERIVED='host/host.key:authority/host.key:600 worker/issuer.pub:authority/issuer.pub:444 worker/host.pub:authority/host.pub:444'
-  CONFIGS='host/sysbox.yaml worker/agent.yaml'
-else
-  AUTHORITY_FILES='issuer.key host.key issuer.pub host.pub'
-  DERIVED='api/issuer.key:authority/issuer.key:600 host/host.key:authority/host.key:600 api/host.pub:authority/host.pub:444 worker/issuer.pub:authority/issuer.pub:444 worker/host.pub:authority/host.pub:444'
-  CONFIGS='api/sysbox.yaml host/sysbox.yaml worker/agent.yaml'
-fi
-AUTHORITY_TOTAL=$(set -- $AUTHORITY_FILES; echo $#)
 
 MUTATIONS=0
 stage=fresh
@@ -198,19 +123,16 @@ registration_unknown=0
 provenance=
 provenance_kind=
 any_output=0
-api_workers=
-api_update_pending=0
-worker_keys_missing=0
 
 add_missing() { missing=${missing:+$missing,}$1; }
 add_conflict() { conflicts=${conflicts:+$conflicts,}$1; }
-add_action() { case ",$actions," in *",$1,"*) ;; *) actions=${actions:+$actions,}$1 ;; esac; }
+add_action() { actions=${actions:+$actions,}$1; }
 prep_conflict() { prep_conflicts=$((prep_conflicts+1)); add_conflict "$1"; }
 prep_miss() { prep_missing=$((prep_missing+1)); add_missing "$1"; }
 
 report() {
-  printf 'SYSBOX_SETUP_REPORT stage=%s missing=%s conflicts=%s actions=%s idempotent=%s blocked=%s api_workers=%s\n' \
-    "$stage" "${missing:-none}" "${conflicts:-none}" "${actions:-none}" "$idempotent" "$blocked" "${api_workers:-none}"
+  printf 'SYSBOX_SETUP_REPORT stage=%s missing=%s conflicts=%s actions=%s idempotent=%s blocked=%s\n' \
+    "$stage" "${missing:-none}" "${conflicts:-none}" "${actions:-none}" "$idempotent" "$blocked"
 }
 
 mutate() {
@@ -290,21 +212,15 @@ classify() {
   derived_missing=0; config_missing=0; any_prepare=0
   identity_complete=0; identity_partial=0; identity_none=0; registration_unknown=0
   provenance=; provenance_kind=
-  api_workers=; api_update_pending=0; worker_keys_missing=0
 
-  for name in $AUTHORITY_FILES; do
+  for name in issuer.key host.key issuer.pub host.pub; do
     path=$SETUP/authority/$name
     if is_link "$path"; then prep_conflict "unsafe_symlink_authority_$name"; continue; fi
     if [ -e "$path" ]; then authority_count=$((authority_count+1)); fi
   done
-  if [ "$authority_count" -eq "$AUTHORITY_TOTAL" ]; then authority_complete=1; fi
+  if [ "$authority_count" -eq 4 ]; then authority_complete=1; fi
   if [ "$authority_count" -gt 0 ]; then any_prepare=1; fi
-  if [ "$authority_count" -gt 0 ] && [ "$authority_count" -lt "$AUTHORITY_TOTAL" ]; then prep_conflict authority_incomplete; fi
-  # Control-plane material on a host being set up as a worker is never removed
-  # or reused; the instance was initialized for another role.
-  if [ "$ROLE" = worker ] && { [ -e "$SETUP/authority/issuer.key" ] || [ -e "$SETUP/api" ]; }; then
-    prep_conflict role_mismatch
-  fi
+  if [ "$authority_count" -gt 0 ] && [ "$authority_count" -lt 4 ]; then prep_conflict authority_incomplete; fi
   for directory in "$SETUP/api" "$SETUP/host" "$SETUP/worker" "$SETUP/authority" "$SETUP/enrollment" "$AGENT_HOME"; do
     if is_link "$directory"; then prep_conflict unsafe_symlink_directory; fi
   done
@@ -322,10 +238,11 @@ classify() {
       prep_miss "derived_$label"
     fi
   }
-  for pair in $DERIVED; do
-    target=${pair%%:*}; rest=${pair#*:}
-    check_pair "$SETUP/$target" "$SETUP/${rest%%:*}" "${rest##*:}" "$(printf %s "$target" | tr /. __)"
-  done
+  check_pair "$SETUP/api/issuer.key" "$SETUP/authority/issuer.key" 600 api_issuer_key
+  check_pair "$SETUP/host/host.key" "$SETUP/authority/host.key" 600 host_host_key
+  check_pair "$SETUP/api/host.pub" "$SETUP/authority/host.pub" 444 api_host_pub
+  check_pair "$SETUP/worker/issuer.pub" "$SETUP/authority/issuer.pub" 444 worker_issuer_pub
+  check_pair "$SETUP/worker/host.pub" "$SETUP/authority/host.pub" 444 worker_host_pub
 
   check_config() { # path mode expected label
     p=$1; mode=$2; expected=$3; label=$4
@@ -338,46 +255,9 @@ classify() {
     if [ -z "$expected" ]; then prep_conflict "unverifiable_config_$label"; return; fi
     [ "$(sha_of "$p")" = "$expected" ] || prep_conflict "configuration_drift_$label"
   }
-  api_config=$SETUP/api/sysbox.yaml
-  if [ "$ROLE" = worker ]; then
-    :
-  elif [ -f "$api_config" ] && ! is_link "$api_config" && [ -n "$PRIOR_API_CONFIG_SHA256" ] \
-     && [ "$PRIOR_API_CONFIG_SHA256" != "$EXPECTED_API_CONFIG_SHA256" ] \
-     && [ "$(sha_of "$api_config")" = "$PRIOR_API_CONFIG_SHA256" ]; then
-    # Byte-identical to what these settings produce for the workers it already
-    # names: the starting point of an update, not drift.
-    any_prepare=1
-    [ "$(perm_of "$api_config")" = 600 ] || prep_conflict permission_mismatch_api
-    api_update_pending=1; add_missing config_api_workers; add_action prepare
-  else
-    check_config "$api_config" 600 "$EXPECTED_API_CONFIG_SHA256" api
-  fi
+  check_config "$SETUP/api/sysbox.yaml" 600 "$EXPECTED_API_CONFIG_SHA256" api
   check_config "$SETUP/host/sysbox.yaml" 600 "$EXPECTED_HOST_CONFIG_SHA256" host
   check_config "$SETUP/worker/agent.yaml" 444 "$EXPECTED_AGENT_CONFIG_SHA256" worker
-
-  # Worker keys. A binding the published configuration already names can be
-  # neither dropped nor left without its key: the API would trust a host it was
-  # not told about, or refuse to start.
-  if [ "$ROLE" != worker ] && [ -f "$api_config" ] && ! is_link "$api_config"; then
-    for id in $(grep -o '"/etc/sysbox-api/hosts/[A-Za-z0-9._-]*\.pub"' "$api_config" | sed 's#.*/hosts/##; s#\.pub"$##' | sort -u); do
-      api_workers=${api_workers:+$api_workers,}$id
-      case " $WORKER_IDS " in *" $id "*) ;; *) prep_conflict "trusted_worker_undeclared_$id" ;; esac
-    done
-  fi
-  if is_link "$SETUP/api/hosts"; then prep_conflict unsafe_symlink_worker_keys; fi
-  for id in $WORKER_IDS; do
-    key=$SETUP/api/hosts/$id.pub
-    if is_link "$key"; then prep_conflict "unsafe_symlink_worker_key_$id"; continue; fi
-    if [ ! -e "$key" ]; then
-      case ",$api_workers," in
-        *",$id,"*) prep_conflict "worker_key_missing_$id" ;;
-        *) worker_keys_missing=1; add_missing "worker_key_$id" ;;
-      esac
-      add_action trust_worker
-    elif [ "$(wc -c < "$key")" -ne 32 ] || [ "$(perm_of "$key")" != 444 ]; then
-      prep_conflict "worker_key_invalid_$id"
-    fi
-  done
 
   marker=$SETUP/prepared
   if is_link "$marker"; then prep_conflict unsafe_symlink_prepared; fi
@@ -475,18 +355,15 @@ classify() {
   else
     stage=prepare_incomplete; add_action prepare
   fi
-  if [ "$api_update_pending" = 1 ] || [ "$worker_keys_missing" = 1 ]; then idempotent=false; fi
 }
 
 verify_prepare() { # marker_required yes|no
   bad=0
-  for pair in $DERIVED; do
+  for pair in api/issuer.key:authority/issuer.key:600 host/host.key:authority/host.key:600 api/host.pub:authority/host.pub:444 worker/issuer.pub:authority/issuer.pub:444 worker/host.pub:authority/host.pub:444; do
     t=${pair%%:*}; rest=${pair#*:}; s=${rest%%:*}; mode=${rest##*:}
     [ -f "$SETUP/$t" ] && [ "$(sha_of "$SETUP/$t")" = "$(sha_of "$SETUP/$s")" ] && [ "$(perm_of "$SETUP/$t")" = "$mode" ] || bad=1
   done
-  if [ "$ROLE" != worker ]; then
-    [ "$(sha_of "$SETUP/api/sysbox.yaml")" = "$EXPECTED_API_CONFIG_SHA256" ] && [ "$(perm_of "$SETUP/api/sysbox.yaml")" = 600 ] || bad=1
-  fi
+  [ "$(sha_of "$SETUP/api/sysbox.yaml")" = "$EXPECTED_API_CONFIG_SHA256" ] && [ "$(perm_of "$SETUP/api/sysbox.yaml")" = 600 ] || bad=1
   [ "$(sha_of "$SETUP/host/sysbox.yaml")" = "$EXPECTED_HOST_CONFIG_SHA256" ] && [ "$(perm_of "$SETUP/host/sysbox.yaml")" = 600 ] || bad=1
   [ "$(sha_of "$SETUP/worker/agent.yaml")" = "$EXPECTED_AGENT_CONFIG_SHA256" ] && [ "$(perm_of "$SETUP/worker/agent.yaml")" = 444 ] || bad=1
   [ "$1" = no ] || { [ -f "$SETUP/prepared" ] || bad=1; }
@@ -495,53 +372,12 @@ verify_prepare() { # marker_required yes|no
 
 # ---- execution --------------------------------------------------------------
 
-# A worker's authority holds a locally generated host key pair and the imported
-# issuer public key. It is assembled aside and published by one rename.
-create_worker_authority() { # imported issuer public key
-  generated=$SETUP/.authority-generated; staging=$SETUP/.authority-staging
-  # Neither directory is ever referenced; an interrupted run's leftovers are discarded.
-  rm -rf "$generated" "$staging"
-  if ! "$SYSBOX_BIN" init --authority-dir "$generated" >/dev/null; then
-    rm -rf "$generated"
-    add_conflict authority_init_failed; stage=conflict; blocked=true; report; exit 1
-  fi
-  install -d -o "$OWNER_UID" -g "$OWNER_GID" -m 700 "$staging"
-  cp -p "$generated/host.key" "$generated/host.pub" "$staging/"
-  cp "$1" "$staging/issuer.pub"
-  chmod 644 "$staging/issuer.pub"
-  chown "$OWNER_UID:$OWNER_GID" "$staging/host.key" "$staging/host.pub" "$staging/issuer.pub"
-  # The issuer key pair generated alongside is never used on a worker.
-  rm -rf "$generated"
-  sync_dir "$staging"
-  mv "$staging" "$SETUP/authority"
-  sync_dir "$SETUP"
-}
-
 action_prepare() {
   if [ "$blocked" = true ] || [ "$stage" = registration_unknown ]; then report; exit 1; fi
-  payload_dir=
-  if [ "$PAYLOAD" = config ]; then
-    payload_dir=$(mktemp -d)
-    trap 'rm -rf "$payload_dir"' EXIT
-    if ! tar -xpf - -C "$payload_dir"; then
-      add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
-    fi
-  fi
-  if [ "$ROLE" = worker ]; then
-    imported=${payload_dir:-/nonexistent}/authority/issuer.pub
-    if [ -f "$SETUP/authority/issuer.pub" ]; then
-      # The issuer this host already trusts is never swapped for another.
-      if [ -f "$imported" ] && [ "$(sha_of "$imported")" != "$(sha_of "$SETUP/authority/issuer.pub")" ]; then
-        add_conflict issuer_public_key_conflict; stage=conflict; blocked=true; report; exit 1
-      fi
-    elif [ ! -f "$imported" ] || [ "$(wc -c < "$imported")" -ne 32 ]; then
-      add_conflict issuer_public_key_missing; stage=conflict; blocked=true; report; exit 1
-    fi
-  fi
-  if [ "$prep_missing" -eq 0 ] && [ "$prep_conflicts" -eq 0 ] && [ "$marker_exists" = 1 ] && [ "$api_update_pending" = 0 ]; then
+  if [ "$prep_missing" -eq 0 ] && [ "$prep_conflicts" -eq 0 ] && [ "$marker_exists" = 1 ]; then
     idempotent=true; stage=prepared; report; exit 0
   fi
-  if [ "$ROLE" != worker ]; then ensure_dir "$SETUP/api" 700 "$OWNER_UID" "$OWNER_GID" api; fi
+  ensure_dir "$SETUP/api" 700 "$OWNER_UID" "$OWNER_GID" api
   ensure_dir "$SETUP/host" 700 "$OWNER_UID" "$OWNER_GID" host
   ensure_dir "$SETUP/worker" 755 "$OWNER_UID" "$OWNER_GID" worker
   ensure_dir "$HOST_HOME" 700 "$OWNER_UID" "$OWNER_GID" host_home
@@ -551,35 +387,34 @@ action_prepare() {
   if [ "$prep_conflicts" -gt 0 ]; then stage=conflict; blocked=true; report; exit 1; fi
 
   if [ "$authority_count" -eq 0 ]; then
-    if [ "$ROLE" = worker ]; then
-      create_worker_authority "$imported"
-    elif ! "$SYSBOX_BIN" init --authority-dir "$SETUP/authority" >/dev/null; then
+    if ! "$SYSBOX_BIN" init --authority-dir "$SETUP/authority" >/dev/null; then
       add_conflict authority_init_failed; stage=conflict; blocked=true; report; exit 1
     fi
     mutate
     authority_count=0
-    for name in $AUTHORITY_FILES; do
+    for name in issuer.key host.key issuer.pub host.pub; do
       if [ -f "$SETUP/authority/$name" ]; then authority_count=$((authority_count+1)); fi
     done
-    if [ "$authority_count" -ne "$AUTHORITY_TOTAL" ]; then add_conflict authority_incomplete; stage=conflict; blocked=true; report; exit 1; fi
+    if [ "$authority_count" -ne 4 ]; then add_conflict authority_incomplete; stage=conflict; blocked=true; report; exit 1; fi
     authority_complete=1
   elif [ "$authority_complete" -eq 0 ]; then
     add_conflict authority_incomplete; stage=conflict; blocked=true; report; exit 1
   fi
 
-  for pair in $DERIVED; do
+  for pair in api/issuer.key:authority/issuer.key:600 host/host.key:authority/host.key:600 api/host.pub:authority/host.pub:444 worker/issuer.pub:authority/issuer.pub:444 worker/host.pub:authority/host.pub:444; do
     t=${pair%%:*}; rest=${pair#*:}; s=${rest%%:*}; mode=${rest##*:}
     [ -e "$SETUP/$t" ] || publish "$SETUP/$s" "$SETUP/$t" "$mode" "$OWNER_UID" "$OWNER_GID"
   done
 
-  if [ -z "$payload_dir" ]; then
+  if [ "$PAYLOAD" != config ]; then
     add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
   fi
-  for name in $CONFIGS; do
-    # A configuration naming an absent key would stop the API. Everything else,
-    # including the issuer public key a worker needs first, is still published.
-    if [ "$name" = api/sysbox.yaml ] && [ "$worker_keys_missing" = 1 ]; then continue; fi
-    if [ ! -e "$SETUP/$name" ] || { [ "$name" = api/sysbox.yaml ] && [ "$api_update_pending" = 1 ]; }; then
+  payload_dir=$(mktemp -d)
+  if ! tar -xpf - -C "$payload_dir"; then
+    add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
+  fi
+  for name in api/sysbox.yaml host/sysbox.yaml worker/agent.yaml; do
+    if [ ! -e "$SETUP/$name" ]; then
       if [ ! -f "$payload_dir/$name" ]; then
         add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
       fi
@@ -589,8 +424,6 @@ action_prepare() {
   done
   rm -rf "$payload_dir"
 
-  if [ "$worker_keys_missing" = 1 ]; then classify; report; exit 1; fi
-
   if ! verify_prepare no; then
     add_conflict verification_failed; stage=conflict; blocked=true; report; exit 1
   fi
@@ -598,40 +431,7 @@ action_prepare() {
   if ! verify_prepare yes; then
     add_conflict verification_failed; stage=conflict; blocked=true; report; exit 1
   fi
-  if [ "$api_update_pending" = 1 ]; then
-    # Report what the instance is now, not what it was before the update.
-    classify; report
-    if [ "$blocked" = true ]; then exit 1; fi
-    exit 0
-  fi
   stage=prepared; idempotent=true; report; exit 0
-}
-
-# Import one declared worker's host public key. A stored key is never replaced:
-# rotating a host key is a separate, deliberate operation.
-action_trust_worker() {
-  refuse() { add_conflict "$1"; stage=conflict; blocked=true; report; exit 1; }
-  [ "$ROLE" != worker ] || refuse role_mismatch
-  case " $WORKER_IDS " in *" $WORKER_KEY_ID "*) ;; *) refuse worker_not_declared ;; esac
-  [ -n "$WORKER_KEY_ID" ] || refuse worker_not_declared
-  hosts=$SETUP/api/hosts
-  target=$hosts/$WORKER_KEY_ID.pub
-  if is_link "$SETUP/api" || is_link "$hosts" || is_link "$target"; then refuse unsafe_symlink_worker_keys; fi
-  incoming=$(mktemp)
-  head -c 33 > "$incoming"
-  if [ "$(wc -c < "$incoming")" -ne 32 ]; then rm -f "$incoming"; refuse worker_key_invalid; fi
-  if [ -e "$target" ]; then
-    same=0
-    if [ "$(sha_of "$incoming")" = "$(sha_of "$target")" ]; then same=1; fi
-    rm -f "$incoming"
-    if [ "$same" = 0 ]; then refuse worker_key_conflict; fi
-    report; exit 0
-  fi
-  ensure_dir "$SETUP/api" 700 "$OWNER_UID" "$OWNER_GID" api
-  ensure_dir "$hosts" 700 "$OWNER_UID" "$OWNER_GID" worker_keys
-  publish "$incoming" "$target" 444 "$OWNER_UID" "$OWNER_GID"
-  rm -f "$incoming"
-  classify; report; exit 0
 }
 
 install_identity_copy() { # source
@@ -746,7 +546,6 @@ case "$ACTION" in
     ;;
   prepare) action_prepare ;;
   enroll) action_enroll ;;
-  trust-worker) action_trust_worker ;;
   *) echo 'unknown setup action' >&2; exit 2 ;;
 esac
 '''
@@ -773,8 +572,7 @@ def parse_report(output: str) -> dict:
             raise ValueError('unknown setup stage')
         return {'stage': fields['stage'], 'missing': split_list(fields['missing']),
                 'conflicts': split_list(fields['conflicts']), 'actions': split_list(fields['actions']),
-                'idempotent': fields['idempotent'] == 'true', 'blocked': fields['blocked'] == 'true',
-                'api_workers': split_list(fields.get('api_workers', 'none'))}
+                'idempotent': fields['idempotent'] == 'true', 'blocked': fields['blocked'] == 'true'}
     raise ValueError('setup step produced no report')
 
 
@@ -787,8 +585,6 @@ def resolved_settings(ctx, cfg: dict) -> dict:
     # privately: this output contains secrets and must never be logged.
     resolved = run(ctx, 'config', '--environment', capture_output=True).stdout
     settings = dict(line.split('=', 1) for line in resolved.splitlines() if '=' in line)
-    if ctx.role == 'worker':
-        return worker_settings(settings)
     api_service = cfg['services']['sysbox-api']
     agent_id = settings.get('SYSBOX_AGENT_ID') or 'local-docker'
     port = api_service['ports'][0]['published']
@@ -803,18 +599,15 @@ def resolved_settings(ctx, cfg: dict) -> dict:
     if not API_URL_PATTERN.fullmatch(api_url):
         raise ValueError('SYSBOX_AGENT_API must be an explicit HTTP(S) origin')
     return {'agent_id': agent_id, 'api_url': api_url, 'backend': backend,
-            'workers': worker_agent_ids(settings.get('SYSBOX_WORKER_AGENT_IDS') or '', agent_id),
             'substrates': settings.get('SYSBOX_AGENT_SUBSTRATES') or 'docker',
             'token': api_service['environment'].get('SYSBOX_API_TOKEN', '')}
 
 
 def step_environment(action: str, settings: dict, configs: dict[str, bytes], *, allow_register: bool,
-                     payload: str, identity_source: str = '', fault_after: int = 0,
-                     worker_key_id: str = '', prior_api_config: str = '') -> dict[str, str]:
+                     payload: str, identity_source: str = '', fault_after: int = 0) -> dict[str, str]:
     expected = {name: digest(data) for name, data in configs.items()}
     return {
         'ACTION': action,
-        'ROLE': settings.get('role', 'standalone'),
         'PAYLOAD': payload,
         'ALLOW_REGISTER': '1' if allow_register else '0',
         'AGENT_ID': settings['agent_id'],
@@ -822,14 +615,11 @@ def step_environment(action: str, settings: dict, configs: dict[str, bytes], *, 
         'AGENT_ID_RE': re.escape(settings['agent_id']),
         'API_URL_RE': re.escape(settings['api_url']),
         'SUBSTRATES': settings['substrates'],
-        'EXPECTED_API_CONFIG_SHA256': expected.get('api/sysbox.yaml', ''),
+        'EXPECTED_API_CONFIG_SHA256': expected['api/sysbox.yaml'],
         'EXPECTED_HOST_CONFIG_SHA256': expected['host/sysbox.yaml'],
         'EXPECTED_AGENT_CONFIG_SHA256': expected['worker/agent.yaml'],
         'IDENTITY_SOURCE': identity_source,
         'SYSBOX_SETUP_FAULT_AFTER': str(fault_after),
-        'WORKER_IDS': ' '.join(settings['workers']),
-        'WORKER_KEY_ID': worker_key_id,
-        'PRIOR_API_CONFIG_SHA256': prior_api_config,
     }
 
 
@@ -859,27 +649,10 @@ def read_only_mounts(ctx) -> dict[str, str]:
             if (ctx.data_root / name).exists()}
 
 
-def run_step(ctx, image: str, action: str, settings: dict, **kwargs) -> dict:
-    """Run one step; resume a worker update from the configuration already published.
-
-    A step that sees an API configuration differing from the expected one blocks
-    before writing anything. When that configuration is what these settings
-    produce for a subset of the declared workers, the step runs again knowing
-    its digest, and re-verifies it under the instance lock.
-    """
-    report = execute_step(ctx, image, action, settings, **kwargs)
-    prior = prior_api_config(report, settings)
-    if prior is None:
-        return report
-    return execute_step(ctx, image, action, settings, prior_api_config=prior, **kwargs)
-
-
-def execute_step(ctx, image: str, action: str, settings: dict, *, payload: bytes = b'', payload_kind: str = 'none',
-                 allow_register: bool = False, identity: Path | None = None, network: str = 'none',
-                 check_only: bool = False, fault_after: int = 0, worker_key_id: str = '',
-                 prior_api_config: str = '') -> dict:
-    configs = configurations({'host_backend': settings['backend']}, settings['agent_id'], settings['workers'],
-                             settings.get('role', 'standalone'))
+def run_step(ctx, image: str, action: str, settings: dict, *, payload: bytes = b'', payload_kind: str = 'none',
+             allow_register: bool = False, identity: Path | None = None, network: str = 'none',
+             check_only: bool = False, fault_after: int = 0) -> dict:
+    configs = configurations({'host_backend': settings['backend']}, settings['agent_id'])
     mounts = {'sysbox-security': '/setup', 'sysbox': '/var/lib/sysbox',
               'sysbox-host': '/var/lib/sysbox-host', 'sysbox-agent': '/var/lib/sysbox-agent',
               'sysbox-socket': '/run/sysbox-host'}
@@ -898,8 +671,7 @@ def execute_step(ctx, image: str, action: str, settings: dict, *, payload: bytes
         environment = step_environment(action, settings, configs, allow_register=allow_register,
                                        payload=payload_kind,
                                        identity_source='/input/identity.json' if temporary else '',
-                                       fault_after=fault_after, worker_key_id=worker_key_id,
-                                       prior_api_config=prior_api_config)
+                                       fault_after=fault_after)
         command = container_command(ctx, image, mounts, environment, network=network, identity_file=temporary,
                                     read_only=check_only)
         result = subprocess.run(command, input=payload, stdout=subprocess.PIPE,
@@ -918,23 +690,9 @@ def execute_step(ctx, image: str, action: str, settings: dict, *, payload: bytes
     return report
 
 
-def read_public_key(path: Path) -> bytes:
-    """A raw Ed25519 public key handed over from another host."""
-    if path.is_symlink() or not path.is_file():
-        raise ValueError('public key must be a regular file')
-    key = path.read_bytes()
-    if len(key) != 32:
-        raise ValueError('public key must be a raw 32-byte Ed25519 key')
-    return key
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'prepare', 'enroll', 'trust-worker'])
-    parser.add_argument('--agent-id', help='trust-worker: a worker declared in SYSBOX_WORKER_AGENT_IDS')
-    parser.add_argument('--host-public-key', type=Path, help='trust-worker: raw public key generated on that worker')
-    parser.add_argument('--issuer-public-key', type=Path,
-                        help='prepare on a worker: issuer public key from the control plane')
+    parser.add_argument('action', choices=['check', 'prepare', 'enroll'])
     parser.add_argument('--env-file', type=Path, default=ROOT / '.env')
     parser.add_argument('--project', help='Compose project override; defaults to the environment file')
     parser.add_argument('--identity', type=Path, help='explicit previously enrolled identity; never rotated')
@@ -942,8 +700,7 @@ def main():
     try:
         ctx = resolve_instance(project=args.project, env_file=args.env_file, caller_cwd=Path.cwd(), environ=os.environ)
         cfg = json.loads(run(ctx, 'config', '--format', 'json', capture_output=True).stdout)
-        worker = ctx.role == 'worker'
-        image = cfg['services']['sysbox-host' if worker else 'sysbox-api']['image']
+        image = cfg['services']['sysbox-api']['image']
         settings = resolved_settings(ctx, cfg)
         identity = None
         if args.identity:
@@ -955,40 +712,17 @@ def main():
             report = run_step(ctx, image, 'check', settings, identity=args.identity, check_only=True)
             print(json.dumps(report, indent=2))
             return 1 if report['blocked'] else 0
-        if args.action == 'trust-worker':
-            if worker or args.identity or not args.agent_id or not args.host_public_key:
-                raise ValueError('trust-worker runs on the control plane with --agent-id and --host-public-key')
-            if args.agent_id not in settings['workers']:
-                raise ValueError('declare the worker in SYSBOX_WORKER_AGENT_IDS first')
-            report = run_step(ctx, image, 'trust-worker', settings, payload=read_public_key(args.host_public_key),
-                              payload_kind='worker_key', worker_key_id=args.agent_id)
-            print(json.dumps(report, indent=2))
-            if report['exit_code'] != 0:
-                raise SystemExit(1)
-            print('Stored the worker host public key; run prepare, then restart sysbox-api to load it.')
-            return 0
-        if args.agent_id or args.host_public_key:
-            raise ValueError('--agent-id and --host-public-key apply to trust-worker only')
         if args.action == 'prepare':
             if args.identity:
                 raise ValueError('--identity applies to enroll, not prepare')
-            if args.issuer_public_key and not worker:
-                raise ValueError('--issuer-public-key applies to a worker; the control plane generates its own')
-            issuer = read_public_key(args.issuer_public_key) if args.issuer_public_key else None
-            payload = prepare_payload(configurations({'host_backend': settings['backend']}, settings['agent_id'],
-                                                     settings['workers'], settings.get('role', 'standalone')), issuer)
+            payload = archive({name: (data, 0o444 if name.startswith('worker/') else 0o600, 0)
+                               for name, data in configurations({'host_backend': settings['backend']}, settings['agent_id']).items()})
             report = run_step(ctx, image, 'prepare', settings, payload=payload, payload_kind='config')
             print(json.dumps(report, indent=2))
             if report['blocked'] or report['exit_code'] != 0:
                 raise SystemExit(1)
-            if worker:
-                print(f'Prepared worker host. Hand {ctx.data_root}/sysbox-security/worker/host.pub to the control '
-                      'plane (trust-worker), then enroll.')
-            else:
-                print('Prepared signed-host configuration; start sysbox-api, then enroll.')
+            print('Prepared signed-host configuration; start sysbox-api, then enroll.')
             return 0
-        if args.issuer_public_key:
-            raise ValueError('--issuer-public-key applies to prepare only')
         source_label = 'explicit identity' if identity else 'host enrollment'
         if identity:
             payload, payload_kind, allow_register, network = b'', 'identity', False, 'none'

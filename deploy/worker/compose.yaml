@@ -1,4 +1,6 @@
-# Worker 宿主栈：只运行执行宿主需要的服务，不含控制面、数据库或入口。
+# Worker 宿主栈：一台执行宿主，带自己的一套完整 Sysbox，不含 sysfield 控制面、
+# 比赛数据库或入口。控制面经管理地址访问本机的 Sysbox API、接入网关、子网库存和
+# 观测只读服务，并自己决定把哪些环境放在这台 worker 上。
 #
 # 在环境文件中设置 SYSFIELD_NODE_ROLE=worker 后，仓库的 Compose 入口选择本文件：
 #   python3 scripts/compose.py --env-file /private/worker.env -- up -d
@@ -6,7 +8,8 @@
 # 服务定义与 deploy/compose.yaml 中的同名服务保持一致，由
 # tests/python/test_sysbox_setup_worker_role.py 逐字段核对；改动时两处一起改。
 # 后端服务使用发布镜像（SYSFIELD_IMAGE），worker 不从源码构建。
-# 本文件不引用任何控制面秘密。登记步骤见 docs/distributed-runtime.md。
+# 本文件不引用任何控制面秘密；SYSBOX_API_TOKEN 是本机 Sysbox 自己的令牌，由运维
+# 填入控制面的 worker 清单。加入步骤见 docs/distributed-runtime.md。
 x-logging: &bounded-logs
   driver: json-file
   options:
@@ -58,6 +61,53 @@ services:
       - "${SYSFIELD_INVENTORY_HOST_ADDR:?set the management address}:${SYSFIELD_INVENTORY_HOST_PORT:-39892}:39892"
     restart: unless-stopped
 
+  # 本机的一套完整 Sysbox：状态库、API、特权 host-supervisor 和通信 agent 都在这台
+  # 宿主上，不与控制面或其他 worker 共享数据库、签名密钥或 agent 注册。
+  sysbox-postgres:
+    logging: *bounded-logs
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SYSBOX_POSTGRES_DATABASE:-sysbox}
+      POSTGRES_USER: ${SYSBOX_POSTGRES_USERNAME:-sysbox}
+      POSTGRES_PASSWORD: ${SYSBOX_POSTGRES_PASSWORD:-change-me}
+    ports:
+      - "${SYSBOX_POSTGRES_HOST_ADDR:-127.0.0.1}:${SYSBOX_POSTGRES_HOST_PORT:-35432}:5432"
+    volumes:
+      - sysbox-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  sysbox-api:
+    logging: *bounded-logs
+    healthcheck:
+      test: ["CMD-SHELL", 'curl -fsS -H "Authorization: Bearer $$SYSBOX_API_TOKEN" http://127.0.0.1:9876/v1/health >/dev/null']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
+    restart: unless-stopped
+    depends_on:
+      sysbox-postgres:
+        condition: service_healthy
+    ports:
+      # 控制面是唯一的调用方：只发布在运维指定的管理地址上，不监听所有接口。
+      - "${SYSBOX_API_HOST_ADDR:?set the management address}:${SYSBOX_API_HOST_PORT:-39876}:9876"
+    volumes:
+      # API-owned workspaces and control-plane metadata.
+      - ${SYSFIELD_DATA_DIR:?use the instance launcher or set an absolute instance data root}/sysbox:/var/lib/sysbox
+      # Shared artifact cache metadata. Execution agents mount the same path.
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/cache/sysbox:/var/cache/sysbox
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-security/api:/etc/sysbox-api:ro
+    environment:
+      SYSBOX_CONFIG: /etc/sysbox-api/sysbox.yaml
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
+      SYSBOX_STATE_BACKEND: ${SYSBOX_STATE_BACKEND:-postgres://${SYSBOX_POSTGRES_USERNAME:-sysbox}:${SYSBOX_POSTGRES_PASSWORD:-change-me}@sysbox-postgres:5432/${SYSBOX_POSTGRES_DATABASE:-sysbox}?sslmode=disable&topology={topology}}
+      PATH: /opt/sysbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
   # Privileged execution is isolated from the unprivileged communication worker.
   sysbox-host:
     image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
@@ -69,6 +119,9 @@ services:
     pid: host
     entrypoint: ["sysbox"]
     command: ["host-supervisor", "--identity", "/etc/sysbox-host/identity.json", "--config", "/etc/sysbox-host/sysbox.yaml"]
+    depends_on:
+      sysbox-api:
+        condition: service_started
     volumes:
       - ${SYSBOX_HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - ${SYSBOX_HOST_NETNS_DIR:-/var/run/netns}:/var/run/netns:rshared
@@ -186,3 +239,6 @@ services:
     ports:
       - "${SYSFIELD_OBSERVATION_LINK_HOST_ADDR:?set the management address}:${SYSFIELD_OBSERVATION_LINK_HOST_PORT:-39883}:39883"
     restart: unless-stopped
+
+volumes:
+  sysbox-postgres-data:

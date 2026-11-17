@@ -154,22 +154,25 @@ def test_root_runner_wraps_commands_for_the_namespace_helper(tmp_path):
 
 # ── derived settings ─────────────────────────────────────────────────────────
 
-SECRETS = {"worker-a": WorkerSecrets("a" * 64, "b" * 64, "e" * 64), "worker-b": WorkerSecrets("c" * 64, "d" * 64, "f" * 64)}
+SECRETS = {"worker-a": WorkerSecrets("a" * 64, "b" * 64, "e" * 64, "g" * 48, "i" * 32),
+           "worker-b": WorkerSecrets("c" * 64, "d" * 64, "f" * 64, "h" * 48, "j" * 32)}
 
 
-def test_control_plane_is_told_every_workers_gateway_and_inventory(tmp_path):
+def test_control_plane_is_told_every_workers_sysbox_gateway_and_inventory(tmp_path):
     lab = LabConfig.load(lab_file(tmp_path))
-    env = control_environment(lab, SECRETS, backend_image="be:1", web_image="web:1", sysbox_token="t", sysbox_db_password="p")
+    env = control_environment(lab, SECRETS, backend_image="be:1", web_image="web:1")
+    # Each worker runs its own Sysbox; the control plane places topologies on them by name.
+    assert json.loads(env["SYSFIELD_SYSBOX_WORKERS_JSON"]) == {
+        "worker-a": {"url": "http://10.203.254.2:39876", "token": "g" * 48},
+        "worker-b": {"url": "http://10.203.254.3:39876", "token": "h" * 48}}
     assert json.loads(env["SYSFIELD_GATEWAYS_JSON"]) == {
         "worker-a": {"id": "gateway-worker-a", "url": "http://10.203.254.2:39881", "control_token": "a" * 64},
         "worker-b": {"id": "gateway-worker-b", "url": "http://10.203.254.3:39881", "control_token": "c" * 64}}
     assert json.loads(env["SYSFIELD_SUBNET_INVENTORY_URLS"]) == [
         "http://10.203.254.2:39892/network-subnets", "http://10.203.254.3:39892/network-subnets"]
-    assert env["SYSBOX_WORKER_AGENT_IDS"] == "worker-a,worker-b"
-    # Workers reach the Sysbox API and its database on the management address only.
-    assert env["SYSBOX_API_HOST_ADDR"] == env["SYSBOX_POSTGRES_HOST_ADDR"] == "10.203.254.1"
-    # The control plane is not an execution host in this layout.
+    # The control plane is not an execution host in this layout and runs no Sysbox.
     assert env["COMPOSE_PROFILES"] == ""
+    assert not [name for name in env if name.startswith("SYSBOX_")]
     assert env["SYSFIELD_IMAGE"] == "be:1" and env["SYSFIELD_WEB_IMAGE"] == "web:1"
     # Each worker's archive is read over its own link, and its consumer reaches the gateway.
     assert json.loads(env["SYSFIELD_OBSERVATION_WORKERS_JSON"]) == {
@@ -178,22 +181,26 @@ def test_control_plane_is_told_every_workers_gateway_and_inventory(tmp_path):
     assert env["SYSFIELD_GATEWAY_HOST_ADDR"] == "10.203.254.1"
 
 
-def test_worker_settings_hold_only_what_a_worker_needs(tmp_path):
+def test_worker_settings_describe_one_host_with_its_own_sysbox(tmp_path):
     lab = LabConfig.load(lab_file(tmp_path))
     text = worker_environment(lab.workers[0], lab, SECRETS["worker-a"], sysbox_image="sb:1", backend_image="be:1",
-                              tetragon_image="tg:1", sysbox_api_port=41000, sysbox_db_port=41001,
-                              sysbox_db_password="p", observation_volume_id="vol", gateway_port=41002)
+                              tetragon_image="tg:1", observation_volume_id="vol", gateway_port=41002)
     values = dict(line.split("=", 1) for line in text.splitlines())
     assert values["SYSFIELD_NODE_ROLE"] == "worker" and values["SYSBOX_AGENT_ID"] == "worker-a"
-    assert values["SYSBOX_AGENT_API"] == "http://10.203.254.1:41000"
-    assert values["SYSBOX_AGENT_STATE_BACKEND"].startswith("postgres://sysbox:p@10.203.254.1:41001/")
+    # Its Sysbox API listens on its own management address, with its own token and database.
+    assert values["SYSBOX_API_HOST_ADDR"] == "10.203.254.2"
+    assert values["SYSBOX_AGENT_API"] == "http://10.203.254.2:39876"
+    assert values["SYSBOX_API_TOKEN"] == "g" * 48 and values["SYSBOX_POSTGRES_PASSWORD"] == "i" * 32
+    assert "SYSBOX_AGENT_STATE_BACKEND" not in values and "SYSBOX_POSTGRES_HOST_ADDR" not in values
     assert values["SYSFIELD_WG_LISTEN_ADDR"] == "10.203.254.2:39881"
     assert values["SYSFIELD_WG_CONTROL_TOKEN"] == "a" * 64 and values["SYSFIELD_OBS_VOLUME_ID"] == "vol"
     assert values["SYSFIELD_OBSERVATION_LINK_TOKEN"] == "e" * 64
     assert values["SYSFIELD_OBSERVATION_LINK_HOST_ADDR"] == "10.203.254.2"
     assert values["SYSFIELD_OBSERVATION_INGEST_URL"] == "http://10.203.254.1:41002/internal/observation-ingest"
-    for forbidden in ("SYSBOX_API_TOKEN", "SYSFIELD_MASTER_KEY", "SYSFIELD_DATABASE_URL", "SYSFIELD_POSTGRES_PASSWORD"):
+    # Nothing of the control plane, and nothing of another worker.
+    for forbidden in ("SYSFIELD_MASTER_KEY", "SYSFIELD_DATABASE_URL", "SYSFIELD_POSTGRES_PASSWORD", "SYSFIELD_SYSBOX_WORKERS_JSON"):
         assert forbidden not in values
+    assert "h" * 48 not in text and "10.203.254.3" not in text
 
 
 def test_stack_accepts_layout_specific_settings_without_losing_its_own(tmp_path):

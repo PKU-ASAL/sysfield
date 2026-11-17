@@ -1,0 +1,109 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+)
+
+// runtimeJournal is what the administrator's runtime view reads: where a
+// topology was placed and the newest journal row for it.
+type runtimeJournal interface {
+	Placement(ctx context.Context, topology string) (worker string, placedAt time.Time, placed bool, err error)
+	FindLatest(ctx context.Context, topology string) (*reconcile.RuntimeOperation, error)
+}
+
+// RuntimeJournal joins the placement record and the operation journal.
+type RuntimeJournal struct {
+	Placements interface {
+		Placement(context.Context, string) (string, time.Time, bool, error)
+	}
+	Operations interface {
+		FindLatest(context.Context, string) (*reconcile.RuntimeOperation, error)
+	}
+}
+
+func (j RuntimeJournal) Placement(ctx context.Context, topology string) (string, time.Time, bool, error) {
+	return j.Placements.Placement(ctx, topology)
+}
+func (j RuntimeJournal) FindLatest(ctx context.Context, topology string) (*reconcile.RuntimeOperation, error) {
+	return j.Operations.FindLatest(ctx, topology)
+}
+
+type runtimeOperationView struct {
+	Intent    string `json:"intent"`
+	Status    string `json:"status"`
+	RunID     string `json:"run_id,omitempty"`
+	ErrorCode string `json:"error_code,omitempty"`
+	Attempts  int    `json:"attempts"`
+}
+
+type runtimeGenerationView struct {
+	Generation int                   `json:"generation"`
+	Topology   string                `json:"topology"`
+	Worker     *string               `json:"worker"`
+	PlacedAt   *time.Time            `json:"placed_at,omitempty"`
+	Diagnosis  string                `json:"diagnosis"`
+	Operation  *runtimeOperationView `json:"operation"`
+}
+
+type assignmentRuntimeView struct {
+	AssignmentID string                  `json:"assignment_id"`
+	Generation   int                     `json:"generation"`
+	Generations  []runtimeGenerationView `json:"generations"`
+}
+
+// handleAssignmentRuntime shows an administrator, for every generation of an
+// environment, the topology name Sysbox knows it by, the worker that holds
+// it, and the newest journal row with what it is waiting for. A reset or
+// cleanup that does not advance is explained by the oldest generation whose
+// diagnosis is not settled. It reads only the control plane's own records.
+func (s *Server) handleAssignmentRuntime(w http.ResponseWriter, r *http.Request) {
+	if s.runtime == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("runtime journal unavailable"))
+		return
+	}
+	row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))
+	if errors.Is(err, query.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	a := row.Assignment
+	view := assignmentRuntimeView{AssignmentID: a.ID, Generation: a.Generation, Generations: []runtimeGenerationView{}}
+	for generation := a.Generation; generation >= 0; generation-- {
+		topology, err := a.TopologyForGeneration(generation)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		entry := runtimeGenerationView{Generation: generation, Topology: topology, Diagnosis: "not_started"}
+		worker, placedAt, placed, err := s.runtime.Placement(r.Context(), topology)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if placed {
+			entry.Worker, entry.PlacedAt = &worker, &placedAt
+		}
+		op, err := s.runtime.FindLatest(r.Context(), topology)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if op != nil {
+			entry.Diagnosis = string(reconcile.DiagnoseRuntimeOperation(*op))
+			entry.Operation = &runtimeOperationView{Intent: string(op.Intent), Status: string(op.Status),
+				RunID: op.ExternalRef, ErrorCode: op.LastError, Attempts: op.Attempts}
+		}
+		view.Generations = append(view.Generations, entry)
+	}
+	writeJSON(w, http.StatusOK, view)
+}

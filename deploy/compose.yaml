@@ -8,9 +8,11 @@
 # 注意：`docker compose -f deploy/compose.yaml` **不会**加载仓库根的 .env，
 # 参数一律由 --env-file 或进程环境提供（E2E 用 tests/e2e/env/e2e.env）。
 #
-# 分层：无 profile 的服务永远启动（postgres、api、gateway、
-# web、sysbox-postgres、sysbox-api）；其余按下面这组 profile 选择性启动。
-# 生产与 E2E 默认启用全部四层；可只起无显式 Linux 特权的控制面；sysbox-api 仍需要 Docker socket。
+# 分层：无 profile 的服务永远启动（postgres、api、gateway、web 等控制面服务）；
+# 其余按下面这组 profile 选择性启动。access 表示本机是执行宿主：接入网关和本机的
+# 一套 Sysbox（sysbox-postgres、sysbox-api、sysbox-host、sysbox-agent）。
+# 单机部署默认启用 access 与 observe。环境全部放在 worker 上的控制面不启用 access，
+# 不运行 Sysbox，此时必须配置 SYSFIELD_SYSBOX_WORKERS_JSON，见 docs/distributed-runtime.md。
 # 两个消费者必须与本列表一致：Makefile 的 PROFILES、tests/python/test_stack_parity.py。
 x-sysfield-optional-tiers: [archive]
 x-sysfield-tiers:
@@ -138,6 +140,9 @@ services:
       # 留空即单机模式，使用上面的 SYSFIELD_WG_URL 与本栈的 resource-exporter。见 docs/distributed-runtime.md。
       SYSFIELD_GATEWAYS_JSON: ${SYSFIELD_GATEWAYS_JSON:-}
       SYSFIELD_SUBNET_INVENTORY_URLS: ${SYSFIELD_SUBNET_INVENTORY_URLS:-}
+      # Worker registry: each execution host's own Sysbox. Empty means the single
+      # Sysbox at SYSFIELD_SYSBOX_URL. See docs/distributed-runtime.md.
+      SYSFIELD_SYSBOX_WORKERS_JSON: ${SYSFIELD_SYSBOX_WORKERS_JSON:-}
       SYSFIELD_SERVICE_IDENTITY_PATH: /var/lib/sysfield/service-tokens/sampler
       SYSFIELD_OBSERVATION_IDENTITY_PATH: /var/lib/sysfield/observation-identity/token
       SYSFIELD_MASTER_KEY: ${SYSFIELD_MASTER_KEY:?set SYSFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
@@ -394,7 +399,11 @@ services:
     restart: unless-stopped
 
   # ══ 环境编排══════════
+  # ══ 本机执行宿主（access profile）══════════════
+  # 本机的一套完整 Sysbox。只有承载环境的宿主需要它；环境全部放在 worker 上的
+  # 控制面不启用 access profile，也就不运行 Sysbox。
   sysbox-postgres:
+    profiles: ["access"]
     logging: *bounded-logs
     image: postgres:16-alpine
     restart: unless-stopped
@@ -413,6 +422,7 @@ services:
       retries: 20
 
   sysbox-api:
+    profiles: ["access"]
     logging: *bounded-logs
     healthcheck:
       test: ["CMD-SHELL", 'curl -fsS -H "Authorization: Bearer $$SYSBOX_API_TOKEN" http://127.0.0.1:9876/v1/health >/dev/null']

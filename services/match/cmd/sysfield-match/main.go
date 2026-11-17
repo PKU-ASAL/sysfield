@@ -39,6 +39,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/environmentcontrol"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/lifecycle"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/placement"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/publish"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
@@ -127,7 +128,13 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	sysboxClient, err := sysbox.NewClientWithToken(cfg.sysboxURL, cfg.sysboxAPIToken)
+	// Every execution host runs its own Sysbox. The fleet sends each topology's
+	// operations to the worker this control plane recorded for it.
+	workers, err := runtimeWorkers(os.Getenv("SYSFIELD_SYSBOX_WORKERS_JSON"), cfg.sysboxURL, cfg.sysboxAPIToken)
+	if err != nil {
+		return err
+	}
+	sysboxClient, err := sysbox.NewFleet(workers)
 	if err != nil {
 		return err
 	}
@@ -141,6 +148,8 @@ func run() error {
 		return fmt.Errorf("open postgres pool: %w", err)
 	}
 	defer pool.Close()
+	placements := postgres.NewRuntimePlacementStore(pool)
+	sysboxClient.WithPlacements(placements)
 
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("ping postgres: %w", err)
@@ -204,6 +213,7 @@ func run() error {
 	}
 	assignmentCoordinator := wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, builder)
 	loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
+	loop.WithPlacement(placement.New(sysboxClient, placements))
 	exportService := archivedexport.New(pool, os.Getenv("SYSFIELD_ARCHIVE_ROOT"), os.Getenv("SYSFIELD_EXPORT_ROOT"))
 
 	bscore := postgres.NewBScoreStore(pool)
@@ -214,6 +224,7 @@ func run() error {
 		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
+		Runtime:               &httpapi.RuntimeJournal{Placements: placements, Operations: store},
 		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,

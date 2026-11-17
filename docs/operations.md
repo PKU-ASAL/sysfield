@@ -146,6 +146,15 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 
 资源意图以数据库 journal 为准。未知受理不能换 key 重试；资源释放必须同时有运行完成与权威库存为空的证据。
 
+管理员可用 `GET /v1/assignments/{assignment_id}/runtime` 查看一个环境在运行层的位置：每一代的拓扑名、所在 worker、最新一条运行日志（意图、状态、Run ID、错误码、尝试次数）和诊断。它只读控制面自己的记录，不访问 worker。重置或清理迟迟不推进时，看最旧的一个诊断不是 `settled` 的代：
+
+| 诊断 | 含义 | 处置 |
+| --- | --- | --- |
+| `in_progress` | 控制器仍在推进 | 等待 |
+| `waiting_for_worker` | 没有可接收环境的 worker，尚未发出任何请求 | 检查 worker 清单、`cordoned`、`capacity` 和 worker 是否可达 |
+| `awaiting_cleanup` | apply 在 worker 上失败，拓扑保留到 reset 或归档接手清理 | 管理员重置或归档该环境 |
+| `needs_recovery` | 控制器不会再推进这一行 | 到所列 worker 上按拓扑名和 Run ID 排查；在 Sysbox 提供本机收尾之前没有自动出口，见[进行中任务](ongoing/firecracker-workers.md) |
+
 在确认目标实例后，可使用只读诊断工具；地址应替换为该实例实际 Sysbox API：
 
 ```sh
@@ -240,7 +249,7 @@ python3 scripts/archive_export.py \
 
 ## 多宿主运行
 
-分片检查、清理证据、worker 网关与子网库存统一见[多宿主运行与接入](distributed-runtime.md)。
+worker 宿主、环境放置、清理证据、worker 网关与子网库存统一见[多宿主运行与接入](distributed-runtime.md)。
 
 ## 绑定 Assignment 的私有输入
 

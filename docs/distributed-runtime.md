@@ -1,51 +1,53 @@
 # 多宿主运行与接入
 
-本页集中说明分片检查、worker 接入、子网库存与释放证据。部署前提见[部署指南](deployment.md)，通用恢复流程见[运维](operations.md)。这些约束不替代目标宿主的实机验收。
+本页集中说明 worker 宿主、环境放置、接入网关、子网库存、跨 worker 观测与释放证据。部署前提见[部署指南](deployment.md)，通用恢复流程见[运维](operations.md)。这些约束不替代目标宿主的实机验收。
 
-## 分片检查与清理证据
+## 赛题检查与清理证据
 
-发布时，每个 manifest fragment 的入口 HCL 都必须声明顶层 check，父文件不能替代子分片检查。未声明 manifest 的普通场景继续要求根 HCL check；Sysbox 负责完整 DAG、资源归属、网络预留和 HCL 语义校验。
+一个环境运行在一个 worker 上，不拆分到多台宿主。发布时根 HCL 必须声明顶层 check；含 `distributed.sysbox.json` 的赛题（要求 Sysbox 把拓扑拆到多台宿主）在导入时被拒绝。Sysbox 负责资源归属、网络预留和 HCL 语义校验。
 
-分片父拓扑以 `fragment_id/node_name` 展示节点。采用 `contestant_view: entry-only` 时，`contestant_entry_nodes` 必须使用这个完整名称，例如 `entry/entry`；不会按末段节点名模糊匹配或扩大允许网段。
+清理要求所在 worker 的当前 owning-host receipt 与 topology UID、state serial、Run identity 完整匹配。销毁完成只认这份回执：没有所属宿主的协调者 Run 不被接受，回执缺失时空的资源列表也不能证明释放。
 
-单宿主清理仍要求当前 owning-host receipt 与 topology UID、state serial、Run identity 完整匹配。分布式父 Run 明确带 `coordinator=true`，自身不具有宿主执行权限或宿主签名。
+资源释放还要求 cleanup-inspection 无活动操作、未结动作或本地资源。缺字段、404 或未知状态均不确认。最终 metadata DELETE 仍由该 worker 的 Sysbox 原子检查；其拒绝会保留平台 cleanup 的重试状态。
 
-分布式 destroy 完成时，客户端读取公开 `/distributed`，要求其父 Run、key、revision、fence 与期望一致、manifest 中每个 fragment 恰好有一条成功 destroy，以及对应拓扑、Agent、Run 的非空签名证据和 empty cleanup receipt。签名真实性由 Sysbox 在记录子回执前验证；客户端校验完整性和身份绑定，不以父状态 `done` 单独证明释放。
+## worker 宿主
 
-资源释放还要求 cleanup-inspection 无活动操作、未结动作或本地资源，父操作成功，且 `/resource-placements` 明确返回当前拓扑的空数组。缺字段、404、旧 fence、重复/缺失子任务或未知状态均不确认。最终 metadata DELETE 仍由 Sysbox 原子检查；其拒绝会保留平台 cleanup 的重试状态。
+每个 worker 是一台带**自己一套完整 Sysbox** 的执行宿主：状态库、API、特权 host-supervisor 和 agent 都在这台机器上，不与控制面或其他 worker 共享数据库、签名密钥或 agent 注册。Sysbox 只认拓扑；环境放在哪个 worker 上由 sysfield 决定并记录。
 
-## 加入 worker 宿主
+```
+控制面（sysfield-match、gateway、比赛数据库）        不运行 Sysbox
+   │  worker 清单：名字 → Sysbox API、接入网关、子网库存、观测链路
+   ├── worker-01：sysbox-postgres + sysbox-api + sysbox-host + sysbox-agent
+   │               access、resource-exporter、tetragon、observation-consumer、observation-reader
+   └── worker-02：同上，完全独立
+```
 
-每个执行宿主用自己的 host 私钥为回执签名，Sysbox API 按 Agent ID 查公钥核验。公钥路径写在 API 配置里，只在 API 启动时加载，所以增加 worker 是一次配置变更加一次 Sysbox API 重启，应在开赛前或维护窗口完成。
-
-两边各自生成密钥，只交换两个 32 字节的公钥文件，私钥不离开生成它的机器：
-
-| 文件 | 生成方 | 交给 | 位置 |
-| --- | --- | --- | --- |
-| issuer 公钥 | 控制面 | 每个 worker | `$SYSFIELD_DATA_DIR/sysbox-security/worker/issuer.pub` |
-| host 公钥 | 每个 worker | 控制面 | `$SYSFIELD_DATA_DIR/sysbox-security/worker/host.pub` |
-
-`sysbox-security` 目录只有 root 可读，取出公钥需要 root。
+单机部署是同一模型的特例：不配置清单时，`SYSFIELD_SYSBOX_URL` 指向的那一套 Sysbox 就是唯一的 worker，名为 `local`。
 
 ### 前提
 
-- worker 上有 Docker 与 Compose 插件、Python 3 与 PyYAML、与控制面相同的 `SYSBOX_IMAGE`，以及与控制面同一版本的 worker 包。worker 不需要仓库 checkout：在控制面的仓库里执行 `python3 scripts/worker_bundle.py --output sysfield-worker.tgz`，把这个包解压到 worker 上的一个目录，下文 worker 上的命令都在该目录执行。包里只有初始化工具、worker 栈和它们的配置，不含环境文件。
-- worker 能访问控制面的 Sysbox API、Sysbox PostgreSQL 和 `gateway`。三者在控制面上通过 `SYSBOX_API_HOST_ADDR`、`SYSBOX_POSTGRES_HOST_ADDR`、`SYSFIELD_GATEWAY_HOST_ADDR` 监听管理网络地址，不对外；控制面也要能访问每个 worker 的管理地址。
+- worker 上有 Docker 与 Compose 插件、Python 3 与 PyYAML、`SYSBOX_IMAGE`、后端发布镜像 `SYSFIELD_IMAGE`、`postgres:16-alpine`，以及与控制面同一版本的 worker 包。worker 不需要仓库 checkout：在控制面的仓库里执行 `python3 scripts/worker_bundle.py --output sysfield-worker.tgz`，把这个包解压到 worker 上的一个目录，下文 worker 上的命令都在该目录执行。包里只有初始化工具、worker 栈和它们的配置，不含环境文件。
+- 控制面与每个 worker 之间有一张管理网络。控制面访问 worker 的 Sysbox API、接入网关控制口、子网库存和观测只读服务；worker 访问控制面 `gateway` 的观测写入口（控制面上以 `SYSFIELD_GATEWAY_HOST_ADDR` 监听管理地址）。worker 之间不需要互通。
 - worker 的 `/run` 是共享挂载（systemd 宿主的默认状态），host-supervisor 需要它来管理网络命名空间。
+- 赛题镜像由 worker 上的 Docker 按赛题声明的来源拉取，worker 需要能访问对应的镜像仓库，或事先载入镜像。
 
-worker 的环境文件只需要这些设置，没有可回退的默认值：
+worker 的环境文件：
 
 ```dotenv
 SYSFIELD_NODE_ROLE=worker
 COMPOSE_PROJECT_NAME=sysfield-worker
 SYSFIELD_DATA_DIR=/var/lib/sysfield-worker
-SYSBOX_IMAGE=<与控制面相同>
+SYSFIELD_IMAGE=<后端发布镜像，与控制面相同>
+
+# 本机的 Sysbox
+SYSBOX_IMAGE=<Sysbox 镜像>
 SYSBOX_AGENT_ID=worker-01
-SYSBOX_AGENT_API=http://<控制面管理地址>:39876
-SYSBOX_AGENT_STATE_BACKEND=postgres://<账号>:<口令>@<控制面管理地址>:35432/sysbox?sslmode=disable&topology={topology}
+SYSBOX_API_TOKEN=<本 worker 专用>
+SYSBOX_POSTGRES_PASSWORD=<本 worker 专用>
+SYSBOX_API_HOST_ADDR=<本机管理地址>
+SYSBOX_AGENT_API=http://<本机管理地址>:39876
 
 # 接入网关与子网库存
-SYSFIELD_IMAGE=<后端发布镜像，与控制面相同>
 SYSFIELD_WG_CONTROL_TOKEN=<本 worker 专用，至少 32 字符>
 SYSFIELD_WG_PRIVATE_KEY=<本 worker 专用，openssl rand -hex 32>
 SYSFIELD_WG_ENDPOINT=<参赛者可达的本机地址>:39820
@@ -60,82 +62,66 @@ SYSFIELD_OBSERVATION_LINK_HOST_ADDR=<本机管理地址>
 SYSFIELD_OBSERVATION_INGEST_URL=http://<控制面管理地址>:39882/internal/observation-ingest
 ```
 
-每个 worker 的观测源只写本机的 `${SYSFIELD_DATA_DIR}/campaigns`，专用观测盘的要求与单机相同，见[观测存储](observation.md#观测磁盘安全门槛)。worker 的 `observation-consumer` 经控制面 `gateway` 的写入口登记引用并推送事件，`observation-reader` 在管理地址上只读提供本机归档；两者都只出示 `SYSFIELD_OBSERVATION_LINK_TOKEN`，控制面在 `SYSFIELD_OBSERVATION_WORKERS_JSON` 中为该 worker 配置同一令牌，见[跨 worker 观测](#跨-worker-观测)。不需要观测的 worker 在环境文件中设 `PROFILES=`。
+worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值：它能创建和销毁拓扑，不能出现在参赛者可达的地址上。Sysbox 状态库只监听本机回环。专用观测盘的要求与单机相同，见[观测存储](observation.md#观测磁盘安全门槛)；不需要观测的 worker 设 `PROFILES=`。
 
-控制面需要 Sysbox 提供 `/v1/topologies/{topology}/placement`，旧版 Sysbox 镜像没有这个接口，接入包会被拒绝签发。worker 不从源码构建，后端服务使用 `SYSFIELD_IMAGE` 指定的发布镜像。赛题镜像由 worker 上的 Docker 按赛题声明的来源拉取，worker 需要能访问对应的镜像仓库，或事先载入镜像。
-
-`SYSFIELD_NODE_ROLE=worker` 使 `./sysfield sysbox …` 与 `scripts/compose.py` 改用 [worker 栈](../deploy/worker/compose.yaml)；不设置时行为与单机部署相同。
+`SYSFIELD_NODE_ROLE=worker` 只决定 `./sysfield sysbox …` 与 `scripts/compose.py` 使用 [worker 栈](../deploy/worker/compose.yaml)；Sysbox 的初始化步骤与单机完全相同。
 
 ### 步骤
 
-1. 控制面：在 `.env` 的 `SYSBOX_WORKER_AGENT_IDS` 中声明 worker（逗号或空格分隔，不能与本机 `SYSBOX_AGENT_ID` 相同），生成密钥。此时还缺 worker 公钥，命令以失败退出，但 issuer 公钥已经生成。
+1. 每个 worker：初始化并启动本机的 Sysbox，然后启动其余服务。没有任何密钥需要与控制面或别的 worker 交换。
 
    ```sh
-   ./sysfield sysbox prepare
+   ./sysfield sysbox prepare --env-file worker.env
+   python3 scripts/compose.py --env-file worker.env -- up -d sysbox-postgres sysbox-api
+   ./sysfield sysbox enroll --env-file worker.env
+   python3 scripts/compose.py --env-file worker.env -- up -d
    ```
 
-2. 每个 worker：导入 issuer 公钥，生成自己的 host 密钥。
-
-   ```sh
-   ./sysfield sysbox prepare --issuer-public-key /private/issuer.pub --env-file worker.env
-   ```
-
-3. 控制面：导入每个 worker 的 host 公钥，发布 API 配置，启动或重启 Sysbox API。
-
-   ```sh
-   ./sysfield sysbox trust-worker --agent-id worker-01 --host-public-key /private/worker-01-host.pub
-   ./sysfield sysbox prepare
-   make up SERVICE=sysbox-api
-   ./sysfield sysbox check
-   ```
-
-4. 控制面：把每个 worker 的网关、库存地址和观测链路写入 `.env`（格式见下文三节），然后启动或更新 `api` 与 `gateway`。
+2. 控制面：在私有环境文件中登记每个 worker，然后启动或更新 `api` 与 `gateway`。四项设置使用同一个 worker 名作为键。
 
    ```dotenv
+   PROFILES=observe
+   SYSFIELD_SYSBOX_WORKERS_JSON={"worker-01":{"url":"http://<worker 管理地址>:39876","token":"<该 worker 的 SYSBOX_API_TOKEN>"}}
    SYSFIELD_GATEWAYS_JSON={"worker-01":{"id":"gateway-worker-01","url":"http://<worker 管理地址>:39881","control_token":"<该 worker 的控制令牌>"}}
    SYSFIELD_SUBNET_INVENTORY_URLS=["http://<worker 管理地址>:39892/network-subnets"]
    SYSFIELD_OBSERVATION_WORKERS_JSON={"worker-01":{"url":"http://<worker 管理地址>:39883","token":"<该 worker 的 SYSFIELD_OBSERVATION_LINK_TOKEN>"}}
    ```
 
-5. 每个 worker：注册 agent 身份并启动服务。注册需要 Sysbox API 令牌，只在这一次经进程环境传入，不要写进 worker 的环境文件。
+   `PROFILES` 不含 `access` 时，控制面不是执行宿主，不运行 Sysbox 和接入网关。控制面自己也要承载环境时保留 `access`，并把本机的 Sysbox 作为一个 worker 写进清单。
 
-   ```sh
-   SYSBOX_API_TOKEN=… ./sysfield sysbox enroll --env-file worker.env
-   python3 scripts/compose.py --env-file worker.env -- up -d
-   ```
-
-之后在控制面用 `GET /v1/agents` 确认该 worker 为 `online`。给已运行的实例追加 worker 时重复第 2 至 5 步。
+控制面启动时逐个核对清单里每个 worker 的 Sysbox 能力，任一不满足即拒绝启动。给运行中的实例追加 worker：先在新 worker 上完成第 1 步，再更新清单并重启 `api`，然后重新导入赛题（见下）。
 
 ### 环境如何分配到 worker
 
-放置由 Sysbox 决定，sysfield-match 只读取结果。Sysbox 按 Agent ID 的顺序选第一个容量足够的在线 worker：先填满第一个，再用下一个，不做均衡。容量取自 worker 上报的 CPU 和内存，需求取自赛题节点声明的 `vcpus` 与 `memory`。环境一旦放置就固定在该 worker 上，reset 后也是。
+- **谁决定**：sysfield。每个拓扑第一次 apply 之前，控制面选定 worker 并写入 `runtime_placements`（迁移 `037`）；此后这个拓扑的重试、观察、暂停、销毁和清理都只发往这个 worker，记录不会更改。
+- **怎么选**：同一 Assignment 的上一代环境所在的 worker 仍可用时优先留在原处（reset 后仍在同一台）；否则选当前环境数最少的 worker，数量相同时按名字。不可达、`cordoned` 或已达 `capacity` 的 worker 不参与。
+- **负载怎么算**：已放置且运行日志尚未证明释放的拓扑。清理未完成或失败的环境仍然占着名额。
+- **没有可选 worker 时**：不发送任何请求，该环境保持等待并重试，运行日志的错误码为 `placement_unavailable`。
+- **清单字段**：`capacity` 是这个 worker 上环境数的上限，省略或 0 表示只由该 worker 的 Sysbox 按 CPU 和内存做准入；`cordoned: true` 保留已有环境、不再放置新环境，用于下线前排空。
+- **不做的事**：不迁移环境，不在 worker 之间拆分一个环境；Sysbox 因资源不足拒绝 apply 时不会改放到别的 worker，需要运维调整 `capacity` 或 `cordoned`。
+
+### 赛题修订
+
+导入赛题时，控制面把 Sysbox 项目发布到清单里的**每个** worker，并要求它们返回同一个内容摘要；任一 worker 不可达则导入失败。新加入的 worker 没有此前导入的修订，需要重新上传同一份赛题包（内容相同，摘要不变，已有环境不受影响）。
 
 ### 行为约束
 
-- 已导入的公钥不会被替换：同一 Agent ID 提供不同的 host 公钥、worker 上换一个 issuer 公钥，都会被拒绝。轮换密钥是另一项需要先停用该宿主的操作，本工具不提供。
-- 声明的 worker 缺公钥时，`prepare` 不发布 API 配置并以失败退出：API 在所列公钥缺失时拒绝启动。其余内容照常生成，包括 worker 需要先拿到的 issuer 公钥。
-- 已发布的 API 配置只有在与“同一份设置加已登记 worker”的推导结果逐字节一致时才会被更新；其他差异仍按配置漂移阻断。更新不触碰签名密钥、宿主身份和已有注册。
-- 已被 API 配置信任的 worker 不能通过从列表中删除来撤销，`check` 会报告冲突。下线 worker 需要先清空其上的环境。
-- worker 不持有 issuer 私钥，也不生成 API 配置。已按控制面初始化的实例不能改作 worker，反之亦然。
-- 重复执行不会重复注册；注册结果不明时阻断，不盲目重试。
-
-### 当前范围
-
-worker 栈包含 Sysbox 的 host-supervisor 和 agent、接入网关 `access`、只报告本机子网的 `resource-exporter`、观测源 `tetragon`，以及观测链路的两端 `observation-consumer` 与 `observation-reader`。worker 上的 `resource-exporter` 不连接控制面数据库，因此不提供按 assignment 的资源用量指标，用量面板只覆盖控制面本机。已归档比赛的完整取证包仍只读本机归档，按 worker 展示的观测健康和自包含的 worker 安装包尚未提供，状态见[进行中任务](ongoing/firecracker-workers.md)。控制面可以不启用 `access` profile，即不带本机执行宿主。
+- 拓扑所在的 worker 从清单中删除后，该拓扑的操作会报错而不是改发别处：它的资源可能还在那台机器上。下线 worker 应先设 `cordoned`，等其上的环境全部清理完成再删除。
+- 多于一个 worker 时，没有放置记录的拓扑不会被猜测归属：操作报错；只有每个 worker 的目录都明确表示不存在，才认定它不存在。
+- 只有一个 worker 时，没有放置记录的拓扑就在这个 worker 上。这是升级前已有环境的情形。把一个已有环境的单机实例改成多 worker 之前，应先归档并清理完所有环境。
+- 一个 worker 上的环境卡住不影响其他 worker，也不影响同一 worker 上的其他拓扑。
 
 ### 信任边界
 
-worker 上只有 host-supervisor 持有特权。按 Sysbox 的设计，它直接读写 Sysbox 状态库，用来在执行前自行核对请求、记录在途动作和持有执行锁，因此 worker 持有该库的连接凭据，被攻破的 worker 可以改写其他环境的 Sysbox 状态。sysfield-match 的数据库、`SYSFIELD_MASTER_KEY` 和 Sysbox issuer 私钥不在 worker 上，相对单机部署这是收紧。部署时让 Sysbox 的 PostgreSQL 只监听管理网络，并让 worker 使用独立于 API 的数据库账号，以便单独吊销和审计。
+sysfield-match 的数据库、`SYSFIELD_MASTER_KEY` 和控制面的服务身份不在 worker 上。worker 持有的只有它自己的东西：本机 Sysbox 的签名密钥与状态库、接入网关身份、观测链路令牌。被攻破的 worker 可以谎报或破坏它自己承载的环境，但读不到也改不了其他 worker 的 Sysbox 状态。控制面持有每个 worker 的 Sysbox API 令牌，应只保存在私有环境文件中。
 
 ## 按 worker 选择接入网关
 
-分布式 topology 的入口由支持 placement 的 Sysbox 指定；接入包沿用 Sysbox 返回的完整节点名。
+每个 worker 部署独立 `sysfield-access`，使用独立持久身份和控制令牌。在控制面私有环境中设置 `SYSFIELD_GATEWAYS_JSON`，键为 worker 名（与 `SYSFIELD_SYSBOX_WORKERS_JSON` 相同），值包含唯一 `id`、控制地址 `url`、至少 32 字符的 `control_token`，以及可选 `scoped` 布尔值。VM/scoped 接入设 `scoped=true`，注册和恢复均要求网关声明 destination scope 强制执行。不得把真实令牌提交到仓库或场景 bundle。
 
-每个 worker 部署独立 `sysfield-access`，使用独立持久身份和控制令牌。在控制面私有环境中设置 `SYSFIELD_GATEWAYS_JSON`，键为 Sysbox Agent ID，值包含唯一 `id`、控制地址 `url`、至少 32 字符的 `control_token`，以及可选 `scoped` 布尔值。VM/scoped 接入设 `scoped=true`，注册和恢复均要求网关声明 destination scope 强制执行。不得把真实令牌提交到仓库或场景 bundle。
+配置非空时，下载接入包先读取控制面自己的放置记录，选择该 worker 对应的网关；没有放置记录或该 worker 没有配置网关时拒绝发包。配置为空保留原单网关 `SYSFIELD_WG_URL` 模式。
 
-配置非空时，下载接入包先读取 `/v1/topologies/{topology}/placement`，选择绑定 Agent 对应网关；缺失、格式错误或未配置的 placement 均拒绝发包。分片父拓扑的 placement 指向 manifest 指定的 gateway fragment。配置为空保留原单网关 `SYSFIELD_WG_URL` 模式。
-
-迁移 `032` 追加 placement 表和租约路由字段，不修改历史 SQL。地址预留与租约的 topology、Agent、gateway ID/URL/endpoint 同事务写入。注销、重置和后台恢复使用租约保存的原网关，不根据当前 placement 猜测。旧租约缺少路由时不释放地址；管理员应保留原网关配置，直到它的待注销租约完成。配置 URL 与租约 URL 不一致时拒绝请求，防止控制令牌被发送到其他地址。网关必须遵守现有 `/v2` 协议；404 不等于注销成功。
+迁移 `032` 追加网关路由表和租约路由字段，不修改历史 SQL。地址预留与租约的 topology、worker、gateway ID/URL/endpoint 同事务写入。注销、重置和后台恢复使用租约保存的原网关，不根据当前放置猜测。旧租约缺少路由时不释放地址；管理员应保留原网关配置，直到它的待注销租约完成。配置 URL 与租约 URL 不一致时拒绝操作。
 
 ## 多节点子网库存
 
