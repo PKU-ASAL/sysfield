@@ -49,7 +49,7 @@ sysfield 直接调用每个 worker 自己的 Sysbox API，没有中间层。全�
 | 调用 | 用途 | 语义 |
 | --- | --- | --- |
 | 发布修订 | 导入赛题 | 内容寻址；每个 worker 都发布，摘要必须一致 |
-| Apply（带幂等键） | 让拓扑存在 | 只在拓扑不存在或就绪时接受；失败即结束，拓扑进入 `failed` |
+| Apply（带幂等键） | 让拓扑存在 | 失败即结束。失败后再次 Apply，只有先前的效果已经落地、只差记录时才会继续，否则被拒绝并指明先 Destroy |
 | Destroy（带幂等键） | 让拓扑不存在 | 没有执行器在运行就接受；幂等；完成时给出清理回执 |
 | Run 查询 | 跟踪自己提交的那次执行 | 只用于进度，不是后续操作的前提 |
 | 拓扑查询、cleanup-inspection | 读事实 | 阶段、失败原因、资源、清点、当前允许的操作；清理回执绑定拓扑 UID 与状态序号 |
@@ -99,7 +99,7 @@ absent ──Apply──▶ converging ──▶ ready
 ```
 
 - `failed` 带原因：`error`（执行器返回失败，包括被取消）或 `lost`（执行器随进程消失）。
-- `failed` 只接受 Destroy。动作没有成功的资源标记为 `tainted`，仅作记录。
+- `failed` 的出路是 Destroy。这是 sysfield 的做法，不是 Sysbox 强制的规则：Sysbox 只拒绝它无法安全继续的 Apply（先前动作的结局未知），并在错误信息里指明先 Destroy；先前的效果已经落地、只差记录时，再次 Apply 会补上记录并继续。sysfield 在 Apply 失败后一律换代重建，不在失败的拓扑上继续。动作没有成功的资源标记为 `tainted`，仅作记录。
 - `ready` 可以直接 Destroy。节点级操作（Reset、暂停、恢复、修复、快照）只在 `ready` 上接受。
 - `converging` 和 `removing` 有执行器在运行，要等它结束或取消它。
 
