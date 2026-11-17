@@ -19,7 +19,7 @@
 | 邀请、报名码、team token、session、API token、WG lease 分属不同接口 | 不同生命周期是正确边界 | 统一导航和操作文案，保留各自事务与撤销路径 |
 | `invitations.go` 重置队伍凭据会撤销 token/session/API 凭据并签发邀请 | 不能与单纯撤销 session 或单个 token 合并为同一个操作 | 明示影响范围，保留确认和审计 |
 | 内部身份由 `adapter/serviceidentity` 的受保护文件承载；归档下载是任务级凭据 | 不适合普通 API token CRUD | 仅提供运维说明/非敏感状态，不在浏览器枚举秘密或迁移密钥 |
-| `batch_invitations.go` 与前端 invitation-export 已存在正式批量导出 | ongoing 一次性数据库脚本不是产品缺失 | 日常使用正式功能，脚本仅保留为待评估特殊恢复候选，不纳入本次实现 |
+| `batch_invitations.go` 与前端 invitation-export 已存在正式批量导出 | ongoing 一次性数据库脚本不是产品缺失 | 日常使用正式功能；一次性数据库脚本已放弃，从未进入 `dev` |
 
 本轮为静态核查，没有声称数据库、并发、浏览器或线上身份行为已验证。
 
@@ -108,7 +108,7 @@
 
 - [A/B 实施计划](ab-implementation-plan.md)：凭据签发/撤销/管理 UI 由 I1–I4 共用，B 模块只负责发布方业务授权、target/版本/接收窗口和重算。避免重复 token 表、页面和撤销接口。
 - [质量与架构改进](review-remediation.md)：本次新增权限、scope 和 B 接口补契约测试；新增并发跑 race。CI race/静态检查可独立推进，OpenAPI 全量生成、reset 策略提取、缓存与 gateway 搬迁不作为本次前置条件。
-- [邀请导出草案](invitation-export.md)：正式多选导出已在当前代码实现；先确认一次性 DB 工具是否还有特殊用途。无需再次实现日常邀请导出，不把直接数据库脚本接到凭据中心。
+- 邀请导出：正式多选导出已在当前代码实现；一次性数据库脚本及其草案已放弃。无需再次实现日常邀请导出，不把直接数据库脚本接到凭据中心。
 
 ## 验证顺序与完成条件
 
