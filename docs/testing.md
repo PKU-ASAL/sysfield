@@ -34,6 +34,8 @@
 
 资源执行验收至少使用两个 worker。依赖私有 daemon 的压力、故障与 soak 测试只能在独占隔离宿主执行，不进入共享数据面任务。保留真实丢失计数，不用传感器存活替代完整性证据。
 
+事故重现是 `make e2e-failure-recovery`（`tests/e2e/test_failure_recovery.py`）：在隔离栈上制造曾经让真实环境停摆的三种故障——首次 Apply 在网络建好后失败、Apply 进行中 host-supervisor 进程被杀、重置时旧代释放在 worker 上失败一次——并要求环境重新就绪、旧代在宿主上无残留、运行视图给出诊断。它只用本套件自己创建并打标的 Docker 对象制造障碍，需要 root（接入数据面），单机单 Sysbox。Sysbox 一侧同一批事故的重现是其仓库的 `make test-incident-e2e`。
+
 ## 目录与 harness 职责
 
 ```
