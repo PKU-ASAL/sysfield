@@ -47,6 +47,7 @@ type Server struct {
 	scenarioRelease           releaseController
 	environmentControl        environmentController
 	generations               generationquery.Reader
+	runtime                   runtimeJournal
 	matches                   matches.Reader
 	packageAccess             PackageAccess
 	observationWriter         observationWriter
@@ -99,13 +100,16 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
-	BScore                bs.Store
-	TeamNames             *enrollment.Names
-	TeamProgress          teamprogress.Reader
-	Submissions           submissionquery.Reader
-	ScenarioRelease       releaseController
-	EnvironmentControl    environmentController
-	Generations           generationquery.Reader
+	BScore             bs.Store
+	TeamNames          *enrollment.Names
+	TeamProgress       teamprogress.Reader
+	Submissions        submissionquery.Reader
+	ScenarioRelease    releaseController
+	EnvironmentControl environmentController
+	Generations        generationquery.Reader
+	// Runtime backs the administrator's view of where an environment runs and
+	// what its newest runtime operation is waiting for.
+	Runtime               *RuntimeJournal
 	Matches               matches.Reader
 	PackageAccess         PackageAccess
 	ObservationWriter     observationWriter
@@ -147,6 +151,9 @@ func New(d Dependencies) *Server {
 	srv.scenarioRelease = d.ScenarioRelease
 	srv.matches = d.Matches
 	srv.generations = d.Generations
+	if d.Runtime != nil {
+		srv.runtime = d.Runtime
+	}
 	srv.inventory = d.Inventory
 	srv.packageAccess = d.PackageAccess
 
@@ -249,6 +256,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/reset-requests/{request_id}/reject", srv.requireAdmin(srv.handleRejectReset))
 	mux.HandleFunc("POST /v1/reset-requests/{request_id}/approve", srv.requireAdmin(srv.handleApproveReset))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.handleResetAssignment)
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/runtime", srv.requireAdmin(srv.handleAssignmentRuntime))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/pause", srv.requireAdmin(srv.handlePauseEnvironment))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/resume", srv.requireAdmin(srv.handleResumeEnvironment))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/archive", srv.requireAdmin(srv.handleArchiveEnvironment))

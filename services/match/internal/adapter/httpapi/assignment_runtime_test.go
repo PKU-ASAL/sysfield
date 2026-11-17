@@ -1,0 +1,117 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/assignmentquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"github.com/stretchr/testify/require"
+)
+
+type runtimeAssignments struct {
+	assignmentquery.Reader
+	generation int
+}
+
+func (a runtimeAssignments) GetAssignment(_ context.Context, id string) (assignmentquery.Assignment, error) {
+	return assignmentquery.Assignment{Assignment: campaign.Assignment{ID: id, CampaignID: "c1", TeamID: "team-1",
+		ScenarioRevisionID: "sha256:abc12345", Generation: a.generation}}, nil
+}
+
+type fakeRuntimeJournal struct {
+	placements map[string]string
+	latest     map[string]reconcile.RuntimeOperation
+	err        error
+}
+
+func (j fakeRuntimeJournal) Placement(_ context.Context, topology string) (string, time.Time, bool, error) {
+	worker, ok := j.placements[topology]
+	return worker, time.Unix(1700000000, 0).UTC(), ok, j.err
+}
+func (j fakeRuntimeJournal) FindLatest(_ context.Context, topology string) (*reconcile.RuntimeOperation, error) {
+	if op, ok := j.latest[topology]; ok {
+		return &op, nil
+	}
+	return nil, nil
+}
+
+func runtimeRequest(t *testing.T, s *Server) (int, map[string]any) {
+	t.Helper()
+	r := httptest.NewRequest("GET", "/v1/assignments/assign-1/runtime", nil)
+	r.SetPathValue("assignment_id", "assign-1")
+	w := httptest.NewRecorder()
+	s.handleAssignmentRuntime(w, r)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body), w.Body.String())
+	return w.Code, body
+}
+
+func TestRuntimeViewTellsAnOperatorWhereAStuckEnvironmentIs(t *testing.T) {
+	a := campaign.Assignment{ID: "assign-1", CampaignID: "c1", TeamID: "team-1", ScenarioRevisionID: "sha256:abc12345", Generation: 1}
+	g0, err := a.TopologyForGeneration(0)
+	require.NoError(t, err)
+	g1, err := a.TopologyForGeneration(1)
+	require.NoError(t, err)
+	s := &Server{assignments: runtimeAssignments{generation: 1}, runtime: fakeRuntimeJournal{
+		placements: map[string]string{g0: "worker-b"},
+		latest: map[string]reconcile.RuntimeOperation{g0: {Topology: g0, Generation: 0, Intent: reconcile.RuntimeIntentSuspend,
+			Status: reconcile.RuntimeStatusFailed, ExternalRef: "op-9", LastError: "lease_expired", Attempts: 4, OperationKey: "suspend:assign-1:0:2",
+			InputDigest: "must-not-leave-the-server"}},
+	}}
+	code, body := runtimeRequest(t, s)
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "assign-1", body["assignment_id"])
+	require.Equal(t, float64(1), body["generation"])
+	generations := body["generations"].([]any)
+	require.Len(t, generations, 2)
+
+	// Newest first. The current generation has not been placed or journaled yet.
+	current := generations[0].(map[string]any)
+	require.Equal(t, g1, current["topology"])
+	require.Equal(t, float64(1), current["generation"])
+	require.Nil(t, current["worker"])
+	require.Nil(t, current["operation"])
+	require.Equal(t, "not_started", current["diagnosis"])
+
+	// The previous generation is what blocks the reset: which worker, which run, why.
+	stuck := generations[1].(map[string]any)
+	require.Equal(t, g0, stuck["topology"])
+	require.Equal(t, "worker-b", stuck["worker"])
+	require.Equal(t, "needs_recovery", stuck["diagnosis"])
+	operation := stuck["operation"].(map[string]any)
+	require.Equal(t, map[string]any{"intent": "suspend", "status": "failed", "run_id": "op-9", "error_code": "lease_expired", "attempts": float64(4)}, operation)
+	require.NotContains(t, string(mustJSON(t, body)), "must-not-leave-the-server")
+}
+
+func TestRuntimeViewFailsRatherThanShowingAPartialPicture(t *testing.T) {
+	s := &Server{assignments: runtimeAssignments{}, runtime: fakeRuntimeJournal{err: errors.New("database down")}}
+	r := httptest.NewRequest("GET", "/v1/assignments/assign-1/runtime", nil)
+	r.SetPathValue("assignment_id", "assign-1")
+	w := httptest.NewRecorder()
+	s.handleAssignmentRuntime(w, r)
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	require.NotContains(t, w.Body.String(), "database down")
+}
+
+func TestRuntimeViewIsUnavailableWithoutAJournal(t *testing.T) {
+	s := &Server{assignments: runtimeAssignments{}}
+	r := httptest.NewRequest("GET", "/v1/assignments/assign-1/runtime", nil)
+	r.SetPathValue("assignment_id", "assign-1")
+	w := httptest.NewRecorder()
+	s.handleAssignmentRuntime(w, r)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
+}
+
+func mustJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	require.NoError(t, err)
+	return raw
+}

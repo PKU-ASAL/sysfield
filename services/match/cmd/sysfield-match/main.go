@@ -224,6 +224,7 @@ func run() error {
 		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
+		Runtime:               &httpapi.RuntimeJournal{Placements: placements, Operations: store},
 		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,

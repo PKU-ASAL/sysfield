@@ -2340,6 +2340,28 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
+  /v1/assignments/{assignment_id}/runtime:
+    get:
+      operationId: getAssignmentRuntime
+      summary: Administrator view of where an environment runs and what its runtime operation waits for
+      description: >-
+        Administrator only. For every generation of the Assignment, newest first: the topology
+        name its worker's Sysbox knows it by, the worker it was placed on, and the newest runtime
+        journal operation with a diagnosis. A reset or cleanup that does not advance is explained
+        by the oldest generation whose diagnosis is not settled; needs_recovery means the
+        controller will not move it again and the topology must be inspected on that worker.
+        Reads only the control plane's records: it contacts no worker and changes nothing.
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      responses:
+        '200':
+          description: Runtime view
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AssignmentRuntime'}
+        '403': {description: Administrator required}
+        '404': {description: Unknown Assignment}
+        '503': {description: Runtime journal unavailable}
   /v1/assignments/{assignment_id}/pause:
     post:
       operationId: pauseEnvironment
@@ -4179,6 +4201,38 @@ components:
         failure_message:
           type: string
           nullable: true
+    AssignmentRuntime:
+      type: object
+      required: [assignment_id, generation, generations]
+      properties:
+        assignment_id: {type: string}
+        generation: {type: integer, minimum: 0, description: Current generation}
+        generations:
+          type: array
+          description: Every generation up to the current one, newest first
+          items:
+            type: object
+            required: [generation, topology, worker, diagnosis, operation]
+            properties:
+              generation: {type: integer, minimum: 0}
+              topology: {type: string, description: Topology name on the worker's Sysbox}
+              worker:
+                type: [string, 'null']
+                description: Worker the topology was placed on; null when not placed or placed before placements were recorded
+              placed_at: {type: string, format: date-time}
+              diagnosis:
+                type: string
+                enum: [not_started, in_progress, waiting_for_worker, awaiting_cleanup, needs_recovery, settled]
+              operation:
+                type: [object, 'null']
+                description: Newest runtime journal operation of this topology
+                required: [intent, status, attempts]
+                properties:
+                  intent: {type: string, enum: [apply, suspend, rebuild, destroy, archive]}
+                  status: {type: string}
+                  run_id: {type: string, description: Run on the worker's Sysbox}
+                  error_code: {type: string, description: Bounded local code, never provider text}
+                  attempts: {type: integer, minimum: 0}
     AssignmentDetail:
       type: object
       required:

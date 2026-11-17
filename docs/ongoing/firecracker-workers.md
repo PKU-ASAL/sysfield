@@ -20,8 +20,8 @@
 | 6a 验证与复现 | 每个 worker 一套独立 Sysbox 是否可行；复现“执行中的 apply 被杀后重置卡住” | 完成，见下 | 本分支 |
 | 6b 清单与放置 | sysfield 的 worker 清单、放置决定与记录、按拓扑路由到所在 worker | 完成 | 本分支 |
 | 6c worker 栈与安装 | worker 栈带自己的 Sysbox；移除跨机密钥交换；控制面不再运行 Sysbox | 完成，双 worker 真实运行通过 | 本分支 |
-| 6d 不再支持跨 worker 分片 | 导入时拒绝分片赛题；清理只认所属宿主的回执 | 完成（单元测试；真实运行随下一步） | 本分支 |
-| 6e 管理端可见性 | 管理端显示拓扑、所在 worker 和运行日志状态 | 未开始 | |
+| 6d 不再支持跨 worker 分片 | 导入时拒绝分片赛题；清理只认所属宿主的回执 | 完成（单元测试；含此改动的真实运行因步骤 7 的问题未通过，见下） | 本分支 |
+| 6e 管理端可见性 | 管理端显示拓扑、所在 worker 和运行日志状态 | 接口 `GET /v1/assignments/{id}/runtime` 完成；页面未做 | 本分支 |
 | 7 Sysbox 宿主内生命周期 | 中断的执行可收尾、destroy 幂等、本机 `status` | 设计草案待评审，在 Sysbox 仓库 | |
 | 5 双 worker 全流程验收 | 见完成条件；加入“重置卡住后恢复”的用例 | 未开始 | |
 
@@ -59,6 +59,8 @@
 **6b 清单与放置。** `SYSFIELD_SYSBOX_WORKERS_JSON` 登记 worker；每个拓扑第一次 apply 之前由 sysfield 选定 worker 并写入 `runtime_placements`，之后该拓扑的所有操作只发往这个 worker。不配置清单时，原来那一套 Sysbox 是唯一的 worker `local`，已有部署不变。代码：`core/placement`（策略）、`app/placement`、`adapter/postgres/runtime_placement.go`、`adapter/sysbox/fleet.go`。
 
 **6c worker 栈与安装。** worker 栈加入 `sysbox-postgres` 与 `sysbox-api`，API 只发布在管理地址上。基础栈里 Sysbox 的四个服务都归入 `access` 层，环境全部在 worker 上的控制面不运行 Sysbox。真实运行 `e2e-worker-3c7cfcc0600c`（两个 worker，四个环境，每个 worker 两个）全部通过，用时约 6 分钟，包括观测读取与导出。其中一个环境的首次 apply 因 host-supervisor 的授权核对超时而失败，控制面清理后以新一代重建并留在原 worker 上；这是 Sysbox 在小规格 guest 上的时序问题，前几次运行也出现过，已记入步骤 7 的未决问题。
+
+**套件目前不稳定，原因就是步骤 7 要解决的问题。** 6c 之后从干净检出再跑一次（运行日志 `e2e-multihost-5.log`），worker 就绪检查通过，比赛用例失败：worker-a 上两个环境的首次 apply 正在创建网络时，host-supervisor 每秒一次的授权核对超时（`run authorization watchdog: context deadline`），它取消了在途的 Docker 调用，动作结局变为不确定。此后与 6a 的复现完全一致：apply 到期失败，接手清理的 destroy 在申请执行授权时被拒，环境一直不能就绪，用例在 10 分钟后超时。worker-b 上的两个环境正常。这说明触发条件不需要 host-supervisor 崩溃，本机 Sysbox API 短暂变慢就够了；2 vCPU 的 guest 同时跑 API、状态库和两个并发 apply 时容易出现。此前通过的几次运行里同样的超时也出现过，只是恰好落在可以干净失败的时刻。在步骤 7 完成之前，这个套件可能因此失败。
 
 **6d 不再支持跨 worker 分片。** 含 `distributed.sysbox.json` 的赛题在导入时被拒绝；销毁完成只认所属宿主的清理回执，协调者 Run 不被接受。仓库自带的赛题都不使用分片。Sysbox 一侧的分片与跨机代码是否移除另行决定。
 
