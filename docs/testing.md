@@ -30,6 +30,8 @@
 
 套件映射与参数以 [Makefile](../Makefile)、[测试目录](../tests/e2e/) 和 [.gitea/workflows](../.gitea/workflows/) 为准，避免另维护一份用例数量清单。PR 工作流串行运行核心流程、接入、观测与恢复；其余套件是否启用须核对当前配置。跳过、取消或未调度不算通过。
 
+多宿主验收是 `make e2e-multihost`：控制面运行在本机，执行宿主是 Firecracker guest，按[多宿主运行](distributed-runtime.md#加入-worker-宿主)的运维步骤加入。它需要 KVM、运维预先创建的管理桥与 TAP、worker 内核和 rootfs 制品（见 [worker guest 制品](../deploy/test/worker-vm/README.md)），以及描述这些内容的私有文件 `E2E_WORKER_LAB`（示例见 `tests/e2e/env/worker-lab.example.json`）；不需要 root。guest 没有 KVM，只能运行 Docker 赛题。每次运行在 lab 的 `run_root` 下留下 `evidence.json`，记录每个 worker 实际通过的检查。
+
 资源执行验收至少使用两个 worker。依赖私有 daemon 的压力、故障与 soak 测试只能在独占隔离宿主执行，不进入共享数据面任务。保留真实丢失计数，不用传感器存活替代完整性证据。
 
 ## 目录与 harness 职责
@@ -37,9 +39,11 @@
 ```
 tests/e2e/
   compose.override.yaml 测试差异和 mock-uaaa（复用平台基础定义）
+  compose.multihost.yaml 控制面不带本机执行宿主时的测试差异
   env/e2e.env           测试静态参数
   fixtures/             比赛定义（flow、closed-loop、offensive、adversarial、office-intranet）
   harness/              编排、断言与协议实现
+  infrastructure/       worker 宿主的提供方式：规格与生命周期、Firecracker、guest 命令通道、lab 配置
     contestants/        ContestantDriver 实现（reference、dsh、office-intranet、s2-045、tcp-probe）
   services/mock-uaaa/   Mock UAAA（authorize/token/userinfo/jwks）
   unit/                 纯逻辑单测（fake transport，无需容器）
@@ -49,6 +53,7 @@ tests/e2e/
 |---|---|
 | `api.py` / `auth.py` | stdlib HTTP、cookie/CSRF、管理员 OAuth 与队伍 token 会话 |
 | `stack.py` | Compose 生命周期、动态端口、诊断捕获、`SYSBOX_IMAGE` 校验 |
+| `multihost.py` | 控制面加远端 worker 的布局：按运维步骤登记、注册并启动 worker 栈，汇总各 worker 的清理断言 |
 | `campaign.py` | `CompetitionFlow` 管理员状态机（prepare/open/wait_ready/archive/wait_cleanup）与 fixture 解析 |
 | `package.py` | 接入包下载、安全解压、assignment 级 bearer 凭据 |
 | `scenario_cli.py` | 真实 `./sysfield scenario import` 与 Netscape cookie 文件 |

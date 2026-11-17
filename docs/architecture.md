@@ -50,7 +50,7 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 
 ## 观测归档
 
-Tetragon 是规范归档的唯一 writer，消费者只读已提交前缀；每个导出 chunk 重新授权。完整协议、授权与存储要求见[观测与存储](observation.md)。
+Tetragon 是规范归档的唯一 writer，消费者只读已提交前缀；每个导出 chunk 重新授权。完整协议、授权与存储要求见[观测与存储](observation.md)。多宿主部署时归档留在产生它的 worker，控制面 `gateway` 在完成授权后经 `internal/adapter/observationlink` 联合读取各 worker 的只读服务，见[跨 worker 观测](distributed-runtime.md#跨-worker-观测)。
 
 ## 数据库迁移
 

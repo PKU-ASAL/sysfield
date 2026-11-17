@@ -38,7 +38,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt dev \
 	bootstrap config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
+	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-multihost e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
 
 ##@ 快速开始
 help: ## 查看命令；按使用场景分组
@@ -182,10 +182,12 @@ else ifeq ($(SUITE),e2e-observation-export)
 TEST_TARGETS := e2e-observation-export
 else ifeq ($(SUITE),e2e-vm)
 TEST_TARGETS := e2e-vm
+else ifeq ($(SUITE),e2e-multihost)
+TEST_TARGETS := e2e-multihost
 else ifeq ($(SUITE),all)
 TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-v2, e2e-office-intranet-v2-reset, e2e-office-intranet-v2-pause-resume, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-scenario-release, e2e-capacity, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-v2, e2e-office-intranet-v2-reset, e2e-office-intranet-v2-pause-resume, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-multihost, e2e-resource-execution, e2e-scenario-release, e2e-capacity, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -262,6 +264,12 @@ e2e-vm-preflight: ## 检查 Firecracker VM E2E 的显式运行前置条件
 
 e2e-vm: e2e-vm-preflight ## 运行 Firecracker VM 专项 E2E（必须显式启用）
 	./scripts/test-e2e-vm.sh --env-file "$(VM_CONFIG)" $(ARGS)
+
+e2e-multihost: ## 多宿主验收：控制面在本机，worker 为 Firecracker guest（需 KVM、已准备的管理桥与制品；不需要 root）
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
+	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
+	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_multihost.py -v
 
 e2e-adversarial: ## 真实红蓝共享 Match Docker/Sysbox/WireGuard 验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }

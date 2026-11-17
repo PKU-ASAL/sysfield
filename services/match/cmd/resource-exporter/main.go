@@ -1,4 +1,6 @@
 // resource-exporter samples local Docker resources identified by Sysbox inventory.
+// Without SYSFIELD_DATABASE_URL it runs on a worker host and serves only that
+// host's occupied Docker subnets.
 package main
 
 import (
@@ -55,10 +57,49 @@ func env(k, d string) string {
 	}
 	return d
 }
+
+// controlEndpoints need assignment records and exist only where the control
+// database is configured.
+type controlEndpoints struct {
+	runtime http.Handler
+	usage   http.Handler
+}
+
+// newHandler serves the host-local subnet inventory everywhere. A worker host
+// passes no control endpoints: it holds no control-plane database credentials.
+func newHandler(docker *http.Client, expectation http.Handler, control *controlEndpoints) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /network-subnets", networkSubnets(docker))
+	mux.Handle("GET /observation-config", expectation)
+	if control != nil {
+		mux.Handle("GET /runtime-metrics", control.runtime)
+		mux.Handle("GET /metrics", control.usage)
+	}
+	return mux
+}
+
 func main() {
 	configenv.MustUseCurrent()
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, os.Getenv("SYSFIELD_DATABASE_URL"))
+	docker := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", env("DOCKER_SOCKET", "/var/run/docker.sock"))
+	}}}
+	// Docker engine ID identifies the actual runtime host, never the API host.
+	var info struct{ ID string }
+	if err := get(ctx, docker, "http://docker/info", &info); err != nil || info.ID == "" {
+		log.Fatalf("Docker host identity unavailable: %v", err)
+	}
+	expectation, err := observationConfig(env("SYSFIELD_OBSERVATION_EXPECTED", "false"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	listen := env("LISTEN_ADDR", ":39892")
+	database := os.Getenv("SYSFIELD_DATABASE_URL")
+	if database == "" {
+		log.Printf("no control database configured: serving the host subnet inventory only")
+		log.Fatal((&http.Server{Addr: listen, Handler: newHandler(docker, expectation, nil), ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
+	}
+	pool, err := pgxpool.New(ctx, database)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -67,24 +108,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	docker := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", env("DOCKER_SOCKET", "/var/run/docker.sock"))
-	}}}
-	// Docker engine ID identifies the actual runtime host, never the API host.
-	var info struct{ ID string }
-	if err = get(ctx, docker, "http://docker/info", &info); err != nil || info.ID == "" {
-		log.Fatalf("Docker host identity unavailable: %v", err)
-	}
 	store := postgres.NewAssignmentRepository(pool)
-	expectation, err := observationConfig(env("SYSFIELD_OBSERVATION_EXPECTED", "false"))
-	if err != nil {
-		log.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	mux.Handle("GET /network-subnets", networkSubnets(docker))
-	mux.Handle("GET /observation-config", expectation)
-	mux.Handle("GET /runtime-metrics", runtimeMetrics(store))
-	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+	usage := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
 		records, err := store.LoadActive(ctx)
@@ -131,7 +156,8 @@ func main() {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		io.WriteString(w, out.String())
 	})
-	log.Fatal((&http.Server{Addr: env("LISTEN_ADDR", ":39892"), Handler: mux, ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
+	handler := newHandler(docker, expectation, &controlEndpoints{runtime: runtimeMetrics(store), usage: usage})
+	log.Fatal((&http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
 }
 func get(ctx context.Context, c *http.Client, address string, target any) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)

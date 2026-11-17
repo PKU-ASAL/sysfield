@@ -222,26 +222,110 @@ def test_unknown_node_role_is_rejected(tmp_path):
                          caller_cwd=tmp_path, environ={})
 
 
-# ── the worker stack is the same services, nothing else ──────────────────────
+# ── the worker stack: execution-host services only ──────────────────────────
 
-def test_worker_stack_runs_the_same_host_and_agent_as_the_single_stack():
+def stacks():
     base = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())['services']
-    stack = yaml.safe_load((ROOT / 'deploy/worker/compose.yaml').read_text())['services']
-    assert sorted(stack) == ['sysbox-agent', 'sysbox-host']
-    for name, service in stack.items():
-        expected = {key: value for key, value in base[name].items() if key != 'profiles'}
-        # Only dependencies on services that exist on a worker carry over.
-        expected['depends_on'] = {dep: cond for dep, cond in expected.get('depends_on', {}).items() if dep in stack}
-        if not expected['depends_on']:
-            del expected['depends_on']
-        assert service == expected, name
+    worker = yaml.safe_load((ROOT / 'deploy/worker/compose.yaml').read_text())['services']
+    return base, worker
+
+
+def test_worker_stack_contains_only_execution_host_services():
+    assert sorted(stacks()[1]) == ['access', 'observation-consumer', 'observation-reader', 'resource-exporter',
+                                   'sysbox-agent', 'sysbox-host', 'tetragon']
+
+
+@pytest.mark.parametrize('name', ['sysbox-host', 'sysbox-agent', 'access'])
+def test_worker_service_matches_the_single_stack_definition(name):
+    base, worker = stacks()
+    # A worker never builds from source and has no optional tiers.
+    expected = {key: value for key, value in base[name].items() if key not in ('profiles', 'build')}
+    actual = dict(worker[name])
+    if 'build' in base[name]:
+        assert actual.pop('image') == '${SYSFIELD_IMAGE:?set the backend release image}'
+        del expected['image']
+    # Only dependencies on services that exist on a worker carry over.
+    expected['depends_on'] = {dep: cond for dep, cond in expected.get('depends_on', {}).items() if dep in worker}
+    if not expected['depends_on']:
+        del expected['depends_on']
+    assert actual == expected
+
+
+def test_worker_observation_source_matches_the_single_stack_definition():
+    base, worker = stacks()
+    # Still optional through the observe profile; only the policy path differs,
+    # because Compose resolves it relative to the stack file's directory.
+    expected = dict(base['tetragon'])
+    expected['volumes'] = [volume.replace('./config/tetragon/', '../config/tetragon/') for volume in expected['volumes']]
+    assert worker['tetragon'] == expected
+    assert (ROOT / 'deploy/worker' / '../config/tetragon/tracingpolicy.yaml').is_file()
+
+
+def test_worker_consumer_feeds_the_control_plane_ingest_with_the_link_token_only():
+    base, worker = stacks()
+    expected = dict(base['observation-consumer'])
+    actual = dict(worker['observation-consumer'])
+    assert actual.pop('image') == '${SYSFIELD_IMAGE:?set the backend release image}'
+    for key in ('image', 'build'):
+        expected.pop(key)
+    # The control plane is another host: no start-order dependency on its services,
+    # and no shared volume holding its observation service identity.
+    expected.pop('depends_on')
+    assert actual.pop('depends_on') == {'tetragon': {'condition': 'service_started'}}
+    expected['volumes'] = [v for v in expected['volumes'] if 'observation-identity' not in v]
+    environment, worker_environment = dict(expected.pop('environment')), dict(actual.pop('environment'))
+    assert actual == expected
+    ingest = '${SYSFIELD_OBSERVATION_INGEST_URL:?set the control plane ingest URL}'
+    assert worker_environment.pop('SYSFIELD_URL') == ingest
+    assert worker_environment.pop('SYSFIELD_LOKI_URL') == ingest + '/loki/api/v1/push'
+    assert worker_environment.pop('SYSFIELD_OBSERVATION_LINK_TOKEN').startswith('${SYSFIELD_OBSERVATION_LINK_TOKEN:?')
+    for name in ('SYSFIELD_URL', 'SYSFIELD_LOKI_URL', 'SYSFIELD_OBSERVATION_TOKEN_FILE'):
+        environment.pop(name)
+    assert worker_environment == environment
+
+
+def test_worker_archive_reader_is_read_only_and_unprivileged():
+    _, worker = stacks()
+    reader = worker['observation-reader']
+    assert reader['entrypoint'] == ['sysfield-observation-reader'] and reader['profiles'] == ['observe']
+    assert reader['read_only'] is True and reader['cap_drop'] == ['ALL']
+    assert 'no-new-privileges:true' in reader['security_opt'] and not reader.get('privileged')
+    assert all(volume.endswith(':ro') for volume in reader['volumes']) and 'docker.sock' not in str(reader['volumes'])
+    assert any('/campaigns:/data/campaigns:ro' in volume for volume in reader['volumes'])
+    assert reader['environment']['SYSFIELD_OBSERVATION_LINK_TOKEN'].startswith('${SYSFIELD_OBSERVATION_LINK_TOKEN:?')
+    # Published only on an address the operator names, never on every interface by default.
+    assert reader['ports'] == ['${SYSFIELD_OBSERVATION_LINK_HOST_ADDR:?set the management address}:'
+                               '${SYSFIELD_OBSERVATION_LINK_HOST_PORT:-39883}:39883']
+
+
+def test_gateway_receives_the_worker_links():
+    gateway = stacks()[0]['gateway']['environment']
+    assert gateway['SYSFIELD_OBSERVATION_WORKERS_JSON'] == '${SYSFIELD_OBSERVATION_WORKERS_JSON:-}'
+
+
+def test_worker_inventory_service_has_no_control_database_or_sysbox_credentials():
+    base, worker = stacks()
+    service = worker['resource-exporter']
+    assert service['entrypoint'] == base['resource-exporter']['entrypoint']
+    assert service['volumes'] == ['/var/run/docker.sock:/var/run/docker.sock:ro']
+    assert not {'SYSFIELD_DATABASE_URL', 'SYSBOX_API_TOKEN', 'SYSBOX_URL'} & set(service.get('environment', {}))
+    assert 'depends_on' not in service
+    # Reachable from the control plane only through an explicitly chosen address.
+    assert service['ports'] == ['${SYSFIELD_INVENTORY_HOST_ADDR:?set the management address}:'
+                                '${SYSFIELD_INVENTORY_HOST_PORT:-39892}:39892']
 
 
 def test_worker_stack_asks_for_no_control_plane_secret():
     text = (ROOT / 'deploy/worker/compose.yaml').read_text()
     for name in ('SYSFIELD_MASTER_KEY', 'SYSFIELD_DATABASE_URL', 'SYSFIELD_POSTGRES', 'SYSBOX_API_TOKEN',
-                 'SYSFIELD_WG_CONTROL_TOKEN', 'issuer.key', 'sysbox-security/api'):
+                 'issuer.key', 'sysbox-security/api'):
         assert name not in text, name
+
+
+def test_controller_receives_the_multi_host_settings():
+    api = stacks()[0]['api']['environment']
+    assert api['SYSFIELD_GATEWAYS_JSON'] == '${SYSFIELD_GATEWAYS_JSON:-}'
+    assert api['SYSFIELD_SUBNET_INVENTORY_URLS'] == '${SYSFIELD_SUBNET_INVENTORY_URLS:-}'
 
 
 def test_cli_forwards_the_issuer_public_key_to_prepare(monkeypatch, tmp_path):

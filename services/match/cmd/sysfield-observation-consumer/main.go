@@ -29,10 +29,16 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
+	references, push, err := upstreamCredentials(os.Getenv("SYSFIELD_OBSERVATION_LINK_TOKEN"), os.Getenv("SYSFIELD_OBSERVATION_TOKEN_FILE"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	var delivery *replay
 	registry := newTenantRegistry()
 	if *loki != "" {
 		delivery = newReplay(*base, *loki, registry)
+		delivery.pushToken = push
 		delivery.stateDir = *state
 		delivery.compressedRoot = os.Getenv("SYSFIELD_OBS_COMPRESSED_ROOT")
 	}
@@ -49,7 +55,7 @@ func main() {
 		}
 	}()
 	if url := os.Getenv("SYSFIELD_URL"); url != "" {
-		go referenceLoop(ctx, *base, url, os.Getenv("SYSFIELD_OBSERVATION_TOKEN_FILE"), registry)
+		go referenceLoop(ctx, *base, url, references, registry)
 	}
 	if delivery != nil {
 		go delivery.run(ctx)

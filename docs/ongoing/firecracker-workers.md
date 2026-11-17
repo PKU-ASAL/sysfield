@@ -13,25 +13,23 @@
 | 步骤 | 内容 | 状态 | PR |
 | --- | --- | --- | --- |
 | 0 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成，单 guest 实测通过 | #47 |
-| 1a 控制面登记 worker | Sysbox API 信任多个 worker 的 host 公钥：声明、导入公钥、更新已发布的 API 配置 | 完成，用真实 Sysbox 镜像和 API 验证，见[多宿主运行](../distributed-runtime.md#加入-worker-宿主) | 分支 `feat/worker-e2e-remote-enrollment` |
-| 1b worker 侧安装 | worker 上生成 host 密钥、注册身份、启动 host-supervisor 与 agent | 完成，两台 guest 的 agent 在线且签名库存被接受 | 分支 `feat/worker-e2e-worker-setup` |
-| 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS` | 未开始 | |
-| 3 单 worker readiness 套件 | 仓库内套件：容器、写入压力、网络规则、Tetragon、Sysbox 注册、库存端点、WireGuard 握手、Sysbox 拓扑的归属事件、清理证据 | 不依赖控制面的检查已用临时脚本跑通 | |
-| 4 观测读取与导出 | worker 只读观测服务、读取授权、`gateway` 按 placement 代理 | 未开始，设计见下 | |
+| 1a 控制面登记 worker | Sysbox API 信任多个 worker 的 host 公钥：声明、导入公钥、更新已发布的 API 配置 | 完成，用真实 Sysbox 镜像和 API 验证，见[多宿主运行](../distributed-runtime.md#加入-worker-宿主) | 已合入 `dev` |
+| 1b worker 侧安装 | worker 上生成 host 密钥、注册身份、启动 host-supervisor 与 agent | 完成，两台 guest 的 agent 在线且签名库存被接受 | 已合入 `dev` |
+| 2 控制面接线 | 控制面层运行在宿主上并监听管理桥；Compose 传入 `SYSFIELD_GATEWAYS_JSON` 与 `SYSFIELD_SUBNET_INVENTORY_URLS`；worker 栈加入接入网关与库存 | 完成，四个环境分布在两个 worker 上，各队经所在 worker 的网关接入 | 已合入 `dev` |
+| 3 worker readiness 套件 | 仓库内套件 `make e2e-multihost`：每个 worker 的就绪检查，以及一场比赛在 worker 上的放置、接入、观测归属和清理；worker 栈加入观测源 | 完成，双 worker 真实运行通过 | 分支 `feat/worker-e2e-readiness-suite` |
+| 4 观测读取与导出 | worker 只读观测服务与观测消费者、控制面 `gateway` 的联合读取与写入口、套件加入 `observation_read` 与 `export_integrity` | 实现完成，双 worker 真实运行见下 | 分支 `feat/worker-e2e-observation-read` |
 | 5 双 worker 全流程验收 | 见完成条件 | 未开始 | |
 
 本任务不做：节点清单生成工具、worker 子命令、完整的控制面与 worker Compose 拆分。它们等出现第二个使用场景再做。
 
 已知缺口：
 
-- `scripts/sysbox_setup.py` 只处理一个本机 agent。
-- `deploy/compose.yaml` 的 `api` 没有传入网关和库存两个变量；对应的控制面代码与单测已有（迁移 032）。
-- `gateway`、导出 reader、Loki、观测健康和三个消费者都只认一个本地归档或单个地址，环境不在控制面所在机器时读不到它的观测。
+- 已归档比赛的取证包（`archivedexport`）和管理端的观测健康仍只认控制面本机归档；在线查询与导出已经可以跨 worker。
 
 ## 测试布局
 
 - 控制面层（无 profile 的服务）用 docker compose 运行在宿主上，不需要 root。
-- 两个 worker 各是一台 guest，运行 `sysbox-host`、`sysbox-agent`、`access`、`resource-exporter`、`tetragon`，之后加上只读观测服务。worker 不持有 sysfield-match 数据库凭据、`SYSFIELD_MASTER_KEY` 或 Sysbox issuer 私钥；但按 Sysbox 的设计，它的 host-supervisor 直接读写 Sysbox 状态库，见[远端 worker 注册](#远端-worker-注册步骤-1)。
+- 两个 worker 各是一台 guest，运行 `sysbox-host`、`sysbox-agent`、`access`、`resource-exporter`、`tetragon`、`observation-consumer`、`observation-reader`。worker 不持有 sysfield-match 数据库凭据、`SYSFIELD_MASTER_KEY` 或 Sysbox issuer 私钥；但按 Sysbox 的设计，它的 host-supervisor 直接读写 Sysbox 状态库，见[远端 worker 注册](#远端-worker-注册步骤-1)。
 - 参赛者客户端是 worker guest 内的一个网络命名空间。
 - 管理网络是运维预先创建的桥和两个 TAP（`deploy/test/worker-vm/prepare-network.py`），guest 不设默认路由。运行期不需要 sudo。
 
@@ -62,6 +60,35 @@ Sysbox 的现状决定了做法：
 
 套件需要注意：控制面的数据目录由容器以 root 创建，不用 root 运行套件时要用挂载该目录的容器来读取公钥和清理。
 
+## 控制面接线（步骤 2）
+
+真实运行 `e2e-worker-0a96672d07f5`：完整的控制面栈在宿主上（不启用 `access` profile），两台 guest 各运行 worker 栈，用现有 harness 的比赛流程驱动两场比赛、每场两队、每队一个单节点环境。
+
+- 控制面读到两个 worker 的子网库存。
+- 四个环境全部就绪，两个在 worker-a、两个在 worker-b。分布来自 Sysbox 的容量准入：每台 guest 2 个 vCPU，每个环境声明 1 个，先填满 worker-a 再用 worker-b。
+- 每队接入包里的端点是其环境所在 worker 的网关，租约按该网关记录。
+- 各队经 WireGuard 握手后访问自己的环境得到 HTTP 200，访问另一队的环境超时。
+
+由临时脚本驱动，步骤 3 把它写进仓库。未验证：flag 提交、reset、归档与清理证据、worker 上的 Tetragon。
+
+这次运行确定的事实和修复：
+
+- **Sysbox 版本**：此前使用的镜像没有 placement 接口，接入包无法签发。改用从 Sysbox 仓库 `ddbed0be` 构建的镜像。
+- **防火墙后端**：guest 的 Docker 之前固定用 legacy iptables，而 access 网关和 Sysbox 容器用 nft 后端；legacy 表里 Docker 的 FORWARD 默认丢弃拦掉了经网关进入环境的流量。模板改回发行版默认的 nft 后端，内核核查增加 `NFT_COMPAT`。
+- **`resource-exporter` 的 worker 模式**：不配置控制面数据库时只提供本机子网库存。
+- **镜像分发**：赛题节点声明了镜像仓库来源，由 worker 的 Docker 拉取。guest 没有外网，测试中预先载入。
+
+## readiness 套件（步骤 3）
+
+`make e2e-multihost` 读取私有的 lab 描述（制品摘要、管理桥、每个 worker 的地址与 TAP），启动 guest，按[多宿主运行](../distributed-runtime.md#加入-worker-宿主)的运维步骤加入 worker，然后运行两个测试：
+
+- 每个 worker 就绪：是独立的 KVM guest 而不是容器；根盘和观测盘各写入 1 GiB 并清空页缓存后内核无故障；worker 栈的七个服务在运行；agent 在线且宿主签名的库存被接受；控制面能读到它的子网库存和网关健康；观测源就绪。
+- 一场比赛运行在 worker 上：队伍数等于各 worker 的 vCPU 总数，使每个 worker 都承载环境；环境容器只出现在 Sysbox 报告的 worker 上；每队的接入包指向该 worker 的网关，握手后访问自己的环境成功、访问另一队的环境失败；每个环境的事件只提交到所在 worker 的归档；归档后现有的五项清理不变量成立，worker 上没有残留的环境容器和网络。
+
+真实运行 `e2e-worker-18e9a7d9f511`（两个 worker，四个环境）全部通过，用时约 5 分钟，以非 root 用户执行。运行目录中的 `evidence.json` 按 worker 记录了 `multihost_acceptance.py` 清单里的八项检查。观测读取与导出在步骤 4 加入同一套件；其余平台侧清单项（flag、A/B 榜、reset）在步骤 5 加入。
+
+套件用 `scripts/worker_bundle.py` 生成的 worker 包部署 guest，包内只有初始化工具、worker 栈和配置，worker 不再需要仓库 checkout。
+
 ## E2E 分层
 
 真实套件沿用 `tests/e2e/harness/` 的 API、等待、报告和清理能力。
@@ -72,9 +99,14 @@ tests/e2e/infrastructure/
   firecracker.py       FirecrackerProvider：每个 worker 一个运行目录和归属记录
   firecracker_host.py  宿主适配：进程启动与识别、TAP 检查、guest 磁盘构建
   kernel.py            内核配置与 tracing policy hook 的静态核查
+  guest.py             固定 host key 的 guest 命令通道
+  lab.py               lab 描述的加载与核验，guest 的启动与销毁
+tests/e2e/harness/
+  multihost.py         控制面加远端 worker 的布局
 tests/e2e/suites/
   multihost.py             双 worker 套件入口
   multihost_acceptance.py  验收证据的完整性检查
+tests/e2e/test_multihost.py  真实套件
 deploy/test/worker-vm/     guest 模板、内核和管理网络的构建定义
 ```
 
@@ -92,7 +124,7 @@ deploy/test/worker-vm/     guest 模板、内核和管理网络的构建定义
 
 | 制品 | 来源 | SHA-256 |
 | --- | --- | --- |
-| guest 模板 r4 | `Dockerfile` 加 `assemble-rootfs.sh` | `570b4c0b9f5fd3c0199106078086eac7d4096052267e7fd32075270c856fcfc3` |
+| guest 模板 r5 | `Dockerfile` 加 `assemble-rootfs.sh` | `301a09adaf07185f00aca6e3d1a1332930c6c1cabee98dee509b898cabd1f98c` |
 | 内核 6.1.190 `vmlinux` | `build-kernel.sh`，源码包摘要 `8aa50daca0412a3d0a61a87af3744f39773d40b3132635fb7bc9be652cdb7b0c` | `a71b70a579d33bebdfe25dc89f956ee94c888ed502bb3dc8b8fcf17528a83428` |
 
 APT 源不是固定快照，模板不可位级复现。内核源码按 kernel.org 的 `sha256sums.asc` 核对摘要，没有做 OpenPGP 签名验证。Firecracker 对 6.1 的官方 guest 支持范围尚未对照其文档核对。
@@ -124,18 +156,20 @@ APT 源不是固定快照，模板不可位级复现。内核源码按 kernel.or
 
 未验证：在 worker 上执行 apply、库存端点、WireGuard 握手、来自 Sysbox 拓扑的归属事件、资源清理证据，以及全部比赛流程。
 
-## 观测读取设计（步骤 4）
+## 观测读取与导出（步骤 4）
 
-每个 worker 的 Tetragon 仍是本机 `campaigns/observations` 的唯一 writer，证据留在产生它的 worker，不回传控制面集中存储。
+每个 worker 的 Tetragon 仍是本机 `campaigns/observations` 的唯一 writer，证据留在产生它的 worker，不回传控制面集中存储。运维视角的说明在[跨 worker 观测](../distributed-runtime.md#跨-worker-观测)，这里记录取舍。
 
-- **worker 只读服务**：只读挂载本机归档，只监听管理网络，不面向浏览器，不做业务授权判断，只校验控制面签发的读取授权。
-- **控制面 `gateway`**：保留现有的会话、Match、Assignment、席位、generation、可见性和分析凭据授权；通过后按 placement 选择 worker，签发短期读取授权并代理查询、流和导出。浏览器入口和 OpenAPI 路径不变。
-- **读取授权**：独立签名密钥，worker 只持公钥，不复用主密钥。绑定 assignment、topology、generation、worker、操作类型、有效期和 nonce。
-- **续传**：continuation 由控制面生成，绑定已提交 manifest 前缀与 segment、字节偏移；worker 不接受调用方给出的路径。每个导出 chunk 重新授权，`complete` 只表示整个快照完成。
-- **错误**：worker 不可达、段缺失、截断、摘要不符、placement 与 worker 不一致、代际不匹配都是错误，不返回成功的空结果。
-- **健康**：管理端按 worker 展示 source ready、容量、封存和丢失计数；任一 worker 未就绪不能汇总成整体就绪。
-- **单机兼容**：没有配置 worker 读取地址时，沿用现有的本机归档读取。
+- **链路令牌而不是签名读取授权**：原设计是控制面签发绑定 assignment、generation、nonce 的短期授权，worker 持公钥验证。实现改为每个 worker 一个只与它共享的链路令牌：worker 读端不做任何业务判断，授权全部留在控制面 `gateway` 已有的代码路径里；令牌只在管理网络上出现，泄露的后果限于读到该 worker 的归档，与签名方案中泄露 issuer 私钥的后果相当。少一套密钥和一个验证器，边界反而更清楚。
+- **联合读取而不是按 placement 代理**：持有者靠询问找到（先本机，再按名顺序问各 worker，记住上次持有者），不读 placement 记录。环境销毁后 placement 消失，归档还在，取证仍要能读。worker 不可达是 `ErrUnavailable`，不是未采集。
+- **消费者在 worker，Loki 在控制面**：`observation-consumer` 需要紧挨着归档读已提交前缀，所以放在每个 worker；Loki 是在线视图，集中一份。worker 没有观测服务身份，它经 `gateway` 的 `/internal/observation-ingest` 用链路令牌登记引用和推送事件，`gateway` 用自己的仓储调用 `RegisterObservation` 推导租户，再把推送转给 Loki。写入口与用户路由分开，用户路由仍只读。
+- **新进程 `sysfield-observation-reader`**：复用 `observationexport` 的归档 reader 与 `observationlink` 的 NDJSON 流服务，以 `0:10001` 加 `cap_drop ALL` 只读运行。协议是逐条记录帧加 `end: complete|more`，续传绑定快照与 segment、字节偏移；流中途出错时断开连接，不返回正常的 `end`。
+- **代码位置**：`internal/adapter/observationlink`（协议、服务端、客户端、worker 配置解析），`internal/app/observationexport/federated.go`（联合 reader），`cmd/sysfield-gateway/ingest.go`（写入口），`cmd/sysfield-observation-consumer/credential.go`（服务身份或链路令牌二选一），`cmd/sysfield-observation-reader`。
 
-开工前待定：Loki 与 `observation-consumer` 放在每个 worker 还是集中部署。前者需要给 worker 一个范围受限的服务身份来读取引用元数据，后者需要跨宿主读取已提交前缀；两者都不能让 worker 获得数据库凭据或主密钥。
+套件在步骤 3 的归属检查之后加入：控制面本机没有任何归档；`export_integrity` 用管理员导出快照，与归档所在 worker 上的事件 ID 逐一对照；`observation_read` 经 `gateway` 的查询接口读到该环境的事件。
+
+真实运行 `e2e-worker-d1d6f1067b34`（两个 worker，四个环境）全部通过，用时约 5 分钟：控制面本机没有归档，四个环境的导出都来自所在 worker 的只读服务且与归档逐条一致，在线视图经 worker 消费者和控制面写入口读到每个环境的事件，归档后 worker 上无残留。此前一次运行里，worker-b 的首次 apply 因 host-supervisor 到 Sysbox API 的 authority check 超时而失败，控制面按既有契约清理后以 generation 1 重建；套件因此改为按 assignment 当前 generation 导出，并把每个环境的 worker 与 generation 记入 `evidence.json`。
+
+未做：已归档比赛的取证包仍只读本机；管理端观测健康不按 worker 展示；链路令牌轮换要先停用该 worker 的 observe profile。
 
 容易混淆的两样东西都不是这里的读取机制：`RemoteEvidenceStore` 是 ROADMAP 中远端保全的端口；Sysbox 的 `/v1/agents/{agent}/observations` 是宿主资源库存上报。

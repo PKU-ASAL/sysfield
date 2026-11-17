@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/serviceidentity"
 	"log"
 	"net/http"
 	"os"
@@ -41,7 +40,7 @@ func (r *tenantRegistry) get(topology string) (string, bool) {
 
 // References are retried independently of Loki. Periodically re-register even
 // after success so DB restore cannot leave a persistent local 'done' marker stale.
-func registerReferences(ctx context.Context, base, url, tokenFile string, registries ...*tenantRegistry) error {
+func registerReferences(ctx context.Context, base, url string, bearer credential, registries ...*tenantRegistry) error {
 	dirs, err := os.ReadDir(filepath.Join(base, "observations"))
 	if os.IsNotExist(err) {
 		return nil
@@ -49,7 +48,7 @@ func registerReferences(ctx context.Context, base, url, tokenFile string, regist
 	if err != nil {
 		return err
 	}
-	token, err := serviceidentity.Read(tokenFile)
+	token, err := bearer()
 	if err != nil {
 		return err
 	}
@@ -104,9 +103,9 @@ func registerReferences(ctx context.Context, base, url, tokenFile string, regist
 	return first
 }
 
-func referenceLoop(ctx context.Context, base, url, tokenFile string, registries ...*tenantRegistry) {
+func referenceLoop(ctx context.Context, base, url string, bearer credential, registries ...*tenantRegistry) {
 	for {
-		err := registerReferences(ctx, base, url, tokenFile, registries...)
+		err := registerReferences(ctx, base, url, bearer, registries...)
 		if err != nil {
 			log.Printf("observation references: %v; retrying", err)
 		}
