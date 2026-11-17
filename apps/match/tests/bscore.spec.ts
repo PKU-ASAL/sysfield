@@ -42,6 +42,17 @@ test("B leaderboard shows projected score and pending applied version separately
                 net_score: 90,
               },
             ],
+            objective_adjustments: [
+              {
+                objective_key: "flag-1",
+                deduction_basis_points: 2000,
+                applied_basis_points: 1000,
+                accepted_version: 2,
+                applied_version: 1,
+                use_environment_default: false,
+                status: "pending",
+              },
+            ],
           },
         ],
       },
@@ -55,6 +66,11 @@ test("B leaderboard shows projected score and pending applied version separately
     page.getByText("已应用 10% · 已接收 20%", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("等待更新", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      /计分点独立扣减：flag-1 · 已应用 10% \/ 已接收 20%（等待更新）/,
+    ),
+  ).toBeVisible();
   await expect(
     page.getByRole("cell", { name: "90", exact: true }).first(),
   ).toBeVisible();

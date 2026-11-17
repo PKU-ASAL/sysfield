@@ -21,12 +21,13 @@ Content-Type: application/json
   "assignment_id": "assign-example",
   "scenario_revision_id": "sha256:example",
   "generation": 2,
+  "objective_key": "customer-records",
   "version": 3,
   "deduction_basis_points": 700
 }
 ```
 
-含义：该指令发布方为指定环境范围给出第 3 版最终比例 7%。它替代该范围此前生效的比例，不与旧比例相加。整数基点避免浮点输入；`0` 表示明确撤销扣减。
+含义：该指令发布方为指定环境中的 `customer-records` 目标给出第 3 版最终比例 7%。省略 `objective_key` 时更新环境默认比例；objective 请求设置 `use_environment_default=true` 可恢复该目标使用环境默认比例。比例替代此前生效值，不与旧比例相加。整数基点避免浮点输入；`0` 表示明确免扣。
 
 ## 字段约束
 
