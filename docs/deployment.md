@@ -8,7 +8,7 @@
 | 目录 | 用途 | 默认状态 |
 | --- | --- | --- |
 | `compose.yaml`、`config/`、`images/`、`nginx/` | sysfield-match 平台、观测和入口 | 平台部署使用 |
-| `worker/` | 远端 worker 宿主栈，见[多宿主运行](distributed-runtime.md#加入-worker-宿主) | 仅 worker 宿主使用 |
+| `worker/` | 远端 worker 宿主栈，见[多宿主运行](distributed-runtime.md#worker-宿主) | 仅 worker 宿主使用 |
 | `optional/vm/` | 赛题 VM 的 Firecracker/libvirt Compose overlay | 关闭，显式选择 |
 | `infrastructure/panabit/` | 独立的 Panabit 流量审计基础设施约定 | 独立部署 |
 | `tools/dsh/` | dsh 工具容器及其技能 | 不属于控制面 |
@@ -140,7 +140,7 @@ make health
 
 `config-check` 只证明配置可解析；`health` 检查站点健康、会话入口和 readiness，不能代替每个观测源的实际 ready 状态。到管理端核对数据库、Sysbox、接入和观测状态，再组织比赛。
 
-`make up` 会构建并启动所选栈及依赖。默认只运行一个比赛 API/控制器和一个与 agent 配套的 Sysbox API；worker 数量改变并行度，不代表可启动多个控制器。
+`make up` 会构建并启动所选栈及依赖。默认只运行一个比赛 API/控制器，以及本机的一套 Sysbox（多 worker 时每个 worker 各有一套，见[多宿主运行](distributed-runtime.md#worker-宿主)）；worker 数量改变并行度，不代表可启动多个控制器。
 
 ## 生产入口与可选组件
 

@@ -240,7 +240,7 @@ python3 scripts/archive_export.py \
 
 ## 多宿主运行
 
-分片检查、清理证据、worker 网关与子网库存统一见[多宿主运行与接入](distributed-runtime.md)。
+worker 宿主、环境放置、清理证据、worker 网关与子网库存统一见[多宿主运行与接入](distributed-runtime.md)。
 
 ## 绑定 Assignment 的私有输入
 

@@ -24,15 +24,14 @@ E2E_ENV = ROOT / "tests" / "e2e" / "env" / "e2e.env"
 ENV_EXAMPLE = ROOT / ".env.example"
 MAKEFILE = ROOT / "Makefile"
 
-# 无 profile 的服务永远启动，所以这一组必须是一台无显式 Linux capability 的机器（sysbox-api、resource-exporter 仍需 Docker socket）也能跑起来的控制面。
+# 无 profile 的服务永远启动，所以这一组必须是一台无显式 Linux capability 的机器（resource-exporter 仍需 Docker socket）也能跑起来的控制面。
 # 改动这个集合应当是有意的：新增项要么真的无特权，要么进某个 profile。
+# Sysbox 的四个服务属于 access 层（本机是执行宿主）：环境全部放在 worker 上的控制面不运行 Sysbox。
 UNPROFILED_SERVICES = {
     "postgres",
     "api",
     "gateway",
     "web",
-    "sysbox-postgres",
-    "sysbox-api",
     "resource-exporter",
     "sla-collector",
     "loki",
@@ -68,12 +67,12 @@ def test_the_unprofiled_set_is_exactly_the_base_services() -> None:
     services = stack()["services"]
     unprofiled = {n for n, s in services.items() if not s.get("profiles")}
     assert unprofiled == UNPROFILED_SERVICES, (
-        "无 profile 的服务集合变了；它必须仍然是一台无显式 Linux capability 的机器（sysbox-api 仍需 Docker socket）能起的控制面"
+        "无 profile 的服务集合变了；它必须仍然是一台无显式 Linux capability 的机器能起的控制面"
     )
 
 
 def test_no_unprofiled_service_declares_linux_privileges() -> None:
-    # 这条才是上一条的意义：无显式 Linux capability 的机器（sysbox-api 仍需 Docker socket）上，带这些键的服务根本起不来。
+    # 这条才是上一条的意义：无显式 Linux capability 的机器上，带这些键的服务根本起不来。
     privileged = (
         "privileged",
         "cap_add",

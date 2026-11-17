@@ -1,7 +1,8 @@
 """Multi-host acceptance — the ``e2e-multihost`` suite.
 
-The control plane runs on this host; every execution host is a Firecracker
-guest described by the worker lab file (``E2E_WORKER_LAB``). The suite follows
+The control plane runs on this host and runs no Sysbox; every execution host
+is a Firecracker guest with a complete Sysbox of its own, described by the
+worker lab file (``E2E_WORKER_LAB``). The suite follows
 the documented operator procedure to join the workers, then proves on real
 infrastructure that each worker is ready and that a campaign's environments
 are created, reached, observed and cleaned up on the workers that hold them.
@@ -89,7 +90,6 @@ def kernel_faults(guest) -> int:
 
 def test_every_worker_is_ready(platform) -> None:
     stack, _, evidence = platform
-    agents = stack.agents()
     for worker in stack.lab.config.workers:
         guest = stack.lab.guests[worker.name]
         checks = evidence.worker(
@@ -109,12 +109,12 @@ def test_every_worker_is_ready(platform) -> None:
 
         services = guest.text("docker ps --format '{{.Label \"com.docker.compose.service\"}}' | sort | tr '\\n' ' '").split()
         assert services == ["access", "observation-consumer", "observation-reader", "resource-exporter",
-                            "sysbox-agent", "sysbox-host", "tetragon"], services
+                            "sysbox-agent", "sysbox-api", "sysbox-host", "sysbox-postgres", "tetragon"], services
         checks["docker_container"] = "passed"
 
-        # Registered with its own identity, and its host-signed inventory is accepted.
-        assert agents[worker.name]["status"] == "online"
-        assert stack.sysbox(f"/v1/agents/{worker.name}/inventory")["agent_id"] == worker.name
+        # Its own Sysbox knows exactly one agent, itself, and accepts its host-signed inventory.
+        assert stack.agent(worker.name)["status"] == "online"
+        assert stack.sysbox(worker.name, f"/v1/agents/{worker.name}/inventory")["agent_id"] == worker.name
         checks["sysbox_registration"] = "passed"
 
         # The control plane's view of this worker's occupied subnets.

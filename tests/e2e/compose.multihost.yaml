@@ -1,6 +1,6 @@
 # Test differences for a control plane whose execution hosts are remote workers.
 # Paths resolve relative to deploy/compose.yaml. Unlike compose.override.yaml
-# there is no local access service for the controller to wait on.
+# this host runs no access gateway and no Sysbox: each worker has its own.
 services:
   mock-uaaa:
     image: ${E2E_MOCK_IDP_IMAGE:-sysfield-e2e-mock-uaaa:local}
@@ -24,15 +24,9 @@ services:
     volumes: !override
       - type: tmpfs
         target: /var/lib/postgresql/data
-  sysbox-postgres:
-    volumes: !override
-      - type: tmpfs
-        target: /var/lib/postgresql/data
   api:
     depends_on:
       mock-uaaa:
-        condition: service_healthy
-      sysbox-api:
         condition: service_healthy
   prometheus:
     ports: !override

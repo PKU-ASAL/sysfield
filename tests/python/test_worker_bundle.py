@@ -41,9 +41,10 @@ def test_worker_tools_run_from_an_extracted_bundle(tmp_path):
     assert (tmp_path / 'sysfield').stat().st_mode & 0o111
     result = subprocess.run([sys.executable, str(tmp_path / 'scripts/sysfield.py'), 'sysbox', 'prepare', '--help'],
                             capture_output=True, text=True, cwd=tmp_path)
-    assert result.returncode == 0 and '--issuer-public-key' in result.stdout
+    assert result.returncode == 0 and '--env-file' in result.stdout
+    # A worker prepares a complete Sysbox of its own from the bundled configuration.
     result = subprocess.run([sys.executable, '-c', 'import sysbox_setup, compose; '
-                             'print(sorted(sysbox_setup.configurations({"host_backend": "x"}, "w", (), "worker")))'],
+                             'print(sorted(sysbox_setup.configurations({"host_backend": "x"}, "w")))'],
                             capture_output=True, text=True, cwd=tmp_path / 'scripts')
     assert result.returncode == 0, result.stderr
-    assert 'host/sysbox.yaml' in result.stdout
+    assert "['api/sysbox.yaml', 'host/sysbox.yaml', 'worker/agent.yaml']" in result.stdout

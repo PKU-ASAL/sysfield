@@ -100,16 +100,26 @@ append nothing; event insertion failure rolls back state and bookkeeping.
 Diagnostic events around external I/O do not claim cross-system exactly-once.
 
 Resource execution always uses the durable journal. Apply fixes its revision,
-input digest, key and deadline before submission; rederive plaintext from
-trusted assignment/master-key/subnet state. Unknown acceptance reuses the same
-key and payload. A verified failed Apply retains ownership until a newer intent
+input digest, key, deadline and execution host before submission; rederive
+plaintext from trusted assignment/master-key/subnet state. Unknown acceptance
+reuses the same key and payload on the same host. A verified failed Apply retains ownership until a newer intent
 atomically hands it to cleanup. Never infer release from a standalone 404:
 a topology that still exists requires confirmed run completion and authoritative
 empty inventory, while an authoritative catalog absence (no workspace, state,
 run or placement) is itself the empty inventory and needs no provider work. Worker
-count 1–64 changes parallelism only. Keep one sysfield-match controller and one
-agent-connected Sysbox API; API/agent use the same verified image. Claim replay
-returns the original live lease to the same agent/claim without extension.
+count 1–64 changes parallelism only. Claim replay returns the original live
+lease to the same agent/claim without extension.
+
+Keep one sysfield-match controller. Every execution host runs its own complete
+Sysbox (state, API, host supervisor, agent, one verified image) and shares none
+of it with another host. Sysbox knows topologies only; which host a topology
+runs on is sysfield's decision, recorded in `runtime_placements` before the
+first Apply and never changed. Send every later operation for that topology to
+that host alone. Never guess a placement: with several hosts an unrecorded
+topology is an error, absent only when every host's catalog says so, and a
+recorded host missing from the registry is an error, not a redirect. A single
+unregistered Sysbox is the one host named `local`. See
+[workers](docs/distributed-runtime.md#worker-宿主).
 
 The pinned Tetragon integration is the sole writer of `campaigns/observations`.
 Use its embedded canonical source/archive packages, not another WAL or live
