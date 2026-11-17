@@ -180,3 +180,24 @@ func TestConcurrentPlacementsSeeEachOther(t *testing.T) {
 	require.Equal(t, n/2, onA)
 	require.Equal(t, n/2, onB)
 }
+
+// The apply executor reports a missing worker through the journal's retry
+// code. The real store must accept it, back the row off and show the reason:
+// an in-memory store in the executor's own test cannot prove that.
+func TestAnApplyWaitingForAWorkerIsRecordedAndBackedOff(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	journal := newReadFixture(pool).AssignmentRepository
+	op, err := journal.EnsureApply(ctx, f.AssignmentID, 0, "cf-"+f.AssignmentID+"-g0", 1, "sha256:rev", reconcile.ApplyInputDigest(nil), time.Now().Add(time.Hour))
+	require.NoError(t, err)
+
+	require.NoError(t, journal.RecordRetry(ctx, op, "placement_unavailable"))
+
+	waiting, err := journal.Load(ctx, op.ID)
+	require.NoError(t, err)
+	require.Equal(t, reconcile.RuntimeStatusPending, waiting.Status)
+	require.Equal(t, "placement_unavailable", waiting.LastError)
+	require.True(t, waiting.NextAttemptAt.After(time.Now()))
+	require.Equal(t, reconcile.RuntimeWaitingForWorker, reconcile.DiagnoseRuntimeOperation(waiting))
+}
