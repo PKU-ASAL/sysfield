@@ -91,9 +91,17 @@
 
 分三个 PR：
 
-- **S4a provider 清点能力**：`driver` 增加一项能力“列出并删除某个拓扑身份名下的全部对象”，Docker（容器、NAT 网络）、libvirt、Firecracker、隔离网络各自实现；命令行 `gc` 的预览改用它。不改变任何现有行为。
-- **S4b Destroy 用它**：收敛开始时先清点，删除不在状态里的对象；把其他 Run 留下的未结动作（创建、读取、删除）以“由本次 Destroy 处置”结算；照常删除状态里的资源；再清点一次，为空才出具清理回执。未结的 Reset 和 Adopt 动作暂时仍然拒绝。
-- **S4c `failed` 上拒绝 Apply 与节点级操作**，错误信息指明只能 Destroy。
+- **S4a provider 清点能力**——Sysbox #102，待评审。`driver.OwnedInventory`：列出并删除某个 owner 名下的全部对象，Docker（容器、NAT 网络）、libvirt、Firecracker、隔离网络各自实现。不改变任何现有行为。命令行 `gc` 的预览没有改用它，两处清点暂时并存。
+- **S4b Destroy 用它**——Sysbox #103，叠在 #102 上，待评审。Destroy 依次：用 handler 删除未结创建已知的对象；清点并删除不在状态里的对象；把其他 Run 的未结创建、读取、删除标记为由本次 Destroy 处置；照常删除状态里的资源并再清点一次；之后才出具清理回执。只清点本拓扑用过的 provider（镜像里装着 `virsh` 而只跑 Docker 的宿主没有 libvirtd，全部都问会让每次 Destroy 失败），为此创建意图里新增 `provider` 字段。
+- **S4c `failed` 上拒绝 Apply 与节点级操作**，错误信息指明只能 Destroy。未开始。它会取消“失败后重新 Apply 以继续”这条现有路径，有测试固定着该路径，动手前需要再确认一次影响面。
+
+S4a、S4b 的已知缺口，都写在各自的 PR 里：
+
+- 没有在完整的 API、Agent、host-supervisor 链路上跑过，也没有在真实宿主上重现事故再清理。真实 provider 只验证了 Docker 的 NAT 网络和容器（本机 daemon）。
+- Firecracker 已建目录但未写 manifest 的 VM、libvirt 从未定义成功的域留下的目录不会被清点到；libvirt 删除域时保留目录和磁盘；隔离网络在写回 netns 身份之前被打断时删除会失败。
+- 未结的 Reset 和 Adopt 动作仍然让 Destroy 失败。
+- **升级前已经卡住的拓扑**：其未结的 node 或 router 创建动作没有 `provider` 字段，Destroy 会要求本机全部 node provider 都能清点，只跑 Docker 的宿主上会因 libvirt 不可用而失败。未结的是网络或防火墙动作时不受影响。
+- 带 `destroy:` 处置的动作日志不能被旧版本程序读取，回退时受影响的是做过这种 Destroy 的拓扑。
 
 验收：S3 的三种失败之后 Destroy 都成功且可重复；状态里没有记录但带本拓扑身份的对象被删除；Firecracker 与 libvirt 各一条，VM 启动途中杀掉 host-supervisor，Destroy 之后没有残留的进程、域、目录和 cgroup。
 
@@ -144,7 +152,7 @@ S4（先确认）─────────────────────
 S5、F2、F4：不阻塞其他项，随时可做
 ```
 
-1. S4：优先级最高，已确认，按 S4a、S4b、S4c 的顺序。S1 由 Sysbox #96 完成；S2 由 #101 合入（#98 的头指针指错了提交，合并只带入了设计草稿，已由 #100 回退）；S3 由 #99 合入；同一问题的较窄方案 #97 已关闭。
+1. S4：优先级最高，已确认。S4a 在 #102、S4b 在 #103 待评审，S4c 未开始。S1 由 Sysbox #96 完成；S2 由 #101 合入（#98 的头指针指错了提交，合并只带入了设计草稿，已由 #100 回退）；S3 由 #99 合入；同一问题的较窄方案 #97 已关闭。
 2. F1：让应急清理和 Sysbox 的修复在 sysfield 里真正生效。不依赖 S4，可以先做。
 3. F3：以上都完成后，全流程验收。
 4. S5、F2、F4：穿插进行。
