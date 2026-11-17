@@ -1,0 +1,163 @@
+# 运行架构实施计划
+
+[运行架构](runtime-architecture.md)描述目标形态。本文记录现状与目标的差距，以及按什么顺序、用什么验收把它补齐。每个工作项一个 PR。
+
+## 1. 现状
+
+### 1.1 已经符合目标的部分
+
+| 部分 | 状态 |
+| --- | --- |
+| 每个 worker 的接入网关、子网库存 | 已合入 `dev` |
+| 观测归档留在 worker，gateway 联合读取与写入口 | 已合入 `dev` |
+| worker 清单、放置记录、按拓扑路由（`core/placement`、`app/placement`、`adapter/sysbox/fleet.go`、迁移 `036`） | 分支 `feat/worker-independent-sysbox`，未推送 |
+| worker 栈自带一套 Sysbox；控制面不运行 Sysbox；移除跨机密钥交换 | 同上 |
+| 导入时拒绝跨宿主分片赛题；清理只认所属宿主的回执 | 同上，只有单元测试 |
+| 管理员运行视图接口 `GET /v1/assignments/{id}/runtime` | 同上；页面未做 |
+
+### 1.2 实测
+
+- **两个 worker 各跑一套独立 Sysbox**（运行 `e2e-worker-f6e8dad05b1f`）：用单机初始化步骤即可，无需交换密钥；两边同名拓扑、同一 Run ID、同一地址互不影响。
+- **`make e2e-multihost` 在新形态下跑了两次**：一次通过（`e2e-worker-3c7cfcc0600c`，四个环境，每个 worker 两个，含观测读取与导出）；一次失败（从干净检出，含全部提交），原因是下面的 S2 与 S3。在 S2、S3 完成之前这个套件不稳定。
+- **同一个卡死状态出现过三次**：线上比赛（Apply 在第 31 个动作上报策略身份冲突）、验收运行（授权核对超时）、人为杀掉 host-supervisor。终态相同：Apply 的执行授权不关闭，之后的 Destroy 在申请执行授权时得到 `409 Conflict`。现有的恢复入口（`remote/observe`、`remote/recover`、host-fence、再次重启）都不能解除。
+
+### 1.3 差距
+
+**Sysbox**（基线 `dev` @ `ddbed0be`）
+
+| # | 差距 | 位置 |
+| --- | --- | --- |
+| G1 | 策略证据文件的键是 netns 设备号、inode 和策略名，没有身份；`deleted` 记录保留并参与冲突判断。Apply、Observe、Delete 都先做这项比对 | `pkg/provider/network/policy_evidence.go:47-90`、`policy_generation.go:125,172,211` |
+| G2 | 授权核对返回任何错误都取消执行，不区分拒绝与超时；间隔 1 秒、超时 2 秒是常量 | `pkg/hostsupervisor/run_async.go:92-97,274-303` |
+| G3 | Apply 在写过动作日志之后失败时什么都不提交：宿主账本停在 `intent`，执行授权不关闭，Run 等到租约到期（默认 30 分钟）才失败 | `pkg/hostexec/host_executor.go:139-163`；恢复的三处动作类型限制在 `pkg/effectgate/run_execution.go:268`、`pkg/hostsupervisor/interrupted_recovery.go:32`、`pkg/hostexec/host_interrupted_recovery.go:16` |
+| G4 | Destroy 在运行时层面也会被拒：前一次执行留下的未结算动作不在销毁计划里时报 `lies outside approved scope`；别的 Run 有未结算动作时不能写新的意图 | `pkg/runtime/action_recovery.go:90-161`、`pkg/persistence/repository.go:447-449` |
+| G5 | 动作只有 `succeeded` 与 `uncertain`：provider 的任何错误都记为 `uncertain`，包括发出调用之前的拒绝 | `pkg/runtime/convergence.go:451,522-533` |
+| G6 | 清理回执只断言 Sysbox 自己的记录为空，不清点 provider | `pkg/hostexec/executor.go:226-231`、`cleanup_proof.go:12-36` |
+| G7 | 按身份的清点只存在于命令行内部：覆盖 Docker 容器与网络、libvirt 域、Firecracker VM；不覆盖隔离网络；要求拓扑记录仍在 | `cmd/sysbox/commands/gc_cmd.go:178-263` |
+| G8 | 拓扑查询不说明能做什么、为什么被拒；没有宿主上的只读查看命令 | `pkg/controlplane/conditions.go:193-216`、`pkg/api/cleanup_inspection.go:78-197` |
+| G9 | 取消不等执行器退出，也不记录任何东西 | `pkg/hostsupervisor/run_async.go:538-554` |
+
+**sysfield**
+
+| # | 差距 | 位置 |
+| --- | --- | --- |
+| H1 | 释放的执行失败后，日志行进入 `failed`，没有任何出口；重置、归档、恢复、放置负载都被它挡住 | `internal/app/reconcile/runtime_operations.go:156-157`、`internal/adapter/postgres/runtime_operations.go` |
+| H2 | Apply 被拒为内容冲突的行（`blocked`）没有出口，还会一直挡在判定之前，环境连超时失败都得不到 | `internal/app/reconcile/apply_operations.go:70-72`、`internal/adapter/postgres/apply_operations.go:66` |
+| H3 | 运行视图只有接口，没有页面 | `apps/match/src/features/environments` |
+| H4 | 选手页面只读阶段，不读失败原因；最终失败时仍提示“状态会自动更新” | `apps/match/src/features/contestant/pages.tsx:52-57,454-457` |
+| H5 | Sysbox 的用词出现在 core 与 app：`AgentID`、`agent.v1`、`SysboxRevision`、Sysbox 的错误码表、`resupply` | `internal/app/access/ports.go:104-131`、`internal/core/campaign/assignment.go:99-102`、`internal/app/reconcile/runtime_ports.go:50,99-106` |
+| H6 | 诊断脚本只接受一个 Sysbox 地址，给失败的清理行的建议控制器无法执行 | `scripts/runtime_recovery.py:214-232,279` |
+| H7 | 前端查找后端从不发出的事件原因；孤儿拓扑被算出来但没有使用；若干不可达的分支 | `apps/match/src/features/environments/pages.tsx:453`、`internal/app/reconcile/loop.go:143,175-186` |
+| H8 | 双 worker 全流程验收没有覆盖 flag、A/B 榜、重置、接入撤销，也没有失败场景 | `tests/e2e/test_multihost.py` |
+
+## 2. 工作项
+
+### Sysbox
+
+前三项互相独立。S1 加 S3 能解除线上那一例；S2 加 S3 能让验收套件稳定。
+
+**S1 策略证据以身份为键**（G1）
+
+- 证据文件的键包含拓扑 UID 与资源 UID；`deleted` 的记录等同于没有记录。
+- 已有文件的处置方式在 PR 里定：读不到新键时按旧键读一次并迁移，或直接忽略旧文件。
+- 验收：同名拓扑带防火墙策略，销毁后重建成功；单元测试覆盖“旧拓扑的 `deleted` 记录不影响新拓扑的 Apply、Observe、Delete”。
+
+**S2 授权核对超时不取消执行**（G2）
+
+- 只在得到明确拒绝时取消；连接失败或超时时下一周期再核对，授权有效期届满才取消。
+- 验收：执行期间让本机 API 暂停应答数秒，Apply 正常完成；授权被撤销时仍然立即取消。
+
+**S3 Apply 失败即关闭**（G3、G9）
+
+- `host_executor.go` 增加 Apply 的失败分支，与 Destroy、Reset 并列；放开恢复路径上的三处动作类型限制。
+- 证据是执行器已停、该 Run 的子任务已停（现有 `ProveRunStopped`）。使用现有的提交函数、停止回执和完成上报，API 一侧不改。
+- 回执的 `quiescence` 字段增加一个取值，表示“执行器已停，效果未核实”。
+- 拓扑阶段为 `failed`，带原因 `error` 或 `lost`；动作没有成功的资源标记为 `tainted`。
+- 取消不单独处理：它使执行器带错误返回，走同一分支。
+- 验收：Apply 在若干动作成功后失败，Run 立刻结束、执行授权关闭；杀掉 host-supervisor 后重启，Run 在限定时间内结束，不等租约到期；取消一个执行中的 Apply，结果相同。
+
+**S4 Destroy 自己看清现状再删**（G4、G6、G7）
+
+- 把按身份的清点从命令行内部提出来，作为 provider 的能力，补上隔离网络。
+- Destroy 开始时处置前一次执行留下的未结算动作：按身份找到对象就纳入删除范围，找不到就记为不存在，用现有的 disposition 结算。
+- 删除范围是状态里的资源加上清点到的对象；删除后再清点，为空才出具回执。
+- `failed` 上拒绝 Apply 与节点级操作，错误信息指明只能 Destroy。
+- 验收：S3 的三种失败之后 Destroy 都成功且可重复；状态里没有记录但带本拓扑身份的对象被删除；Firecracker 与 libvirt 各一条，VM 启动途中杀掉 host-supervisor，Destroy 之后没有残留的进程、域、目录和 cgroup。
+- 这一项改变了“观察不能代替静止证明”的现有原则对 Destroy 的适用，**实施前需要 Sysbox 原作者确认**。
+
+**S5 说明能做什么**（G8、G5）
+
+- 拓扑查询增加失败原因、`tainted` 的资源、清点到的对象、当前允许的操作与原因码。
+- 宿主上的只读 `sysbox status <拓扑>`。
+- G5 不改：`tainted` 已经表达了“没有成功”，不需要给动作增加“失败”状态。
+
+### sysfield
+
+**F0 推送并合入已完成的分支**
+
+- `feat/worker-independent-sysbox`：清单与放置、worker 栈、拒绝分片、运行视图接口。
+- 合入前需要一次通过的 `make e2e-multihost`，取决于 S2、S3；或者接受在套件不稳定的情况下先合入并在 PR 里注明。
+
+**F1 运行日志没有死路**（H1、H2）
+
+- 释放行处于 `failed` 时每轮重新检查 cleanup-inspection：已释放就从“已销毁”继续走到完成；否则以新的意图修订重新提交 Destroy，带退避。
+- `blocked` 的 Apply 视同已核实的失败：重置或归档时交给清理，判定不再被它挡住。
+- 验收：单元与数据库集成测试覆盖两条出口；在 worker 上应急 Destroy 之后，sysfield 不经人工修改数据即推进重置。
+
+**F2 给人看的状态**（H3、H4、H7）
+
+- 管理端环境详情显示每一代的拓扑名、worker、最新运行日志与诊断；“需要处理”醒目标出。
+- 选手页面显示失败原因，以及是会自动重试还是需要申请重置；去掉最终失败时的“会自动更新”。
+- 清理前端里对不存在的事件原因的查找。
+
+**F3 双 worker 验收补全**（H8）
+
+- 现有套件加入 flag 提交、A 榜、B 扣分、重置、接入撤销、归档与清理库存，使 `multihost_acceptance.py` 的 `assess` 接受证据。
+- 失败场景：Apply 中途失败后自动重建；重置期间旧环境的 Apply 曾失败；在 worker 上应急 Destroy 后控制面继续推进。
+- 依赖 S2、S3、S4 与 F1。
+
+**F4 收拢 Sysbox 用词**（H5、H6）
+
+- core 与 app 改用 worker、执行引用等自己的词；Sysbox 的错误码表移入适配层并映射为少量通用原因。
+- 诊断脚本改为按 worker 清单工作，或由运行视图取代后删除。
+- 纯重构，不改行为；排在最后。
+
+## 3. 顺序
+
+```
+S1 ─┐
+S2 ─┼─▶ F0（套件稳定后合入）─▶ F1 ─▶ F3
+S3 ─┘                              ▲
+S4（先确认）────────────────────────┘
+S5、F2、F4：不阻塞其他项，随时可做
+```
+
+1. S1、S2、S3：各自独立，优先级最高。
+2. F1：让应急清理和 Sysbox 的修复在 sysfield 里真正生效。
+3. S4：确认之后做。
+4. F3：以上都完成后，全流程验收。
+5. S5、F2、F4：穿插进行。
+
+## 4. 验证方式
+
+- 每项先写失败的测试再实现；并发代码跑 `go test -race`。
+- sysfield：`go vet`、`go test ./...`、一次性数据库上的集成测试、`python3 -m pytest tests/python tests/e2e/unit`；涉及前端的项跑 lint、类型检查与浏览器测试。
+- Sysbox：按其仓库的检查与验收脚本；S3、S4 用真实宿主上的用例。
+- 双 worker：`make e2e-multihost`，串行执行，证据写入运行目录。
+
+数据库集成测试目前在同一个数据库上连续跑两次会失败（上一轮遗留的接入租约），这在 `dev` 上已经存在，与本计划无关，但会影响重复执行，需要单独修。
+
+## 5. 需要决定的事
+
+1. **S4 是否可以对 Destroy 不要求 provider 的静止证明。** 需要 Sysbox 原作者确认；当初把 Apply 排除在失败收尾之外是否正是因为这份证明拿不到。
+2. **Sysbox 的改动由谁评审、分支是否推送。** 设计文档在 Sysbox 仓库的本地分支 `docs/host-local-lifecycle`，尚未推送。
+3. **F0 是否等套件稳定。**
+4. **跨宿主分片（Sysbox #93）是否从 Sysbox 中移除。** sysfield 已经不接受这类赛题；Sysbox 一侧保持不动，等确认。
+
+## 6. 没有核实的部分
+
+- `remote/recover` 与 host-fence 的 `reconcile-intents` 在配置了可丢弃宿主的部署下能否解除卡死：没有这样的环境，没有试。
+- Firecracker 的 jail 准备阶段每一步的残留；manifest 停在 `starting` 且找不到进程时以 cgroup 为准是否足够。
+- 哪些 provider 调用不响应取消，会让执行器挂住。
+- 线上那一例里 netns inode 被重用：代码机制吻合，旧命名空间的历史没有取得。
+- Sysbox 是否还有 sysfield 以外的使用方。
