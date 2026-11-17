@@ -91,8 +91,8 @@
 
 分三个 PR：
 
-- **S4a provider 清点能力**——Sysbox #102，待评审。`driver.OwnedInventory`：列出并删除某个 owner 名下的全部对象，Docker（容器、NAT 网络）、libvirt、Firecracker、隔离网络各自实现。不改变任何现有行为。命令行 `gc` 的预览没有改用它，两处清点暂时并存。
-- **S4b Destroy 用它**——Sysbox #103，叠在 #102 上，待评审。Destroy 依次：用 handler 删除未结创建已知的对象；清点并删除不在状态里的对象；把其他 Run 的未结创建、读取、删除标记为由本次 Destroy 处置；照常删除状态里的资源并再清点一次；之后才出具清理回执。只清点本拓扑用过的 provider（镜像里装着 `virsh` 而只跑 Docker 的宿主没有 libvirtd，全部都问会让每次 Destroy 失败），为此创建意图里新增 `provider` 字段。
+- **S4a provider 清点能力**——已合入 Sysbox `dev`（#102）。`driver.OwnedInventory`：列出并删除某个 owner 名下的全部对象，Docker（容器、NAT 网络）、libvirt、Firecracker、隔离网络各自实现。不改变任何现有行为。命令行 `gc` 的预览没有改用它，两处清点暂时并存。
+- **S4b Destroy 用它**——已合入 Sysbox `dev`（#103）。Destroy 依次：用 handler 删除未结创建已知的对象；清点并删除不在状态里的对象；把其他 Run 的未结创建、读取、删除标记为由本次 Destroy 处置；照常删除状态里的资源并再清点一次；之后才出具清理回执。只清点本拓扑用过的 provider（镜像里装着 `virsh` 而只跑 Docker 的宿主没有 libvirtd，全部都问会让每次 Destroy 失败），为此创建意图里新增 `provider` 字段。
 - **S4c `failed` 上拒绝 Apply 与节点级操作**，错误信息指明只能 Destroy。未开始。它会取消“失败后重新 Apply 以继续”这条现有路径，有测试固定着该路径，动手前需要再确认一次影响面。
 
 S4a、S4b 的已知缺口，都写在各自的 PR 里：
@@ -113,10 +113,10 @@ S4a、S4b 的已知缺口，都写在各自的 PR 里：
 
 ### sysfield
 
-**F0 推送并合入已完成的分支**
+**F0 合入已完成的分支**：已合入 `dev`
 
-- `feat/worker-independent-sysbox`：清单与放置、worker 栈、拒绝分片、运行视图接口。
-- 合入前需要一次通过的 `make e2e-multihost`，取决于 S2、S3；或者接受在套件不稳定的情况下先合入并在 PR 里注明。
+- `feat/worker-independent-sysbox`：清单与放置、worker 栈、拒绝分片、运行视图接口。放置表的迁移在合入时改为 `037`（`036` 已被 `dev` 上的另一项迁移占用）。
+- 合入时没有重跑 `make e2e-multihost`：它需要用含 #99 至 #103 的 Sysbox `dev` 重新构建镜像。这个套件在新形态下此前一次通过、一次失败，现在的状态未知，归入 F3。
 
 **F1 运行日志没有死路**（H1、H2）
 
@@ -152,7 +152,7 @@ S4（先确认）─────────────────────
 S5、F2、F4：不阻塞其他项，随时可做
 ```
 
-1. S4：优先级最高，已确认。S4a 在 #102、S4b 在 #103 待评审，S4c 未开始。S1 由 Sysbox #96 完成；S2 由 #101 合入（#98 的头指针指错了提交，合并只带入了设计草稿，已由 #100 回退）；S3 由 #99 合入；同一问题的较窄方案 #97 已关闭。
+1. S4：S4a、S4b 已由 #102、#103 合入，S4c 未开始，取舍待定。S1 由 Sysbox #96 完成；S2 由 #101 合入（#98 的头指针指错了提交，合并只带入了设计草稿，已由 #100 回退）；S3 由 #99 合入；同一问题的较窄方案 #97 已关闭。
 2. F1：让应急清理和 Sysbox 的修复在 sysfield 里真正生效。不依赖 S4，可以先做。
 3. F3：以上都完成后，全流程验收。
 4. S5、F2、F4：穿插进行。
@@ -170,7 +170,7 @@ S5、F2、F4：不阻塞其他项，随时可做
 
 1. ~~S4 是否可以对 Destroy 不要求 provider 的静止证明。~~ 已确认可以（2026-11-17）。
 2. **Sysbox 设计草稿放在哪里。** 它在 Sysbox 的分支 `docs/host-local-lifecycle`，不能合入 Sysbox 的 `dev`：该仓库的文档检查只允许三份维护文档。要么把内容并入 `docs/architecture.md` 与 `docs/interfaces.md`，要么留在分支上，S4 完成后决定。
-3. **F0 是否等套件稳定。**
+3. ~~F0 是否等套件稳定。~~ 已合入，套件重跑归入 F3。
 4. **跨宿主分片（Sysbox #93）是否从 Sysbox 中移除。** sysfield 已经不接受这类赛题；Sysbox 一侧保持不动，等确认。
 
 ## 6. 没有核实的部分
