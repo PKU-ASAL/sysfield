@@ -12,7 +12,7 @@ from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.contestants.reference import ReferenceContestant
 from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.export import export_snapshot
-from tests.e2e.harness.observability import emit_probe, gateway_events, has_loki_event, topology_container, wait_until
+from tests.e2e.harness.observability import emit_probe, gateway_events, has_loki_event, topology_container, wait_sensor, wait_until
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.stack import Stack
 
@@ -47,6 +47,10 @@ def test_real_offensive_simulation_full_lifecycle(tmp_path):
         assert duplicate["score_delta"] == 0
 
         topology = row["topology_name"]
+        # The sensor loads its probes for about half a minute after its
+        # container starts and records nothing before that. An environment can
+        # be ready, attacked and scored sooner, so wait for the sensor first.
+        wait_sensor(stack)
         marker, started = emit_probe(topology_container(topology))
         def telemetry_seen():
             process = gateway_events(blue, assignment, started, kind="process_exec")
