@@ -130,14 +130,10 @@ func (c *Client) observeOperation(ctx context.Context, externalRef, expectedTopo
 	case "running":
 		state = reconcile.OperationStateRunning
 	case "done":
-		if kind == "destroy" && wire.Coordinator {
-			op, err := c.distributedCleanup(ctx, expectedTopology)
-			if err != nil {
-				return reconcile.OperationObservation{}, err
-			}
-			if wire.Error != "" || wire.ErrorCode != "" || wire.AgentID != "" || wire.Target != "" || op.ParentRunID != wire.ID || op.OperationKey != wire.OperationKey || op.Revision != wire.Revision || op.Fence != wire.Fence {
-				return reconcile.OperationObservation{}, fmt.Errorf("sysbox: distributed destroy completion identity mismatch")
-			}
+		if wire.Coordinator {
+			// A topology runs on exactly one host. A coordinator run has no
+			// owning host and therefore no receipt that could prove release.
+			return reconcile.OperationObservation{}, fmt.Errorf("sysbox: coordinator runs are not supported: a topology runs on one host")
 		} else if kind == "destroy" {
 			receipt := wire.Cleanup
 			if wire.Error != "" || wire.ErrorCode != "" || wire.StartedAt.IsZero() || wire.StartedAt.Before(wire.QueuedAt) || wire.Target != "" || !receipt.valid(expectedTopology) || receipt.RunID != wire.ID || receipt.AgentID != wire.AgentID || !receipt.QueuedAt.Equal(wire.QueuedAt) || receipt.Revision != wire.Revision || receipt.Attempt != wire.Attempt || receipt.LeaseOwner != wire.LeaseOwner || receipt.ObservedAt.Before(wire.StartedAt) {
