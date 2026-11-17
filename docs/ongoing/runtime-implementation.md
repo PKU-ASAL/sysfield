@@ -23,11 +23,11 @@
 
 ### 1.3 差距
 
-**Sysbox**（基线 `dev` @ `ddbed0be`）
+**Sysbox**（位置以 `dev` @ `ddbed0be` 为准；`dev` 现为 `4b2dbbdd`）
 
 | # | 差距 | 位置 |
 | --- | --- | --- |
-| G1 | 策略证据文件的键是 netns 设备号、inode 和策略名，没有身份；`deleted` 记录保留并参与冲突判断。Apply、Observe、Delete 都先做这项比对 | `pkg/provider/network/policy_evidence.go:47-90`、`policy_generation.go:125,172,211` |
+| G1 | 策略证据文件的键是 netns 设备号、inode 和策略名，inode 重用后新命名空间会读到旧记录。**已由 Sysbox #96 修复**：键改为宿主 boot UUID、netns cookie 和策略名。遗留：旧格式的证据文件仍会报“需要验证迁移”，没有自动迁移 | `pkg/provider/network/policy_evidence.go`、`policy_namespace_identity.go` |
 | G2 | 授权核对返回任何错误都取消执行，不区分拒绝与超时；间隔 1 秒、超时 2 秒是常量 | `pkg/hostsupervisor/run_async.go:92-97,274-303` |
 | G3 | Apply 在写过动作日志之后失败时什么都不提交：宿主账本停在 `intent`，执行授权不关闭，Run 等到租约到期（默认 30 分钟）才失败 | `pkg/hostexec/host_executor.go:139-163`；恢复的三处动作类型限制在 `pkg/effectgate/run_execution.go:268`、`pkg/hostsupervisor/interrupted_recovery.go:32`、`pkg/hostexec/host_interrupted_recovery.go:16` |
 | G4 | Destroy 在运行时层面也会被拒：前一次执行留下的未结算动作不在销毁计划里时报 `lies outside approved scope`；别的 Run 有未结算动作时不能写新的意图 | `pkg/runtime/action_recovery.go:90-161`、`pkg/persistence/repository.go:447-449` |
@@ -56,16 +56,18 @@
 
 前三项互相独立。S1 加 S3 能解除线上那一例；S2 加 S3 能让验收套件稳定。
 
-**S1 策略证据以身份为键**（G1）
+**S1 策略证据不随 inode 重用而误关联**（G1）：已完成，不是本计划实施的
 
-- 证据文件的键包含拓扑 UID 与资源 UID；`deleted` 的记录等同于没有记录。
-- 已有文件的处置方式在 PR 里定：读不到新键时按旧键读一次并迁移，或直接忽略旧文件。
-- 验收：同名拓扑带防火墙策略，销毁后重建成功；单元测试覆盖“旧拓扑的 `deleted` 记录不影响新拓扑的 Apply、Observe、Delete”。
+- Sysbox #96 已合入 `dev`：证据以命名空间的生命期（宿主 boot UUID 加内核的 netns cookie）和策略名为键，文件名带 `v2-` 前缀。它明确不用拓扑 UID 作键，也不回退到 inode。
+- 限制（来自该 PR 的文档）：需要与 `sysbox` 同版本的 `sysbox-netns` 和支持 netns cookie 的内核，否则拒绝操作；遇到旧格式的证据（包括 `deleted`）报告需要验证迁移并保留原文件，不提供自动迁移或强制清除；因此存在旧策略证据的活动实例不能直接滚动升级。
+- 对本计划的影响：验收用的 Sysbox 镜像需要从新的 `dev` 重新构建，并带上匹配的 `sysbox-netns`。线上实例升级前要按上述限制安排。
 
-**S2 授权核对超时不取消执行**（G2）
+**S2 授权核对没有答复时不取消执行**（G2）：已实现，Sysbox 本地分支 `fix/watchdog-timeout-is-not-revocation`，未推送
 
-- 只在得到明确拒绝时取消；连接失败或超时时下一周期再核对，授权有效期届满才取消。
-- 验收：执行期间让本机 API 暂停应答数秒，Apply 正常完成；授权被撤销时仍然立即取消。
+- 执行中的核对只在得到拒绝或无法识别的错误时取消；超时、连接失败、API 返回 5xx 时不取消，最长持续到该授权到期。接纳与提交时的核对不变。
+- 这改变了一条被测试固定的行为：原测试要求“授权方无响应即关闭授权”，现在改为“在授权到期时关闭”。需要 Sysbox 的评审者确认。
+- 已验证：新测试先失败（无响应 25 毫秒即被取消）后通过；`hostsupervisor`、`effectgate`、`hostexec`、`agentexec`、`api` 包的测试；相关测试带 `-race` 跑三遍。真实宿主上的“API 暂停应答数秒”还没有跑。
+- 没有覆盖：执行成功之后提交时的核对如果失败，这次执行仍然不会被提交。归入 S3。
 
 **S3 Apply 失败即关闭**（G3、G9）
 
@@ -132,7 +134,7 @@ S4（先确认）─────────────────────
 S5、F2、F4：不阻塞其他项，随时可做
 ```
 
-1. S1、S2、S3：各自独立，优先级最高。
+1. S3：优先级最高。S1 已由 Sysbox #96 完成，S2 已实现待评审。
 2. F1：让应急清理和 Sysbox 的修复在 sysfield 里真正生效。
 3. S4：确认之后做。
 4. F3：以上都完成后，全流程验收。
