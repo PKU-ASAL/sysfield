@@ -10,7 +10,7 @@
 | --- | --- |
 | 每个 worker 的接入网关、子网库存 | 已合入 `dev` |
 | 观测归档留在 worker，gateway 联合读取与写入口 | 已合入 `dev` |
-| worker 清单、放置记录、按拓扑路由（`core/placement`、`app/placement`、`adapter/sysbox/fleet.go`、迁移 `036`） | 分支 `feat/worker-independent-sysbox`，未推送 |
+| worker 清单、放置记录、按拓扑路由（`core/placement`、`app/placement`、`adapter/sysbox/fleet.go`、迁移 `037`） | 分支 `feat/worker-independent-sysbox`，未推送 |
 | worker 栈自带一套 Sysbox；控制面不运行 Sysbox；移除跨机密钥交换 | 同上 |
 | 导入时拒绝跨宿主分片赛题；清理只认所属宿主的回执 | 同上，只有单元测试 |
 | 管理员运行视图接口 `GET /v1/assignments/{id}/runtime` | 同上；页面未做 |

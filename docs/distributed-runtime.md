@@ -93,7 +93,7 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
 
 ### 环境如何分配到 worker
 
-- **谁决定**：sysfield。每个拓扑第一次 apply 之前，控制面选定 worker 并写入 `runtime_placements`（迁移 `036`）；此后这个拓扑的重试、观察、暂停、销毁和清理都只发往这个 worker，记录不会更改。
+- **谁决定**：sysfield。每个拓扑第一次 apply 之前，控制面选定 worker 并写入 `runtime_placements`（迁移 `037`）；此后这个拓扑的重试、观察、暂停、销毁和清理都只发往这个 worker，记录不会更改。
 - **怎么选**：同一 Assignment 的上一代环境所在的 worker 仍可用时优先留在原处（reset 后仍在同一台）；否则选当前环境数最少的 worker，数量相同时按名字。不可达、`cordoned` 或已达 `capacity` 的 worker 不参与。
 - **负载怎么算**：已放置且运行日志尚未证明释放的拓扑。清理未完成或失败的环境仍然占着名额。
 - **没有可选 worker 时**：不发送任何请求，该环境保持等待并重试，运行日志的错误码为 `placement_unavailable`。
