@@ -86,3 +86,13 @@ tests/e2e/
 e2e-clean 只删除严格匹配生成格式的 E2E Compose 项目标签资源，清单读取失败时不开始删除；正常停止容器后再删除，允许 WireGuard 清理防火墙规则。没有该标签的 Sysbox 动态容器、网络和共享 dsh 网络会保留。
 
 需要时先按已知的精确 topology 做归档/销毁，再清理 Compose 栈；不得按全局 cf- 前缀批量删除。命令成功只代表其项目标签资源清理完成，不代表未标记的动态环境全部释放。
+
+## B 榜 API 更新闭环
+
+`services/match/internal/adapter/postgres/bscore_test.go` 中的
+`TestBScoreObjectiveUpdateThroughHTTP` 使用真实 HTTP server、服务凭据、PostgreSQL
+和生产共用的定时 runner，通过 POST 发布比例并轮询 GET snapshot 等待应用，不手动触发 Tick。
+覆盖环境默认、objective 覆盖、恢复默认、显式 0%、幂等冲突、跨比赛重放与撤销拒绝。
+奖励由确定性数据库夹具准备，generation 切换也由夹具设置；该测试不证明真实 reset、
+Sysbox/WireGuard、双 Firecracker 或外部分析检测链路通过。
+随一次性数据库测试 `make test-db` 执行；B 榜页面另有 production-preview 浏览器测试。

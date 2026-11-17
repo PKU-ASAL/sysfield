@@ -67,6 +67,11 @@ test("B leaderboard shows projected score and pending applied version separately
   ).toBeVisible();
   await expect(page.getByText("等待更新", { exact: true })).toBeVisible();
   await expect(
+    page.getByText(
+      /计分点独立扣减：flag-1 · 已应用 10% \/ 已接收 20%（等待更新）/,
+    ),
+  ).toBeVisible();
+  await expect(
     page.getByRole("cell", { name: "90", exact: true }).first(),
   ).toBeVisible();
 });

@@ -92,7 +92,7 @@ func (s *BScoreStore) Snapshot(ctx context.Context, p identity.Principal, cid, a
 		return out, e
 	}
 	for rows.Next() {
-		var x bs.Target
+		x := bs.Target{Adjustments: []bs.Adjustment{}}
 		var dirty bool
 		var raw, rawAdjustments []byte
 		if e = rows.Scan(&x.AssignmentID, &x.RevisionID, &x.Generation, &x.TeamID, &x.TeamName, &x.MatchID, &x.Name, &x.BPS, &x.AppliedBPS, &x.Accepted, &x.Applied, &dirty, &x.CalculatedAt, &x.BasisObservedAt, &raw, &rawAdjustments); e != nil {
@@ -102,6 +102,13 @@ func (s *BScoreStore) Snapshot(ctx context.Context, p identity.Principal, cid, a
 		if e = json.Unmarshal(raw, &x.Awards); e != nil {
 			rows.Close()
 			return out, e
+		}
+		// Pre-036 projections used one environment ratio for every award.
+		for i := range x.Awards {
+			if x.Awards[i].DeductionSource == "" {
+				x.Awards[i].AppliedBPS = x.AppliedBPS
+				x.Awards[i].DeductionSource = "environment"
+			}
 		}
 		var adjustments []struct {
 			ObjectiveKey          string `json:"objective_key"`
@@ -116,7 +123,10 @@ func (s *BScoreStore) Snapshot(ctx context.Context, p identity.Principal, cid, a
 			rows.Close()
 			return out, e
 		}
+		hasInstruction := x.Accepted > 0
 		for _, rawAdjustment := range adjustments {
+			hasInstruction = hasInstruction || rawAdjustment.Accepted > 0
+			dirty = dirty || rawAdjustment.Dirty || rawAdjustment.Accepted > rawAdjustment.Applied
 			a := bs.Adjustment{ObjectiveKey: rawAdjustment.ObjectiveKey, BPS: rawAdjustment.BPS, AppliedBPS: rawAdjustment.AppliedBPS, Accepted: rawAdjustment.Accepted, Applied: rawAdjustment.Applied, UseEnvironmentDefault: rawAdjustment.UseEnvironmentDefault}
 			a.Status = "current"
 			if a.Accepted == 0 {
@@ -127,12 +137,13 @@ func (s *BScoreStore) Snapshot(ctx context.Context, p identity.Principal, cid, a
 			x.Adjustments = append(x.Adjustments, a)
 		}
 		if !p.IsAdmin() && p.Kind != identity.Service {
+			x.Adjustments = []bs.Adjustment{}
 			for i := range x.Awards {
 				x.Awards[i].Objective = fmt.Sprintf("计分点 %d", i+1)
 			}
 		}
 		x.Status = "current"
-		if x.Accepted == 0 {
+		if !hasInstruction {
 			x.Status = "no_instruction"
 		}
 		if dirty || x.CalculatedAt == nil {

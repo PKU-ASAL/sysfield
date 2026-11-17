@@ -1360,7 +1360,7 @@ paths:
   /v1/scoring-adjustments:
     post:
       summary: Accept an environment or objective deduction ratio without synchronous recalculation
-      description: Requires campaign-bound scoring:adjustment:write service matching configured publisher. Omit objective_key to set the environment default; include it to set an objective-specific ratio. For objective requests, use_environment_default restores the environment default. Request IDs are publisher-scoped and identical retries are idempotent.
+      description: Requires campaign-bound scoring:adjustment:write service matching configured publisher. Omit objective_key to set the environment default; include it to set an objective-specific ratio. deduction_basis_points is required even when zero. Objective requests with use_environment_default=true and deduction_basis_points=0 restore the environment default. An explicit objective ratio of zero means no deduction. Request IDs are publisher-scoped and identical retries are idempotent.
       requestBody:
         required: true
         content:
@@ -1368,7 +1368,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [request_id, assignment_id, scenario_revision_id, generation, version]
+              required: [request_id, assignment_id, scenario_revision_id, generation, version, deduction_basis_points]
               properties:
                 request_id: {type: string, minLength: 1, maxLength: 128}
                 assignment_id: {type: string, minLength: 1, maxLength: 128}
@@ -1377,7 +1377,7 @@ paths:
                 objective_key: {type: string, minLength: 1, maxLength: 128}
                 version: {type: integer, minimum: 1, maximum: 9007199254740991}
                 deduction_basis_points: {type: integer, minimum: 0, maximum: 10000}
-                use_environment_default: {type: boolean, description: For an objective request, restore the environment default instead of setting an objective-specific ratio}
+                use_environment_default: {type: boolean, description: For an objective request, true with deduction_basis_points=0 restores the environment default instead of setting an objective-specific ratio}
                 reason: {type: string, maxLength: 500}
       responses:
         '202':
@@ -3174,7 +3174,7 @@ components:
           type: array
           items:
             type: object
-            required: [assignment_id, scenario_revision_id, generation, team_id, team_name, match_id, display_name, deduction_basis_points, applied_basis_points, accepted_version, applied_version, status, awards]
+            required: [assignment_id, scenario_revision_id, generation, team_id, team_name, match_id, display_name, deduction_basis_points, applied_basis_points, accepted_version, applied_version, status, awards, objective_adjustments]
             properties:
               assignment_id: {type: string}
               scenario_revision_id: {type: string}

@@ -92,13 +92,13 @@ generation 重置与 restore/fresh 重导入；不代表已经部署到生产。
 
 ## B 榜派生成绩
 
-A 榜奖励保持原样。B 榜接收指定比赛服务发布的最终扣减比例，逐 reward 非负四舍五入计算净分，
+A 榜奖励保持原样。B 榜接收指定比赛服务发布的环境默认比例和可选 objective 覆盖，逐 reward 非负四舍五入计算净分，
 同净分并列，不使用分析处理速度决定名次。环境详情区分已接收比例和已应用比例。
 
 管理员通过比赛 B 榜配置发布服务身份和 `accept_until`；配置变更有独立审计，不改变 A 榜策略。
 比赛归档后仍可在此截止前补交。发布方凭据必须绑定比赛且拥有 `scoring:adjustment:write`；
 提交 `POST /v1/scoring-adjustments`，包括 request_id、assignment_id、scenario_revision_id、generation、
-单调 version 和 0–10000 的 deduction_basis_points。700 表示最终扣 7%，不与此前比例相加。
+单调 version 和必填的 0–10000 `deduction_basis_points`。可选 `objective_key` 将比例限定到一个记分点；省略时更新环境默认比例。700 表示最终扣 7%，不与此前比例相加；objective 显式设为 0 表示免扣，`use_environment_default=true` 且比例为 0 则恢复该环境默认值。环境和每个 objective 使用各自单调版本，并在同一进度跨 generation 延续。
 原样重试幂等，旧版本和改变内容的重复键拒绝；更正使用更高版本，可降为 0。
 
 后台单 worker 每 3 秒最多处理 20 个目标，单轮限时 10 秒，数据库短事务领取和发布结果。
@@ -106,5 +106,5 @@ A 榜奖励保持原样。B 榜接收指定比赛服务发布的最终扣减比�
 reset/restore 沿用现有进度对应的比例与版本；fresh 的旧成绩按 A 的纳入规则排除。
 新指令须提供当前可写环境上下文，历史原样重试仅返回原接收事实。
 
-列表显示计算时间、基数观察时间及 pending/stale/no_instruction 状态。它们不证明外部检测完整，
+管理员和服务读取可查看 objective 扣减状态；参赛者只查看授权成绩明细，不返回内部 objective 扣减管理记录。列表显示计算时间、基数观察时间及 pending/stale/no_instruction 状态。它们不证明外部检测完整，
 缺少指令不等于检测正常。B 查询在一致数据库快照中汇总环境结果，不修改 A 奖励。

@@ -15,4 +15,6 @@ func TestBScoreObjectiveRequest(t *testing.T) {
 	w := httptest.NewRecorder()
 	require.True(t, readBScoreJSON(w, r, &command), w.Body.String())
 	require.Equal(t, "second", command.ObjectiveKey)
+	require.NotNil(t, command.BPS)
+	require.Equal(t, 2000, *command.BPS)
 }

@@ -22,7 +22,7 @@ type Command struct {
 	Generation            int    `json:"generation"`
 	ObjectiveKey          string `json:"objective_key,omitempty"`
 	Version               int64  `json:"version"`
-	BPS                   int    `json:"deduction_basis_points,omitempty"`
+	BPS                   *int   `json:"deduction_basis_points,omitempty"`
 	UseEnvironmentDefault bool   `json:"use_environment_default,omitempty"`
 	Reason                string `json:"reason,omitempty"`
 }

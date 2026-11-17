@@ -204,7 +204,7 @@ function BScoreContent({
                             {t.objective_adjustments
                               .map(
                                 (a) =>
-                                  `${a.objective_key} ${a.applied_basis_points / 100}%`,
+                                  `${a.objective_key} · ${a.use_environment_default ? `已应用 ${a.applied_basis_points / 100}% / ${a.status === "pending" ? "待恢复环境默认" : "继承环境默认"}` : `已应用 ${a.applied_basis_points / 100}% / 已接收 ${a.deduction_basis_points / 100}%`}（${states[a.status] ?? a.status}）`,
                               )
                               .join("、")}
                           </p>
