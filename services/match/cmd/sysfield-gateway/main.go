@@ -16,7 +16,9 @@ import (
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/archivedexport"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationexportarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationlink"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/observationexport"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -32,6 +34,24 @@ func main() {
 		fmt.Fprintln(os.Stderr, "sysfield-gateway:", err)
 		os.Exit(1)
 	}
+}
+
+// archiveReader reads committed archives from this host and, when worker hosts
+// are configured, from whichever of them holds the topology.
+func archiveReader(cfg config) (observationexport.Reader, error) {
+	local := observationexportarchive.NewReader(cfg.archiveRoot).WithCompressedRoot(cfg.compressedRoot)
+	if len(cfg.observationWorkers) == 0 {
+		return local, nil
+	}
+	sources := []observationexport.Source{{Name: "local", Reader: local}}
+	for _, worker := range cfg.observationWorkers {
+		client, err := observationlink.NewClient(worker.URL, worker.Token, nil)
+		if err != nil {
+			return nil, err
+		}
+		sources = append(sources, observationexport.Source{Name: worker.Name, Reader: client})
+	}
+	return observationexport.NewFederated(sources...), nil
 }
 
 func run() error {
@@ -54,9 +74,21 @@ func run() error {
 	exportWorker := archivedexport.New(pool, cfg.archiveRoot, os.Getenv("SYSFIELD_EXPORT_ROOT")).WithArtifactOwner(0, 10001).WithCompressedRoot(cfg.compressedRoot)
 	go exportWorker.Run(ctx)
 
-	handler, err := newHandler(authentication.Authenticator{Origin: cfg.authOrigin, Sessions: postgres.NewSecurityStore(pool), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, postgres.NewAssignmentRepository(pool), cfg.sysfieldURL, cfg.lokiURL, observationexportarchive.NewReader(cfg.archiveRoot).WithCompressedRoot(cfg.compressedRoot))
+	assignments := postgres.NewAssignmentRepository(pool)
+	archives, err := archiveReader(cfg)
 	if err != nil {
 		return err
+	}
+	handler, err := newHandler(authentication.Authenticator{Origin: cfg.authOrigin, Sessions: postgres.NewSecurityStore(pool), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, assignments, cfg.sysfieldURL, cfg.lokiURL, archives)
+	if err != nil {
+		return err
+	}
+	if len(cfg.observationWorkers) > 0 {
+		// Worker consumers write here; everything else the gateway serves stays read-only.
+		routes := http.NewServeMux()
+		routes.Handle("/", handler)
+		routes.Handle(ingestPrefix+"/", newIngest(cfg.observationWorkers, assignments, cfg.lokiURL, nil))
+		handler = routes
 	}
 
 	httpServer := &http.Server{Addr: cfg.listenAddr, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, Handler: handler}

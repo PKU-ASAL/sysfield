@@ -16,7 +16,8 @@ COPY services/match/internal/ ./internal/
 COPY services/match/migrations/ ./migrations/
 # 同一镜像同时承载控制面（sysfield-match）、数据面（sysfield-access）、观测路由
 # （sysfield-observation-consumer）、SLA 采集（sla-collector）、进程存活（process-exporter）与
-# agent 能力网关（sysfield-gateway）六个二进制，由 compose 用 entrypoint 选择跑哪个。
+# agent 能力网关（sysfield-gateway）等二进制，以及 worker 宿主上的只读归档服务
+# （sysfield-observation-reader），由 compose 用 entrypoint 选择跑哪个。
 RUN CGO_ENABLED=0 go build -trimpath -o /out/sysfield-match ./cmd/sysfield-match \
  && CGO_ENABLED=0 go build -trimpath -o /out/sysfield-access ./cmd/sysfield-access \
  && CGO_ENABLED=0 go build -trimpath -o /out/sysfield-observation-consumer ./cmd/sysfield-observation-consumer \
@@ -24,7 +25,8 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/sysfield-match ./cmd/sysfield-match
  && CGO_ENABLED=0 go build -trimpath -o /out/process-exporter ./cmd/process-exporter \
  && CGO_ENABLED=0 go build -trimpath -o /out/resource-exporter ./cmd/resource-exporter \
  && CGO_ENABLED=0 go build -trimpath -o /out/sysfield-archive-worker ./cmd/sysfield-archive-worker \
- && CGO_ENABLED=0 go build -trimpath -o /out/sysfield-gateway ./cmd/sysfield-gateway
+ && CGO_ENABLED=0 go build -trimpath -o /out/sysfield-gateway ./cmd/sysfield-gateway \
+ && CGO_ENABLED=0 go build -trimpath -o /out/sysfield-observation-reader ./cmd/sysfield-observation-reader
 
 # ---- runtime stage ----
 FROM alpine:3.20
@@ -41,6 +43,7 @@ COPY --from=builder /out/sla-collector /usr/local/bin/sla-collector
 COPY --from=builder /out/process-exporter /usr/local/bin/process-exporter
 COPY --from=builder /out/sysfield-archive-worker /usr/local/bin/sysfield-archive-worker
 COPY --from=builder /out/sysfield-gateway /usr/local/bin/sysfield-gateway
+COPY --from=builder /out/sysfield-observation-reader /usr/local/bin/sysfield-observation-reader
 
 COPY --from=builder /out/resource-exporter /usr/local/bin/resource-exporter
 

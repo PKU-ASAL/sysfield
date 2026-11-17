@@ -44,6 +44,7 @@ type replay struct {
 	scanAvailable    atomic.Bool
 	lastScanUnix     atomic.Int64
 	tenantRegistry   *tenantRegistry
+	pushToken        credential // set only when pushing through the control plane's ingest
 	manifests        map[string]observationarchive.Manifest
 	loadManifest     func(string) (observationarchive.Manifest, error)
 }
@@ -365,6 +366,13 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 		return false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if r.pushToken != nil {
+		token, tokenErr := r.pushToken()
+		if tokenErr != nil {
+			return false, fmt.Errorf("push credential unavailable")
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	if r.tenantRegistry != nil {
 		tenant, ok := r.tenantRegistry.get(topology)
 		if !ok {

@@ -141,3 +141,48 @@ services:
       - ${SYSFIELD_TETRAGON_RUN_DIR:-/var/run/cilium/tetragon}:/var/run/cilium/tetragon
       # 溯源图采集策略：目录是 Tetragon 的 tracing-policy-dir（tetragon.tp.d）
       - ../config/tetragon/tracingpolicy.yaml:/etc/tetragon/tetragon.tp.d/sysfield-provenance.yaml
+
+  # 把本机已提交的观测投影到控制面的在线视图。它经控制面 gateway 的写入口登记引用并
+  # 推送事件，只出示本 worker 的链路令牌，不持有控制面的服务身份，也不直接访问 Loki。
+  observation-consumer:
+    image: ${SYSFIELD_IMAGE:?set the backend release image}
+    logging: *bounded-logs
+    profiles: ["observe"]
+    entrypoint: ["sysfield-observation-consumer"]
+    # Reads the source archive; checkpoints use a separate writable directory.
+    user: "0:0"
+    volumes:
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers:/data/observation-consumers
+    environment:
+      SYSFIELD_OBS_COMPRESSED_ROOT: ${SYSFIELD_OBS_COMPRESSED_ROOT:-}
+      SYSFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
+      SYSFIELD_OBS_REPLAY_STATE_DIR: /data/observation-consumers/loki
+      SYSFIELD_OBS_DIR: /data/campaigns
+      SYSFIELD_URL: ${SYSFIELD_OBSERVATION_INGEST_URL:?set the control plane ingest URL}
+      SYSFIELD_LOKI_URL: ${SYSFIELD_OBSERVATION_INGEST_URL:?set the control plane ingest URL}/loki/api/v1/push
+      SYSFIELD_OBSERVATION_LINK_TOKEN: ${SYSFIELD_OBSERVATION_LINK_TOKEN:?set this worker's observation link token}
+    depends_on:
+      tetragon:
+        condition: service_started
+    restart: unless-stopped
+
+  # 只读提供本机已提交的规范归档，供控制面在完成授权后读取与导出。
+  observation-reader:
+    image: ${SYSFIELD_IMAGE:?set the backend release image}
+    logging: *bounded-logs
+    profiles: ["observe"]
+    entrypoint: ["sysfield-observation-reader"]
+    user: "0:10001"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
+    environment:
+      SYSFIELD_OBS_DIR: /data/campaigns
+      SYSFIELD_OBSERVATION_LINK_TOKEN: ${SYSFIELD_OBSERVATION_LINK_TOKEN:?set this worker's observation link token}
+    ports:
+      - "${SYSFIELD_OBSERVATION_LINK_HOST_ADDR:?set the management address}:${SYSFIELD_OBSERVATION_LINK_HOST_PORT:-39883}:39883"
+    restart: unless-stopped

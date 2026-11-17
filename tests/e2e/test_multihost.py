@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -24,10 +25,13 @@ import pytest
 
 from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.campaign import CampaignFixture, CompetitionFlow, Team
+from tests.e2e.harness.export import export_snapshot
 from tests.e2e.harness.multihost import GATEWAY_CONTROL_PORT, GUEST_DATA, INVENTORY_PORT, MultiHostStack
 from tests.e2e.harness.netns import NetworkNamespace
+from tests.e2e.harness.observability import gateway_events
 from tests.e2e.harness.package import prepare_package
 from tests.e2e.harness.report import Report
+from tests.e2e.harness.wait import wait_until
 from tests.e2e.harness.wgconf import rewrite_endpoint
 from tests.e2e.infrastructure.lab import LabConfig, WorkerLab
 
@@ -104,7 +108,8 @@ def test_every_worker_is_ready(platform) -> None:
         assert kernel_faults(guest) == 0
 
         services = guest.text("docker ps --format '{{.Label \"com.docker.compose.service\"}}' | sort | tr '\\n' ' '").split()
-        assert services == ["access", "resource-exporter", "sysbox-agent", "sysbox-host", "tetragon"], services
+        assert services == ["access", "observation-consumer", "observation-reader", "resource-exporter",
+                            "sysbox-agent", "sysbox-host", "tetragon"], services
         checks["docker_container"] = "passed"
 
         # Registered with its own identity, and its host-signed inventory is accepted.
@@ -153,6 +158,7 @@ def test_campaign_runs_on_the_workers(platform, request) -> None:
     fixture = CampaignFixture(campaign_id="multihost", name="Multi-host acceptance",
                               teams=[Team(f"team-{i}", f"Team {i}") for i in range(team_count)], scenarios=[SCENARIO])
     admin = AdminSession().login(endpoints)
+    started = time.time_ns()
     cleanup = stack.cleanup_assertions()
     flow = CompetitionFlow(admin, Report(), fixture, scenario_root=ROOT / "campaigns/scenarios",
                            ready_timeout=600.0, absence_probe=cleanup.verify)
@@ -166,7 +172,9 @@ def test_campaign_runs_on_the_workers(platform, request) -> None:
         detail = admin.get(f"/v1/assignments/{row['assignment_id']}")
         entries[row["team_id"]] = {
             "assignment_id": row["assignment_id"], "topology": row["topology_name"],
-            "worker": stack.placement(row["topology_name"]),
+            # The current generation: a failed first apply is retried as a new one by the
+            # control plane, and only the current generation's archive exists.
+            "generation": row["generation"], "worker": stack.placement(row["topology_name"]),
             "address": detail["topology"]["nodes"][0]["address"].split("/")[0]}
     by_worker = {worker.name: [e for e in entries.values() if e["worker"] == worker.name] for worker in workers}
     assert len(entries) == team_count and all(by_worker.values()), {k: len(v) for k, v in by_worker.items()}
@@ -200,6 +208,30 @@ def test_campaign_runs_on_the_workers(platform, request) -> None:
             assert json.loads(guest.text(f"sudo cat {directory}/manifest.json"))["segments"]
             assert int(guest.text(f"sudo sh -c 'cat {directory}/events-*.jsonl | wc -l'")) > 0
         evidence.worker(worker.name)["attributed_event"] = "passed"
+
+    # The control plane holds none of these archives; it reads each from the worker that does.
+    assert not list((stack.stack.artifact_dir / "state").glob("campaigns/observations/*"))
+    for entry in entries.values():
+        guest = stack.lab.guests[entry["worker"]]
+        directory = f"{GUEST_DATA}/campaigns/observations/{entry['topology']}"
+        exported, checkpoint = export_snapshot(admin, entry["assignment_id"], entry["generation"])
+        assert checkpoint["complete"] and exported
+        # The export is the committed prefix of that worker's archive: same events, same order.
+        archived = guest.text(f"sudo sh -c 'cat {directory}/events-*.jsonl' | python3 -c "
+                              "'import json,sys; [print(json.loads(line)[\"event_id\"]) for line in sys.stdin]'").split()
+        assert [frame["event_id"] for frame in exported] == archived[:len(exported)]
+        assert len(exported) >= checkpoint["count"] > 0
+    evidence.data["checks"]["export_integrity"] = "passed"
+    evidence.data["environments"] = [
+        {"assignment_id": e["assignment_id"], "worker": e["worker"], "generation": e["generation"]} for e in entries.values()]
+
+    # The online view is fed by each worker's consumer through the control plane's ingest.
+    for entry in entries.values():
+        def visible(assignment=entry["assignment_id"]):
+            return gateway_events(admin, assignment, started)["data"]["result"]
+        streams = wait_until("worker events in the online view", visible, timeout=180, interval=5)
+        assert all(stream["stream"]["topology"] == entry["topology"] for stream in streams)
+    evidence.data["checks"]["observation_read"] = "passed"
 
     flow.archive()
     flow.wait_cleanup(timeout=300.0)

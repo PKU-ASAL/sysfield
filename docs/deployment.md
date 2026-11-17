@@ -233,6 +233,7 @@ make logs SERVICE=web ENV_FILE=/absolute/config/match.env
 | 能力网关 | `sysfield-gateway`，服务 `gateway` |
 | 接入数据面 | `sysfield-access`，服务 `access` |
 | 观测消费者 | `sysfield-observation-consumer`，服务 `observation-consumer` |
+| worker 归档只读服务 | `sysfield-observation-reader`，worker 栈服务 `observation-reader`，见[跨 worker 观测](distributed-runtime.md#跨-worker-观测) |
 | 本地压缩 | `sysfield-archive-worker`，服务 `archive-worker` |
 | 配置 | `SYSFIELD_*`，新实例数据目录 `.sysfield/`、数据库默认 `sysfield` |
 | 浏览器 | `sysfield_session`、`sysfield_oauth_flow`；主题 `sysfield_match_theme` |

@@ -24,7 +24,9 @@ class GuestShell:
     def argv(self) -> list[str]:
         return ["ssh", "-i", str(self.key), "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={self.known_hosts}",
                 "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null", "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR", f"{self.user}@{self.address}"]
+                # Generous: a guest that just dropped its page cache on a loaded host
+                # can take several seconds to get sshd's banner out.
+                "-o", "ConnectTimeout=30", "-o", "LogLevel=ERROR", f"{self.user}@{self.address}"]
 
     def run(self, command: str, *, input: bytes | None = None, check: bool = True,
             timeout: float = 300) -> subprocess.CompletedProcess:
@@ -61,7 +63,13 @@ class GuestShell:
 
     def wait(self, *, timeout: float = 120) -> None:
         deadline = time.monotonic() + timeout
-        while self.run("true", check=False, timeout=15).returncode:
+        while not self._accepts_ssh():
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"guest {self.address} did not accept SSH within {timeout:g}s")
             time.sleep(2)
+
+    def _accepts_ssh(self) -> bool:
+        try:
+            return self.run("true", check=False, timeout=45).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False  # a booting guest answers nothing at all
