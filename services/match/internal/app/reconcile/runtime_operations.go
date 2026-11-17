@@ -41,15 +41,48 @@ type RuntimeOperation struct {
 	Deadline                                                         time.Time
 	Generation                                                       int
 	Attempts                                                         int
-	NextAttemptAt                                                    time.Time
-	IntentRevision, Version                                          int64
-	Intent                                                           RuntimeOperationIntent
-	Status                                                           RuntimeOperationStatus
+	// Retry counts earlier attempts of the same release intent that failed on
+	// their worker. Each attempt is its own row with its own operation key.
+	Retry                   int
+	NextAttemptAt           time.Time
+	IntentRevision, Version int64
+	Intent                  RuntimeOperationIntent
+	Status                  RuntimeOperationStatus
 }
 
 // Revision identifies a durable business intent, not a polling attempt.
 func RuntimeOperationKey(assignment string, generation int, intent RuntimeOperationIntent, revision int64) string {
 	return fmt.Sprintf("%s:%s:%d:%d", intent, assignment, generation, revision)
+}
+
+// ReleaseAttemptKey is the provider-facing identity of one attempt at a
+// release intent. The first attempt keeps the intent's own key. A later one
+// needs a new key: the provider answers a key it has seen with the run it
+// already holds, and that run failed.
+func ReleaseAttemptKey(assignment string, generation int, intent RuntimeOperationIntent, revision int64, retry int) string {
+	key := RuntimeOperationKey(assignment, generation, intent, revision)
+	if retry == 0 {
+		return key
+	}
+	return fmt.Sprintf("%s:retry-%d", key, retry)
+}
+
+// ReleaseRetryDelay is how long a failed release waits before attempt number
+// retry is submitted. It starts short, because a contestant may be waiting on
+// a reset, and settles at ten minutes so that a release that keeps failing
+// neither floods its worker nor is ever given up on.
+func ReleaseRetryDelay(retry int) time.Duration {
+	const first, limit = 30 * time.Second, 10 * time.Minute
+	if retry < 1 {
+		retry = 1
+	}
+	if retry > 6 {
+		return limit
+	}
+	if delay := first << (retry - 1); delay < limit {
+		return delay
+	}
+	return limit
 }
 
 type RuntimeOperationStore interface {
@@ -65,6 +98,11 @@ type RuntimeOperationStore interface {
 	// intent without a recorded run after explicit catalog absence was verified.
 	// It is not a retry path and never applies to apply/rebuild.
 	ResolveAbsentRelease(context.Context, RuntimeOperation) error
+	// RetryFailedRelease atomically hands a failed release intent to a new
+	// attempt: the failed row keeps its run reference and error as history and
+	// gives up the topology, and a pending row with the next attempt's key
+	// takes it. It applies to no other status and never to an apply.
+	RetryFailedRelease(context.Context, RuntimeOperation) (RuntimeOperation, error)
 }
 type RuntimeOperationExecutor struct {
 	store   RuntimeOperationStore
@@ -154,14 +192,29 @@ func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr
 		}
 		return e.store.Transition(ctx, op, RuntimeStatusSucceeded, op.ExternalRef, "")
 	case RuntimeStatusFailed:
-		return errors.New("runtime operation requires operator recovery")
+		// A failed release still owns its topology, and nothing else will
+		// free it. First ask the worker: an operator may have destroyed the
+		// topology there, which leaves a current cleanup receipt. Otherwise
+		// submit the release again once its backoff has passed. Destroy is
+		// idempotent on the worker, so a repeat cannot damage anything.
+		if resources, err := e.cleanup.InspectResources(ctx, op.Topology); err == nil && len(resources) == 0 && op.ExternalRef != "" {
+			return e.store.Transition(ctx, op, RuntimeStatusDeleting, op.ExternalRef, "")
+		}
+		// NextAttemptAt of a failed row is the time it failed: no retry is
+		// recorded against a failed row.
+		if time.Now().Before(op.NextAttemptAt.Add(ReleaseRetryDelay(op.Retry + 1))) {
+			return nil
+		}
+		_, err := e.store.RetryFailedRelease(ctx, op)
+		return err
 	default:
 		return errors.New("invalid runtime operation step")
 	}
 }
 
 // ValidRuntimeTransition is shared by stores so direct callers cannot bypass
-// execution phases. Failed runs require explicit operator recovery.
+// execution phases. A failed release moves on only when its worker reports
+// the topology released; a further attempt is a new row, not a transition.
 func ValidRuntimeTransition(from, to RuntimeOperationStatus) bool {
 	switch from {
 	case RuntimeStatusPending:
@@ -172,6 +225,8 @@ func ValidRuntimeTransition(from, to RuntimeOperationStatus) bool {
 		return to == RuntimeStatusDeleting
 	case RuntimeStatusDeleting:
 		return to == RuntimeStatusSucceeded
+	case RuntimeStatusFailed:
+		return to == RuntimeStatusDeleting
 	}
 	return false
 }

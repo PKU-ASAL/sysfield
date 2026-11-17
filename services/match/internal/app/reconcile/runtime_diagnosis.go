@@ -12,25 +12,37 @@ const (
 	// RuntimeWaitingForWorker: nothing was sent because no worker may take the
 	// environment now; it is retried.
 	RuntimeWaitingForWorker RuntimeDiagnosis = "waiting_for_worker"
-	// RuntimeAwaitingCleanup: the apply failed on its worker and keeps its
-	// topology until a reset or archive hands it to cleanup.
+	// RuntimeAwaitingCleanup: the apply failed on its worker, or the worker
+	// refused it, and it keeps its topology until a rebuild, reset or archive
+	// hands it to cleanup.
 	RuntimeAwaitingCleanup RuntimeDiagnosis = "awaiting_cleanup"
-	// RuntimeNeedsRecovery: the controller will not move this row again. Its
-	// topology has to be inspected on the worker that holds it.
+	// RuntimeRetryingCleanup: a release failed on its worker. The controller
+	// checks whether the topology was released there and otherwise submits
+	// the release again, with a growing delay.
+	RuntimeRetryingCleanup RuntimeDiagnosis = "retrying_cleanup"
+	// RuntimeNeedsRecovery: the release has failed ReleaseRetryAttention times
+	// or more. The controller keeps trying, but the topology has to be
+	// inspected on the worker that holds it.
 	RuntimeNeedsRecovery RuntimeDiagnosis = "needs_recovery"
 )
+
+// ReleaseRetryAttention is the number of failed attempts after which a
+// release is reported as needing an operator. It does not stop the retries.
+const ReleaseRetryAttention = 5
 
 // DiagnoseRuntimeOperation classifies one journal row.
 func DiagnoseRuntimeOperation(op RuntimeOperation) RuntimeDiagnosis {
 	switch op.Status {
 	case RuntimeStatusSucceeded, RuntimeStatusHandedOff:
 		return RuntimeSettled
-	case RuntimeStatusFailed, RuntimeStatusBlocked:
-		// A failed release keeps ownership of its topology and has no further
-		// transition; a blocked apply was refused as a conflicting payload.
-		return RuntimeNeedsRecovery
-	case RuntimeStatusApplyFailed:
+	case RuntimeStatusApplyFailed, RuntimeStatusBlocked:
 		return RuntimeAwaitingCleanup
+	}
+	if op.Retry >= ReleaseRetryAttention {
+		return RuntimeNeedsRecovery
+	}
+	if op.Status == RuntimeStatusFailed || op.Retry > 0 {
+		return RuntimeRetryingCleanup
 	}
 	if op.LastError == "placement_unavailable" {
 		return RuntimeWaitingForWorker

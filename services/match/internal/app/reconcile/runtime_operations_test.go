@@ -8,8 +8,22 @@ import (
 )
 
 type memoryRuntimeOperationStore struct {
-	op   RuntimeOperation
-	fail bool
+	op      RuntimeOperation
+	fail    bool
+	retried []RuntimeOperation
+}
+
+func (s *memoryRuntimeOperationStore) RetryFailedRelease(_ context.Context, failed RuntimeOperation) (RuntimeOperation, error) {
+	if failed.Version != s.op.Version || s.op.Status != RuntimeStatusFailed {
+		return RuntimeOperation{}, ErrRuntimeOperationConflict
+	}
+	s.retried = append(s.retried, failed)
+	next := failed
+	next.ID, next.Retry, next.Status, next.ExternalRef, next.Version = failed.ID+"-retry", failed.Retry+1, RuntimeStatusPending, "", 1
+	next.OperationKey = ReleaseAttemptKey(failed.AssignmentID, failed.Generation, failed.Intent, failed.IntentRevision, next.Retry)
+	next.NextAttemptAt = time.Time{}
+	s.op = next
+	return next, nil
 }
 
 func (s *memoryRuntimeOperationStore) Ensure(context.Context, string, int, RuntimeOperationIntent, string, int64) (RuntimeOperation, error) {
@@ -154,7 +168,11 @@ func TestRuntimeOperationUnknownAndCancelledObservationDoNotCleanup(t *testing.T
 		})
 	}
 }
-func TestRuntimeOperationProviderCancellationRequiresExplicitRecovery(t *testing.T) {
+
+// A cancelled or failed release run is recorded as failed and keeps its
+// topology. It is never treated as released, and it is not submitted again
+// within the same step.
+func TestRuntimeOperationProviderCancellationIsRecordedAsFailedNotReleased(t *testing.T) {
 	s := &memoryRuntimeOperationStore{op: RuntimeOperation{Status: RuntimeStatusSubmitted, ExternalRef: "run", Topology: "cf", OperationKey: "key"}}
 	c := &cleanupRecovery{}
 	e := NewRuntimeOperationExecutor(s, uncertainRuntime{state: OperationStateCancelled}, c)
@@ -164,11 +182,8 @@ func TestRuntimeOperationProviderCancellationRequiresExplicitRecovery(t *testing
 	if s.op.Status != RuntimeStatusFailed {
 		t.Fatal(s.op)
 	}
-	if err := e.Step(context.Background(), "id"); err == nil {
-		t.Fatal("failed run replayed automatically")
-	}
-	if c.inspected != 0 || c.deleted != 0 {
-		t.Fatal(c)
+	if c.inspected != 0 || c.deleted != 0 || len(s.retried) != 0 {
+		t.Fatal(c, s.retried)
 	}
 }
 

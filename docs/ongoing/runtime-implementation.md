@@ -119,11 +119,13 @@ S4a、S4b 的已知缺口，都写在各自的 PR 里：
 - `feat/worker-independent-sysbox`：清单与放置、worker 栈、拒绝分片、运行视图接口。放置表的迁移在合入时改为 `037`（`036` 已被 `dev` 上的另一项迁移占用）。
 - 合入后用新的 Sysbox 镜像重跑 `make e2e-multihost` 三次，全部通过（见 1.2）。失败场景的验收仍归 F3。
 
-**F1 运行日志没有死路**（H1、H2）
+**F1 运行日志没有死路**（H1、H2）——已实现，待评审
 
-- 释放行处于 `failed` 时每轮重新检查 cleanup-inspection：已释放就从“已销毁”继续走到完成；否则以新的意图修订重新提交 Destroy，带退避。
-- `blocked` 的 Apply 视同已核实的失败：重置或归档时交给清理，判定不再被它挡住。
-- 验收：单元与数据库集成测试覆盖两条出口；在 worker 上应急 Destroy 之后，sysfield 不经人工修改数据即推进重置。
+- 释放行处于 `failed` 时，执行器每轮先查 cleanup-inspection：拓扑已带当前回执释放（例如有人在 worker 上应急 Destroy），就从该行直接进入元数据删除；否则退避之后把它交给同一意图的下一次尝试。新的一行有自己的 operation key（原 key 之后加 `:retry-N`），因为 worker 会对见过的 key 返回它已有的那次失败的 Run。迁移 `038` 增加 `retry` 列并把意图的唯一约束扩展到尝试次数。
+- 退避 30 秒起、加倍、最长 10 分钟，不设上限；失败 5 次后运行视图的诊断从 `retrying_cleanup` 升为 `needs_recovery`。
+- `blocked` 的 Apply 与 `apply_failed` 同样处理：判定为失败，由重建、暂停或归档交给清理。
+- 验收：执行器单元测试；循环级测试重现事故在控制面一侧的全过程（Apply 失败 → 换代 → 旧代 Destroy 失败两次 → 第三次成功 → 新一代就绪）；PostgreSQL 集成测试覆盖交接的原子性与互斥、新旧行的归属、blocked 的交接。去掉修复时这些测试失败。
+- 没有做：真实 worker 上的验证归 F3。重试期间每轮多一次对 worker 的 cleanup-inspection 查询。
 
 **F2 给人看的状态**（H3、H4、H7）
 

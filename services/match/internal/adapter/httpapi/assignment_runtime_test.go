@@ -80,14 +80,33 @@ func TestRuntimeViewTellsAnOperatorWhereAStuckEnvironmentIs(t *testing.T) {
 	require.Nil(t, current["operation"])
 	require.Equal(t, "not_started", current["diagnosis"])
 
-	// The previous generation is what blocks the reset: which worker, which run, why.
+	// The previous generation is what holds the reset up: which worker, which
+	// run, why, and that the controller is submitting its cleanup again.
 	stuck := generations[1].(map[string]any)
 	require.Equal(t, g0, stuck["topology"])
 	require.Equal(t, "worker-b", stuck["worker"])
-	require.Equal(t, "needs_recovery", stuck["diagnosis"])
+	require.Equal(t, "retrying_cleanup", stuck["diagnosis"])
 	operation := stuck["operation"].(map[string]any)
-	require.Equal(t, map[string]any{"intent": "suspend", "status": "failed", "run_id": "op-9", "error_code": "lease_expired", "attempts": float64(4)}, operation)
+	require.Equal(t, map[string]any{"intent": "suspend", "status": "failed", "run_id": "op-9", "error_code": "lease_expired", "attempts": float64(4), "retries": float64(0)}, operation)
 	require.NotContains(t, string(mustJSON(t, body)), "must-not-leave-the-server")
+}
+
+// A cleanup that has failed again and again is the one case an operator has
+// to act on; the view says so and how many attempts already failed.
+func TestRuntimeViewFlagsACleanupThatKeepsFailing(t *testing.T) {
+	a := campaign.Assignment{ID: "assign-1", CampaignID: "c1", TeamID: "team-1", ScenarioRevisionID: "sha256:abc12345"}
+	g0, err := a.TopologyForGeneration(0)
+	require.NoError(t, err)
+	s := &Server{assignments: runtimeAssignments{}, runtime: fakeRuntimeJournal{
+		placements: map[string]string{g0: "worker-a"},
+		latest: map[string]reconcile.RuntimeOperation{g0: {Topology: g0, Intent: reconcile.RuntimeIntentRebuild,
+			Status: reconcile.RuntimeStatusPending, Retry: reconcile.ReleaseRetryAttention}},
+	}}
+	code, body := runtimeRequest(t, s)
+	require.Equal(t, http.StatusOK, code)
+	generation := body["generations"].([]any)[0].(map[string]any)
+	require.Equal(t, "needs_recovery", generation["diagnosis"])
+	require.Equal(t, float64(reconcile.ReleaseRetryAttention), generation["operation"].(map[string]any)["retries"])
 }
 
 func TestRuntimeViewFailsRatherThanShowingAPartialPicture(t *testing.T) {

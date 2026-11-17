@@ -130,6 +130,14 @@ func (l *Loop) rebuildDurable(ctx context.Context, exec *executor, r AssignmentR
 	return l.advanceRebuild(ctx, exec, r)
 }
 
+// applyWillNotRun reports an apply whose outcome is settled against it: the
+// worker reported the run failed, or refused the request as a conflicting
+// payload. Either way the apply keeps its topology until a newer intent hands
+// it to cleanup, and the environment is decided as failed.
+func applyWillNotRun(op RuntimeOperation) bool {
+	return op.Intent == RuntimeIntentApply && (op.Status == RuntimeStatusApplyFailed || op.Status == RuntimeStatusBlocked)
+}
+
 // recoverPriorOperations also scans retained generations. Reset and archive
 // cannot make an unknown external operation disappear by changing generation.
 func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r AssignmentRecord) (bool, string, error) {
@@ -154,7 +162,7 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 				continue
 			}
 		}
-		if op.Intent == RuntimeIntentApply && op.Status == RuntimeStatusApplyFailed {
+		if applyWillNotRun(*op) {
 			if l.applyStore == nil {
 				return true, name, ErrApplyAdmissionUnconfirmed
 			}
