@@ -105,3 +105,39 @@ services:
       - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/sysbox-socket:/run/sysbox-host:ro
     environment:
       SYSBOX_CONFIG: /etc/sysbox-worker/agent.yaml
+
+  # 观测源：本机环境的规范观测归档的唯一 writer，随 observe profile 启用。
+  # 需要专用观测盘直接挂载在 ${SYSFIELD_DATA_DIR}/campaigns，见 docs/observation.md。
+  tetragon:
+    logging: *bounded-logs
+    profiles: ["observe"]
+    image: ${SYSFIELD_TETRAGON_IMAGE:-sysfield-tetragon-source:local}
+    privileged: true
+    pid: host
+    restart: unless-stopped
+    # kprobe-multi 的内核兼容性不稳（内核 6.8 上 bpf_multi_kprobe_v61.o 加载报
+    # invalid argument），禁用后回退到传统 per-kprobe 加载，TracingPolicy 才能用。
+    # 1 MiB per CPU bounds burst buffering; the upstream ~65 KiB default
+    # overflowed during real scenario startup. A bounded subscriber queue
+    # absorbs startup bursts; internal metrics reveal losses at either boundary.
+    command: ["--disable-kprobe-multi", "--enable-process-ns", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=262144"]
+    environment:
+      # Real 45-node startup profile: reduce GC scanning of queued protobufs;
+      # keep a bounded 4 GiB Go heap budget rather than unbounded buffering.
+      GOGC: "200"
+      GOMEMLIMIT: 4GiB
+      SYSFIELD_OBS_DIR: /data/campaigns
+      SYSFIELD_OBS_MAX_BYTES: ${SYSFIELD_OBS_MAX_BYTES:-8589934592}
+      SYSFIELD_OBS_HOST_PATH: ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/campaigns
+      SYSFIELD_OBS_MOUNTINFO: /host/proc/1/mountinfo
+      SYSFIELD_OBS_VOLUME_ID: ${SYSFIELD_OBS_VOLUME_ID:-}
+      SYSFIELD_OBS_MIN_FREE_BYTES: ${SYSFIELD_OBS_MIN_FREE_BYTES:-134217728}
+      SYSFIELD_HOST_PROC: /host/proc
+    volumes:
+      - ${SYSFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc:/host/proc:ro
+      - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf
+      - ${SYSFIELD_TETRAGON_RUN_DIR:-/var/run/cilium/tetragon}:/var/run/cilium/tetragon
+      # 溯源图采集策略：目录是 Tetragon 的 tracing-policy-dir（tetragon.tp.d）
+      - ../config/tetragon/tracingpolicy.yaml:/etc/tetragon/tetragon.tp.d/sysfield-provenance.yaml

@@ -231,7 +231,7 @@ def stacks():
 
 
 def test_worker_stack_contains_only_execution_host_services():
-    assert sorted(stacks()[1]) == ['access', 'resource-exporter', 'sysbox-agent', 'sysbox-host']
+    assert sorted(stacks()[1]) == ['access', 'resource-exporter', 'sysbox-agent', 'sysbox-host', 'tetragon']
 
 
 @pytest.mark.parametrize('name', ['sysbox-host', 'sysbox-agent', 'access'])
@@ -248,6 +248,16 @@ def test_worker_service_matches_the_single_stack_definition(name):
     if not expected['depends_on']:
         del expected['depends_on']
     assert actual == expected
+
+
+def test_worker_observation_source_matches_the_single_stack_definition():
+    base, worker = stacks()
+    # Still optional through the observe profile; only the policy path differs,
+    # because Compose resolves it relative to the stack file's directory.
+    expected = dict(base['tetragon'])
+    expected['volumes'] = [volume.replace('./config/tetragon/', '../config/tetragon/') for volume in expected['volumes']]
+    assert worker['tetragon'] == expected
+    assert (ROOT / 'deploy/worker' / '../config/tetragon/tracingpolicy.yaml').is_file()
 
 
 def test_worker_inventory_service_has_no_control_database_or_sysbox_credentials():
