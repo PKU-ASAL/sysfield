@@ -127,7 +127,7 @@ func (j *flowJournal) RetryFailedRelease(_ context.Context, failed reconcile.Run
 func (j *flowJournal) RecordRetry(context.Context, reconcile.RuntimeOperation, string) error {
 	return nil
 }
-func (j *flowJournal) Transition(_ context.Context, op reconcile.RuntimeOperation, status reconcile.RuntimeOperationStatus, ref, msg string) error {
+func (j *flowJournal) Transition(_ context.Context, op reconcile.RuntimeOperation, status reconcile.RuntimeOperationStatus, ref, msg, class string) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	op.Status = status

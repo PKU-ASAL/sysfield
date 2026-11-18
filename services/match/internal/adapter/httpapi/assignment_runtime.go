@@ -35,11 +35,12 @@ func (j RuntimeJournal) FindLatest(ctx context.Context, topology string) (*recon
 }
 
 type runtimeOperationView struct {
-	Intent    string `json:"intent"`
-	Status    string `json:"status"`
-	RunID     string `json:"run_id,omitempty"`
-	ErrorCode string `json:"error_code,omitempty"`
-	Attempts  int    `json:"attempts"`
+	Intent     string `json:"intent"`
+	Status     string `json:"status"`
+	RunID      string `json:"run_id,omitempty"`
+	ErrorCode  string `json:"error_code,omitempty"`
+	ErrorClass string `json:"error_class,omitempty"`
+	Attempts   int    `json:"attempts"`
 	// Retries counts earlier attempts of this release that failed on the worker.
 	Retries int `json:"retries"`
 }
@@ -103,7 +104,7 @@ func (s *Server) handleAssignmentRuntime(w http.ResponseWriter, r *http.Request)
 		if op != nil {
 			entry.Diagnosis = string(reconcile.DiagnoseRuntimeOperation(*op))
 			entry.Operation = &runtimeOperationView{Intent: string(op.Intent), Status: string(op.Status),
-				RunID: op.ExternalRef, ErrorCode: op.LastError, Attempts: op.Attempts, Retries: op.Retry}
+				RunID: op.ExternalRef, ErrorCode: op.LastError, ErrorClass: op.ErrorClass, Attempts: op.Attempts, Retries: op.Retry}
 		}
 		view.Generations = append(view.Generations, entry)
 	}

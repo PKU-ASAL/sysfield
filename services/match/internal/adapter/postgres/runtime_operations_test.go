@@ -20,8 +20,8 @@ func TestRuntimeOperationIdentityAndCAS(t *testing.T) {
 	require.Equal(t, first.ID, replay.ID)
 	_, err = repo.Ensure(ctx, f.AssignmentID, 1, reconcile.RuntimeIntentSuspend, "cf-other", 1)
 	require.ErrorIs(t, err, reconcile.ErrRuntimeOperationConflict)
-	require.NoError(t, repo.Transition(ctx, first, reconcile.RuntimeStatusSubmitted, "run", ""))
-	require.ErrorIs(t, repo.Transition(ctx, first, reconcile.RuntimeStatusSubmitted, "stale", ""), reconcile.ErrRuntimeOperationConflict)
+	require.NoError(t, repo.Transition(ctx, first, reconcile.RuntimeStatusSubmitted, "run", "", ""))
+	require.ErrorIs(t, repo.Transition(ctx, first, reconcile.RuntimeStatusSubmitted, "stale", "", ""), reconcile.ErrRuntimeOperationConflict)
 	loaded, err := repo.Load(ctx, first.ID)
 	require.NoError(t, err)
 	require.Equal(t, "run", loaded.ExternalRef)
@@ -36,7 +36,7 @@ func TestRuntimeOperationIdentityAndCAS(t *testing.T) {
 	require.True(t, loaded.NextAttemptAt.After(time.Now()))
 	require.Equal(t, "request_interrupted", loaded.LastError)
 	for _, status := range []reconcile.RuntimeOperationStatus{reconcile.RuntimeStatusDestroyed, reconcile.RuntimeStatusDeleting, reconcile.RuntimeStatusSucceeded} {
-		require.NoError(t, repo.Transition(ctx, loaded, status, "run", ""))
+		require.NoError(t, repo.Transition(ctx, loaded, status, "run", "", ""))
 		loaded, err = repo.Load(ctx, first.ID)
 		require.NoError(t, err)
 	}
@@ -47,7 +47,7 @@ func TestRuntimeOperationIdentityAndCAS(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, first.ID, next.ID)
 	require.NotEqual(t, first.OperationKey, next.OperationKey)
-	require.Error(t, repo.Transition(ctx, next, reconcile.RuntimeStatusSucceeded, "run", ""))
+	require.Error(t, repo.Transition(ctx, next, reconcile.RuntimeStatusSucceeded, "run", "", ""))
 }
 
 func TestFindLatestUsesIntentOrderNotLastUpdate(t *testing.T) {
@@ -58,7 +58,7 @@ func TestFindLatestUsesIntentOrderNotLastUpdate(t *testing.T) {
 	released, err := repo.Ensure(ctx, f.AssignmentID, 0, reconcile.RuntimeIntentSuspend, f.AssignmentID, 1)
 	require.NoError(t, err)
 	for _, status := range []reconcile.RuntimeOperationStatus{reconcile.RuntimeStatusSubmitted, reconcile.RuntimeStatusDestroyed, reconcile.RuntimeStatusDeleting, reconcile.RuntimeStatusSucceeded} {
-		require.NoError(t, repo.Transition(ctx, released, status, "run-1", ""))
+		require.NoError(t, repo.Transition(ctx, released, status, "run-1", "", ""))
 		released, err = repo.Load(ctx, released.ID)
 		require.NoError(t, err)
 	}
@@ -79,7 +79,7 @@ func TestFindLatestBreaksSameRevisionTiesByCreation(t *testing.T) {
 	old, err := repo.Ensure(ctx, f.AssignmentID, 0, reconcile.RuntimeIntentSuspend, f.AssignmentID, 1)
 	require.NoError(t, err)
 	for _, status := range []reconcile.RuntimeOperationStatus{reconcile.RuntimeStatusSubmitted, reconcile.RuntimeStatusDestroyed, reconcile.RuntimeStatusDeleting, reconcile.RuntimeStatusSucceeded} {
-		require.NoError(t, repo.Transition(ctx, old, status, "run-1", ""))
+		require.NoError(t, repo.Transition(ctx, old, status, "run-1", "", ""))
 		old, err = repo.Load(ctx, old.ID)
 		require.NoError(t, err)
 	}

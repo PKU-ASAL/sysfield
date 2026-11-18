@@ -17,12 +17,14 @@ func failedReleaseRow(t *testing.T, ctx context.Context, r interface {
 	t.Helper()
 	op, err := r.Ensure(ctx, assignment, 0, intent, topology, revision)
 	require.NoError(t, err)
-	require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusSubmitted, "run-1", ""))
+	require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusSubmitted, "run-1", "", ""))
 	op, err = r.Load(ctx, op.ID)
 	require.NoError(t, err)
-	require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusFailed, "run-1", "action_uncertain"))
+	require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusFailed, "run-1", "action_uncertain", reconcile.ErrorClassUnknown))
 	op, err = r.Load(ctx, op.ID)
 	require.NoError(t, err)
+	require.Equal(t, "action_uncertain", op.LastError)
+	require.Equal(t, reconcile.ErrorClassUnknown, op.ErrorClass, "the diagnostic class is persisted with its code")
 	return op
 }
 
@@ -75,11 +77,11 @@ func TestFailedReleaseIsHandedToANewAttemptThatOwnsTheTopology(t *testing.T) {
 	require.Equal(t, 2, rows)
 
 	// The new attempt runs the ordinary release path to completion.
-	require.NoError(t, r.Transition(ctx, next, reconcile.RuntimeStatusSubmitted, "run-2", ""))
+	require.NoError(t, r.Transition(ctx, next, reconcile.RuntimeStatusSubmitted, "run-2", "", ""))
 	for _, status := range []reconcile.RuntimeOperationStatus{reconcile.RuntimeStatusDestroyed, reconcile.RuntimeStatusDeleting, reconcile.RuntimeStatusSucceeded} {
 		current, err := r.Load(ctx, next.ID)
 		require.NoError(t, err)
-		require.NoError(t, r.Transition(ctx, current, status, "run-2", ""))
+		require.NoError(t, r.Transition(ctx, current, status, "run-2", "", ""))
 	}
 	pending, err := r.HasPendingRuntime(ctx, f.AssignmentID)
 	require.NoError(t, err)
@@ -97,7 +99,7 @@ func TestRetryAppliesOnlyToAFailedRelease(t *testing.T) {
 	require.NoError(t, err)
 	_, err = r.RetryFailedRelease(ctx, pending)
 	require.ErrorIs(t, err, reconcile.ErrRuntimeOperationConflict, "only a failed attempt is replaced")
-	require.NoError(t, r.Transition(ctx, pending, reconcile.RuntimeStatusSubmitted, "run-1", ""))
+	require.NoError(t, r.Transition(ctx, pending, reconcile.RuntimeStatusSubmitted, "run-1", "", ""))
 	running, err := r.Load(ctx, pending.ID)
 	require.NoError(t, err)
 	_, err = r.RetryFailedRelease(ctx, running)
@@ -106,10 +108,10 @@ func TestRetryAppliesOnlyToAFailedRelease(t *testing.T) {
 	other := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 	apply, err := r.EnsureApply(ctx, other.AssignmentID, 0, "cf-retry-apply-"+other.AssignmentID, 1, "sha256:rev", reconcile.ApplyInputDigest(nil), time.Now().Add(time.Hour))
 	require.NoError(t, err)
-	require.NoError(t, r.Transition(ctx, apply, reconcile.RuntimeStatusSubmitted, "run", ""))
+	require.NoError(t, r.Transition(ctx, apply, reconcile.RuntimeStatusSubmitted, "run", "", ""))
 	apply, err = r.Load(ctx, apply.ID)
 	require.NoError(t, err)
-	require.NoError(t, r.Transition(ctx, apply, reconcile.RuntimeStatusApplyFailed, "run", "operation_failed"))
+	require.NoError(t, r.Transition(ctx, apply, reconcile.RuntimeStatusApplyFailed, "run", "operation_failed", ""))
 	apply, err = r.Load(ctx, apply.ID)
 	require.NoError(t, err)
 	_, err = r.RetryFailedRelease(ctx, apply)
@@ -124,11 +126,11 @@ func TestFailedReleaseMayMoveOnToMetadataDeletion(t *testing.T) {
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 	r := newReadFixture(pool).AssignmentRepository
 	failed := failedReleaseRow(t, ctx, r, f.AssignmentID, "cf-released-"+f.AssignmentID, reconcile.RuntimeIntentArchive, 1)
-	require.Error(t, r.Transition(ctx, failed, reconcile.RuntimeStatusSucceeded, "run-1", ""), "it cannot skip the confirmed deletion")
-	require.NoError(t, r.Transition(ctx, failed, reconcile.RuntimeStatusDeleting, "run-1", ""))
+	require.Error(t, r.Transition(ctx, failed, reconcile.RuntimeStatusSucceeded, "run-1", "", ""), "it cannot skip the confirmed deletion")
+	require.NoError(t, r.Transition(ctx, failed, reconcile.RuntimeStatusDeleting, "run-1", "", ""))
 	deleting, err := r.Load(ctx, failed.ID)
 	require.NoError(t, err)
-	require.NoError(t, r.Transition(ctx, deleting, reconcile.RuntimeStatusSucceeded, "run-1", ""))
+	require.NoError(t, r.Transition(ctx, deleting, reconcile.RuntimeStatusSucceeded, "run-1", "", ""))
 }
 
 // An apply the worker refused never ran under this request. It is handed to
@@ -149,14 +151,14 @@ func TestBlockedApplyIsHandedToCleanup(t *testing.T) {
 			ref := ""
 			if admitted {
 				ref = "run"
-				require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusSubmitted, ref, ""))
+				require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusSubmitted, ref, "", ""))
 				op, err = r.Load(ctx, op.ID)
 				require.NoError(t, err)
-				require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusResupply, ref, ""))
+				require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusResupply, ref, "", ""))
 				op, err = r.Load(ctx, op.ID)
 				require.NoError(t, err)
 			}
-			require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusBlocked, ref, "apply_payload_conflict"))
+			require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusBlocked, ref, "apply_payload_conflict", ""))
 			op, err = r.Load(ctx, op.ID)
 			require.NoError(t, err)
 			pending, err := r.HasPendingRuntime(ctx, f.AssignmentID)
@@ -173,11 +175,11 @@ func TestBlockedApplyIsHandedToCleanup(t *testing.T) {
 			require.Equal(t, reconcile.RuntimeStatusHandedOff, old.Status)
 			require.Equal(t, "apply_payload_conflict", old.LastError)
 
-			require.NoError(t, r.Transition(ctx, cleanup, reconcile.RuntimeStatusSubmitted, "destroy", ""))
+			require.NoError(t, r.Transition(ctx, cleanup, reconcile.RuntimeStatusSubmitted, "destroy", "", ""))
 			for _, status := range []reconcile.RuntimeOperationStatus{reconcile.RuntimeStatusDestroyed, reconcile.RuntimeStatusDeleting, reconcile.RuntimeStatusSucceeded} {
 				current, err := r.Load(ctx, cleanup.ID)
 				require.NoError(t, err)
-				require.NoError(t, r.Transition(ctx, current, status, "destroy", ""))
+				require.NoError(t, r.Transition(ctx, current, status, "destroy", "", ""))
 			}
 			pending, err = r.HasPendingRuntime(ctx, f.AssignmentID)
 			require.NoError(t, err)

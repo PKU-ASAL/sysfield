@@ -1,5 +1,12 @@
 # 重要变化
 
+## 未发布：失败类别成为运行时契约（迁移 039）
+
+- Sysbox 的 Run 失败同时返回 `error_class`（`retryable`/`terminal`/`unknown`/`needs_operator`）与有界 `error_code`（1–64 位小写字母、数字、下划线）。类别决定行为，错误码只做诊断。
+- 控制面持久化两者（迁移 039 追加 `error_class`），不再用闭合白名单把未知类别折叠成 `operation_failed`；`convergence_deadline_exceeded` 等真实类别原样保留。
+- 诊断在 `needs_operator` 类别上直接升级为 `needs_recovery`，不必等到 5 次重试；运行视图返回 `error_class`。
+- 旧 worker 不带该字段时按契约表回退；未知类别仍按 `unknown` 处理，不授权重试或释放。
+
 ## 未发布：命令行清点与 Destroy 共用一套宿主清点（Sysbox #108）
 
 - `sysbox gc` 与 `gc plan` 不再自己列 Docker 容器、解析 `virsh` 域 XML、遍历 Firecracker manifest，改读 provider 的 `OwnedInventory`，与 Destroy 收尾同一个实现。拓扑用过的 provider 必须已注册且必须作答，否则拒绝扫描，不再给出残缺候选。

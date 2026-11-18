@@ -103,6 +103,7 @@ func (c *Client) observeOperation(ctx context.Context, externalRef, expectedTopo
 		Status         string          `json:"status"`
 		Error          string          `json:"error"`
 		ErrorCode      string          `json:"error_code"`
+		ErrorClass     string          `json:"error_class"`
 		AgentID        string          `json:"agent_id"`
 		QueuedAt       time.Time       `json:"queued_at"`
 		StartedAt      time.Time       `json:"started_at"`
@@ -146,7 +147,7 @@ func (c *Client) observeOperation(ctx context.Context, externalRef, expectedTopo
 	case "cancelled":
 		state = reconcile.OperationStateCancelled
 	}
-	return reconcile.OperationObservation{InputsRequired: wire.InputsRequired, ExternalRef: wire.ID, Topology: wire.Topology, OperationKey: wire.OperationKey, State: state, Error: wire.Error, ErrorCode: wire.ErrorCode}, nil
+	return reconcile.OperationObservation{InputsRequired: wire.InputsRequired, ExternalRef: wire.ID, Topology: wire.Topology, OperationKey: wire.OperationKey, State: state, Error: wire.Error, ErrorCode: wire.ErrorCode, ErrorClass: wire.ErrorClass}, nil
 }
 
 var _ reconcile.DestroyRuntime = (*Client)(nil)

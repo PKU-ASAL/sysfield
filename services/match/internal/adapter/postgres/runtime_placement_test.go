@@ -116,10 +116,10 @@ func TestLoadCountsTopologiesWhoseReleaseIsNotProven(t *testing.T) {
 	// Applied and running.
 	apply, err := journal.EnsureApply(ctx, held.AssignmentID, 0, topology, 1, "sha256:rev", reconcile.ApplyInputDigest(nil), time.Now().Add(time.Hour))
 	require.NoError(t, err)
-	require.NoError(t, journal.Transition(ctx, apply, reconcile.RuntimeStatusSubmitted, "run-1", ""))
+	require.NoError(t, journal.Transition(ctx, apply, reconcile.RuntimeStatusSubmitted, "run-1", "", ""))
 	apply, err = journal.Load(ctx, apply.ID)
 	require.NoError(t, err)
-	require.NoError(t, journal.Transition(ctx, apply, reconcile.RuntimeStatusSucceeded, "run-1", ""))
+	require.NoError(t, journal.Transition(ctx, apply, reconcile.RuntimeStatusSucceeded, "run-1", "", ""))
 	require.Equal(t, 1, load())
 
 	// A release that has not finished, or that failed, still holds the slot.

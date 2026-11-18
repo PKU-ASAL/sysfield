@@ -763,7 +763,15 @@ components:
           - cancelled
         error_code:
           type: string
-          description: Stable diagnostic category, never evidence of absence or permission to replay. Unknown categories remain failures.
+          description: Bounded opaque diagnostic code (1-64 lowercase letters, digits or underscores), never evidence of absence or permission to replay. Codes this controller does not know remain failures of unknown outcome.
+        error_class:
+          type: string
+          enum:
+          - retryable
+          - terminal
+          - unknown
+          - needs_operator
+          description: Behavior contract for error_code. retryable means the same identity may be attempted again, terminal ends this attempt, unknown means the outcome is not established (observe or recover first), needs_operator means automatic replay would guess at state that could not be verified.
         cleanup:
           $ref: '#/components/schemas/CleanupReceipt'
         queued_at:

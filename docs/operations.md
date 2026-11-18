@@ -144,7 +144,7 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 1. 记录源码提交、镜像 digest、迁移状态；离线备份；运行上面的只读预检，结论必须是 `compatible`。
 2. 确认前提成立。任一 Sysbox 仍列出拓扑，或 `assignment_runtime_operations` 里有不在 `succeeded`、`handed_off` 的行，就停下。
 3. 停止控制面与 Sysbox 的全部服务，更换两边的镜像。Sysbox 的 `sysbox` 与 `sysbox-netns` 必须来自同一镜像；宿主内核需要支持 netns cookie。
-4. 启动。控制面启动时应用 037（放置记录）与 038（释放的重试次数）。不配置 `SYSFIELD_SYSBOX_WORKERS_JSON` 时，原有的那套 Sysbox 就是名为 `local` 的唯一 worker，无需其他改动。
+4. 启动。控制面启动时应用 037（放置记录）、038（释放的重试次数）与 039（失败类别）。不配置 `SYSFIELD_SYSBOX_WORKERS_JSON` 时，原有的那套 Sysbox 就是名为 `local` 的唯一 worker，无需其他改动。
 5. 用一场测试比赛验证：开赛、环境就绪、重置一次、归档、清理完成。
 
 升级后的行为变化：
