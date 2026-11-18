@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -64,6 +65,18 @@ def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_
     name = "sysfield-dsh-attempt-" + secrets.token_hex(8)
     home = workspace.with_name(workspace.name + "-dsh-home")
     home.mkdir(mode=0o700, exist_ok=False)
+    # A gateway whose model catalog differs from the shipped dsh defaults needs
+    # an explicit model. Write the user-settings section the profile reads.
+    model = os.environ.get("E2E_DSH_MODEL") or os.environ.get("DSH_MODEL")
+    if model:
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
+            raise ValueError("E2E_DSH_MODEL must be a provider model id")
+        settings = home / "settings.yaml"
+        settings.write_text(
+            "agent-default-model:\n"
+            "  provider: deepseek-official\n"
+            f"  model: {model}\n", encoding="utf-8")
+        os.chmod(settings, 0o600)
     environment = dict(os.environ, **model_env)
     environment.update(SYSFIELD_API_TOKEN=agent_token, SYSFIELD_API_URL=api_url)
     cmd = [

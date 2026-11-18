@@ -41,8 +41,10 @@ docker build --network host --target headless \
 SYSBOX_IMAGE=sysbox:dev-<sha> \
 E2E_OBSERVATION_SOURCE_IMAGE=sysfield-tetragon-source:local \
 E2E_WORKER_LAB=/data01/sysfield-worker-e2e/worker-lab.json \
-DEEPSEEK_API_KEY=<key> make e2e-multihost-deploy
+DEEPSEEK_API_KEY=<key> E2E_DSH_MODEL=deepseek-v4-pro make e2e-multihost-deploy
 ```
+
+网关的模型目录与 dsh 内置默认不同时，用 `E2E_DSH_MODEL` 指定；harness 会把它写入 dsh 的 `agent-default-model` 设置。镜像内的 `patch-endpoint.mjs` 归一化 base URL 的重复斜杠，兼容不折叠 `//` 的自建网关。
 
 仓库根存在 `.env.dsh` 时，目标会自动加载其中的 `DEEPSEEK_API_KEY`/`LLM_API_KEY` 与 base URL；也可以显式导出环境变量。
 
