@@ -58,7 +58,7 @@ func (e *ApplyOperationExecutor) WithPlacement(placer Placer) *ApplyOperationExe
 }
 
 // Step issues at most one request. Unknown outcomes never authorize a new key.
-// Resupply rehydrates a restarted single Sysbox API using that same receipt.
+// Resupply rehydrates a restarted single runtime API using that same receipt.
 func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr error) {
 	op, err := e.store.Load(ctx, id)
 	if err != nil {

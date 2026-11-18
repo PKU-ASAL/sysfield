@@ -5,7 +5,7 @@ package campaign
 // and mutates nothing, so two reconciler instances deciding concurrently is
 // harmless and no leader election is needed.
 //
-// The decision trusts only sysbox's phase and conditions. Raw workspace facts
+// The decision trusts only the runtime's phase and conditions. Raw workspace facts
 // (has_hcl/has_state/placement) are not inputs: keyed and unkeyed applies
 // publish different mutable files, and convergence must not depend on that.
 //
@@ -20,7 +20,7 @@ package campaign
 //  4. An evaluated assertion failure wins over the deadline, because it carries
 //     the scenario author's own message while a timeout carries nothing.
 //  5. Absence is authoritative: phase=gone (or no observation at all) means
-//     sysbox has no workspace, state, run or placement for this topology.
+//     the runtime has no workspace, state, run or placement for this topology.
 //  6. Only then does the deadline apply.
 func Decide(in DecisionInput) Action {
 	if in.CampaignState == StateArchived || in.Assignment.Retired {
@@ -47,7 +47,7 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
-	// PhaseGone is sysbox's authoritative absence; a nil observation (404) is
+	// PhaseGone is the runtime's authoritative absence; a nil observation (404) is
 	// the same fact. The deadline still wins over creation: past it the
 	// assignment must fail, not start new work.
 	absent := in.Observed == nil || in.Observed.Phase == PhaseGone
@@ -136,7 +136,7 @@ func decideArchived(in DecisionInput) Action {
 		return Action{Kind: ActionDestroy}
 	}
 	if in.Observed != nil && (in.Observed.Phase == PhaseGone || in.Observed.Phase == PhaseDestroyed) {
-		// A gone status may still represent a sysbox workspace, and a destroyed
+		// A gone status may still represent a runtime workspace, and a destroyed
 		// one still has metadata; route both through destroy so the executor can
 		// delete metadata before releasing the slot.
 		return Action{Kind: ActionDestroy}

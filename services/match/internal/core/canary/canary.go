@@ -24,7 +24,7 @@ import (
 const valueByteLength = 32
 
 // Value is the plaintext canary value injected into one assignment's
-// environment through sysbox's sensitive input channel. It must never reach
+// environment through the runtime's sensitive input channel. It must never reach
 // storage — only its digest does.
 type Value string
 

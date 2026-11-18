@@ -125,7 +125,7 @@ func TestAddTeamDerivesAssignmentsAndCanaries(t *testing.T) {
 	require.Equal(t, "spring25", a.CampaignID)
 	require.Equal(t, result.TeamID, a.TeamID)
 	require.Equal(t, "sha256:rev1", a.ScenarioRevisionID)
-	require.Equal(t, "sha256:sysbox-rev1", a.SysboxRevision)
+	require.Equal(t, "sha256:sysbox-rev1", a.RuntimeRevision)
 	require.Equal(t, []campaign.FlagSpec{{Name: "flag"}}, a.CanaryFlags)
 	require.Equal(t, 0, a.Generation)
 

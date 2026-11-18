@@ -25,7 +25,7 @@ const (
 // the timestamp.
 type AccessLease struct {
 	Topology         string
-	AgentID          string
+	Worker           string
 	GatewayID        string
 	GatewayURL       string
 	GatewayEndpoint  string
@@ -58,7 +58,7 @@ func (l AccessLease) PeerAccess() PeerAccess {
 
 type TopologyPlacement struct {
 	Topology   string
-	AgentID    string
+	Worker     string
 	Protocol   string
 	GatewayID  string
 	GatewayURL string

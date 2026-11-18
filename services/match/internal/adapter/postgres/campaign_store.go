@@ -122,7 +122,7 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO NOTHING
 		`,
-			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
+			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.RuntimeRevision,
 			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active,
 		)
 		if err != nil {
@@ -337,7 +337,7 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO NOTHING
 		`,
-			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
+			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.RuntimeRevision,
 			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active,
 		); err != nil {
 			return buildcampaign.AddTeamResult{}, fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)

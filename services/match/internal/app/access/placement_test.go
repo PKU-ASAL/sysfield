@@ -32,16 +32,16 @@ func (f *fakePlacementStore) SavePlacement(_ context.Context, p coreaccess.Topol
 }
 
 type fakeGatewayResolver struct {
-	byAgent map[string]Gateway
-	byID    map[string]Gateway
-	err     error
+	byWorker map[string]Gateway
+	byID     map[string]Gateway
+	err      error
 }
 
-func (f fakeGatewayResolver) ForAgent(agentID string) (Gateway, error) {
+func (f fakeGatewayResolver) ForWorker(worker string) (Gateway, error) {
 	if f.err != nil {
 		return Gateway{}, f.err
 	}
-	g, ok := f.byAgent[agentID]
+	g, ok := f.byWorker[worker]
 	if !ok {
 		return Gateway{}, errors.New("unmapped agent")
 	}
@@ -71,17 +71,17 @@ func TestPlacementRoutingUsesWorkerGatewayAndPersistsIdentity(t *testing.T) {
 	u := newUseCase(&fakeAssignments{assignment: assignment}, &fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: readyTopology()}, leases, nil, ClockFunc(time.Now)).
 		WithPlacementRouting(fakePlacementReader{placement: TopologyPlacement{
-			SchemaVersion: 1, Topology: topology, AgentID: "worker-02", Protocol: "agent.v1", BoundAt: boundAt,
-		}}, placements, fakeGatewayResolver{byAgent: map[string]Gateway{"worker-02": gateway}})
+			Topology: topology, Worker: "worker-02", Protocol: "placement.v1", BoundAt: boundAt,
+		}}, placements, fakeGatewayResolver{byWorker: map[string]Gateway{"worker-02": gateway}})
 
 	_, err = u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, assignment.ID)
 	require.NoError(t, err)
 	require.Len(t, placements.saved, 1)
-	require.Equal(t, "worker-02", placements.saved[0].AgentID)
+	require.Equal(t, "worker-02", placements.saved[0].Worker)
 	require.Equal(t, "gateway-worker-02", placements.saved[0].GatewayID)
 	require.Len(t, leases.saved, 1)
 	require.Equal(t, topology, leases.saved[0].Topology)
-	require.Equal(t, "worker-02", leases.saved[0].AgentID)
+	require.Equal(t, "worker-02", leases.saved[0].Worker)
 	require.Equal(t, gateway.ID, leases.saved[0].GatewayID)
 	require.Equal(t, gateway.ControlURL, leases.saved[0].GatewayURL)
 	require.Equal(t, dp.endpoint, leases.saved[0].GatewayEndpoint)
@@ -89,10 +89,15 @@ func TestPlacementRoutingUsesWorkerGatewayAndPersistsIdentity(t *testing.T) {
 
 func TestPlacementRoutingFailsClosedWhenPlacementOrGatewayMissing(t *testing.T) {
 	assignment := readyAssignment()
+	placedTopology, err := campaign.DeriveTopologyName(assignment.CampaignID, assignment.TeamID, assignment.ScenarioRevisionID, assignment.Generation)
+	require.NoError(t, err)
 	store := &fakePlacementStore{}
 	for _, reader := range []fakePlacementReader{
 		{err: errors.New("404")},
-		{placement: TopologyPlacement{SchemaVersion: 1, Topology: "wrong", AgentID: "worker-01"}},
+		{placement: TopologyPlacement{Topology: "wrong", Worker: "worker-01", Protocol: "placement.v1", BoundAt: time.Now()}},
+		{placement: TopologyPlacement{Topology: placedTopology, Protocol: "placement.v1", BoundAt: time.Now()}},
+		{placement: TopologyPlacement{Topology: placedTopology, Worker: "worker-01", BoundAt: time.Now()}},
+		{placement: TopologyPlacement{Topology: placedTopology, Worker: "worker-01", Protocol: "placement.v1"}},
 	} {
 		u := newUseCase(&fakeAssignments{assignment: assignment}, &fakeCampaigns{state: campaign.StateOpen},
 			&fakeTopologies{status: readyTopology()}, &fakeLeases{}, nil, ClockFunc(time.Now)).

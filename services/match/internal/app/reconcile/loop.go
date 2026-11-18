@@ -39,10 +39,10 @@ type Loop struct {
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
 // interface, never a concrete adapter — this package may not know how any
-// of them actually talk to storage, sysbox, or an event table. masterKey is
+// of them actually talk to storage, the runtime, or an event table. masterKey is
 // the HMAC key the executor uses to re-derive each assignment's canary
 // plaintext at apply time; the plaintext is never stored, so the loop must
-// reproduce it from (masterKey, assignmentID) before it can fill sysbox's
+// reproduce it from (masterKey, assignmentID) before it can fill the runtime's
 // sensitive inputs.
 func NewLoop(store AssignmentStore, observer TopologyObserver, clock Clock, masterKey []byte) *Loop {
 	return &Loop{store: store, observer: observer, clock: clock, masterKey: masterKey}

@@ -14,7 +14,7 @@ func (p privateInputMap) Inputs(context.Context, string, string) (map[string]str
 }
 
 func TestPrivateInputsAreReconstructedAndDigestFencesRotation(t *testing.T) {
-	a := campaign.Assignment{ID: "assign", CampaignID: "camp", TeamID: "team", ScenarioRevisionID: "scenario", SysboxRevision: "bundle", Generation: 1}
+	a := campaign.Assignment{ID: "assign", CampaignID: "camp", TeamID: "team", ScenarioRevisionID: "scenario", RuntimeRevision: "bundle", Generation: 1}
 	record := AssignmentRecord{Assignment: a}
 	l := Loop{store: generationInputStore{record: record}, runtimeInputs: privateInputMap{"db_password": "original-test-value"}}
 	admitted, err := l.applyInputs(t.Context(), record, 7)
@@ -22,7 +22,7 @@ func TestPrivateInputsAreReconstructedAndDigestFencesRotation(t *testing.T) {
 	require.Equal(t, "original-test-value", admitted["db_password"])
 	topology, err := a.TopologyForGeneration(0)
 	require.NoError(t, err)
-	op := RuntimeOperation{ID: "op", AssignmentID: a.ID, Generation: 0, Topology: topology, Revision: a.SysboxRevision, Intent: RuntimeIntentApply, Status: RuntimeStatusPending, InputDigest: ApplyInputDigest(admitted)}
+	op := RuntimeOperation{ID: "op", AssignmentID: a.ID, Generation: 0, Topology: topology, Revision: a.RuntimeRevision, Intent: RuntimeIntentApply, Status: RuntimeStatusPending, InputDigest: ApplyInputDigest(admitted)}
 	replay, err := l.reconstructApplyInputs(t.Context(), op)
 	require.NoError(t, err)
 	require.Equal(t, admitted, replay)

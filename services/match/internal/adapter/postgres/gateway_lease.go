@@ -14,7 +14,7 @@ func (s *AccessStore) LeaseByPeer(ctx context.Context, peerID string) (coreacces
 		COALESCE(topology,''),COALESCE(agent_id,''),COALESCE(gateway_id,''),
 		COALESCE(gateway_url,''),COALESCE(gateway_endpoint,''),COALESCE(generation,0)
 		FROM access_leases WHERE peer_id=$1 ORDER BY granted_at DESC LIMIT 1`, peerID).
-		Scan(&lease.AssignmentID, &lease.PeerID, &lease.Topology, &lease.AgentID,
+		Scan(&lease.AssignmentID, &lease.PeerID, &lease.Topology, &lease.Worker,
 			&lease.GatewayID, &lease.GatewayURL, &lease.GatewayEndpoint, &lease.Generation)
 	return lease, err
 }
@@ -32,7 +32,7 @@ func (s *AccessStore) SavePlacement(ctx context.Context, p coreaccess.TopologyPl
 			gateway_id=EXCLUDED.gateway_id, gateway_url=EXCLUDED.gateway_url,
 			bound_at=EXCLUDED.bound_at, observed_at=EXCLUDED.observed_at
 		WHERE topology_placements.generation=EXCLUDED.generation
-	`, p.Topology, p.AgentID, p.Protocol, p.GatewayID, p.GatewayURL, p.Generation, p.BoundAt, p.ObservedAt)
+	`, p.Topology, p.Worker, p.Protocol, p.GatewayID, p.GatewayURL, p.Generation, p.BoundAt, p.ObservedAt)
 	if err != nil {
 		return fmt.Errorf("postgres: save topology placement %s: %w", p.Topology, err)
 	}

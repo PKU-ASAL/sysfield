@@ -100,14 +100,14 @@ func phaseOf(observed *campaign.TopologyStatus) string {
 }
 
 // conditionsSnapshot returns whether any topology status existed at all, plus
-// sysbox's own reported conditions verbatim.
+// the runtime's own reported conditions verbatim.
 //
-// Nothing is invented in either case. Conditions are owned by sysbox, and a
+// Nothing is invented in either case. Conditions are owned by the runtime, and a
 // fabricated entry would leave the append-only ledger unable to distinguish
-// what sysbox said from what sysfield made up. When no topology was observed
+// what the runtime said from what sysfield made up. When no topology was observed
 // the absence is itself the diagnosis, recorded as Observed=false with
 // FromPhase "gone"; when one was observed but reported no conditions, that is
-// simply what sysbox had to say.
+// simply what the runtime had to say.
 func conditionsSnapshot(observed *campaign.TopologyStatus) (bool, []campaign.Condition) {
 	if observed == nil {
 		return false, nil

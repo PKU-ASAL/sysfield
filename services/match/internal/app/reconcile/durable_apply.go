@@ -42,7 +42,7 @@ func (l *Loop) reconstructApplyInputs(ctx context.Context, op RuntimeOperation) 
 	if err != nil {
 		return nil, err
 	}
-	if name != op.Topology || a.SysboxRevision != op.Revision {
+	if name != op.Topology || a.RuntimeRevision != op.Revision {
 		return nil, errors.New("apply immutable identity mismatch")
 	}
 	index, err := l.store.ReadSubnet(ctx, a.ID, op.Generation)
@@ -71,7 +71,7 @@ func (l *Loop) createDurable(ctx context.Context, exec *executor, r AssignmentRe
 		return err
 	}
 	if existing != nil {
-		if existing.Topology != name || existing.Revision != r.Assignment.SysboxRevision {
+		if existing.Topology != name || existing.Revision != r.Assignment.RuntimeRevision {
 			return ErrRuntimeOperationConflict
 		}
 		if existing.Status == RuntimeStatusSucceeded {
@@ -97,7 +97,7 @@ func (l *Loop) createDurable(ctx context.Context, exec *executor, r AssignmentRe
 			deadline = providerDeadline
 		}
 	}
-	op, err := l.applyStore.EnsureApply(ctx, r.Assignment.ID, r.Assignment.Generation, name, r.Assignment.IntentRevision, r.Assignment.SysboxRevision, ApplyInputDigest(inputs), deadline)
+	op, err := l.applyStore.EnsureApply(ctx, r.Assignment.ID, r.Assignment.Generation, name, r.Assignment.IntentRevision, r.Assignment.RuntimeRevision, ApplyInputDigest(inputs), deadline)
 	if err != nil {
 		return err
 	}

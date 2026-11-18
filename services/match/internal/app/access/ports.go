@@ -101,14 +101,14 @@ type Dataplane interface {
 	DeregisterPeer(ctx context.Context, peerPublicKey string) error
 }
 
-// TopologyPlacement is the stable Sysbox placement contract consumed by the
-// access flow.
+// TopologyPlacement says which worker holds a topology and since when. The
+// reader has already checked that it understands the record; Protocol names
+// the contract it was read under and is stored with the placement.
 type TopologyPlacement struct {
-	SchemaVersion int
-	Topology      string
-	AgentID       string
-	Protocol      string
-	BoundAt       time.Time
+	Topology string
+	Worker   string
+	Protocol string
+	BoundAt  time.Time
 }
 
 type PlacementReader interface {
@@ -125,9 +125,9 @@ type Gateway struct {
 	Dataplane  Dataplane
 }
 
-// GatewayResolver binds an Agent to a configured gateway and reconstructs the
+// GatewayResolver binds a worker to its configured gateway and reconstructs the
 // original gateway client for durable revocation retries.
 type GatewayResolver interface {
-	ForAgent(agentID string) (Gateway, error)
+	ForWorker(worker string) (Gateway, error)
 	ForLease(gatewayID, controlURL string) (Gateway, error)
 }

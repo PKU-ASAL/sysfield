@@ -25,11 +25,11 @@ import (
 // core; something upstream of this package did the reading.
 type BundleFiles map[string][]byte
 
-// SysboxDirectoryPrefix is the one required part of a bundle. Everything
-// under it is a standard sysbox project that sysbox alone interprets;
+// TopologyDirectoryPrefix is the one required part of a bundle. Everything
+// under it is a topology project that the runtime alone interprets;
 // sysfield checks for a nonempty root HCL file so assets or submodules alone
 // cannot be mistaken for a deployable project.
-const SysboxDirectoryPrefix = "sysbox/"
+const TopologyDirectoryPrefix = "sysbox/"
 
 // ErrIncompleteBundle is the sentinel every ShapeError wraps, so a caller that
 // only needs "was this bundle usable" can check with errors.Is without
@@ -67,28 +67,28 @@ func (e *ShapeError) UserMessage() string {
 	return "赛题文件不完整：请在 sysbox/ 目录根部提供至少一个非空的 .hcl 拓扑文件"
 }
 
-// ValidateShape requires a nonempty root HCL file in the Sysbox project.
-// Sysbox owns HCL syntax and topology semantics. Competition YAML is validated separately by the HTTP adapter.
+// ValidateShape requires a nonempty root HCL file in the topology project.
+// The runtime owns HCL syntax and topology semantics. Competition YAML is validated separately by the HTTP adapter.
 func ValidateShape(files BundleFiles) error {
 	if err := ValidatePaths(files); err != nil {
 		return err
 	}
-	hasSysboxFile := false
+	hasTopologyFile := false
 	for path, content := range files {
-		if !strings.HasPrefix(path, SysboxDirectoryPrefix) {
+		if !strings.HasPrefix(path, TopologyDirectoryPrefix) {
 			continue
 		}
-		relative := strings.TrimPrefix(path, SysboxDirectoryPrefix)
+		relative := strings.TrimPrefix(path, TopologyDirectoryPrefix)
 		if relative == "" {
 			continue
 		}
-		hasSysboxFile = true
+		hasTopologyFile = true
 		if !strings.Contains(relative, "/") && strings.HasSuffix(relative, ".hcl") && len(bytes.TrimSpace(content)) > 0 {
 			return nil
 		}
 	}
-	if !hasSysboxFile {
-		return &ShapeError{Missing: []string{SysboxDirectoryPrefix}}
+	if !hasTopologyFile {
+		return &ShapeError{Missing: []string{TopologyDirectoryPrefix}}
 	}
 	return &ShapeError{Missing: []string{"sysbox/*.hcl"}}
 }

@@ -30,8 +30,8 @@ var ErrUninformativeFailure = errors.New("reconcile: failure event requires both
 
 // ErrFabricatedConditions rejects the opposite mistake: claiming no topology
 // was observed while supplying conditions anyway. Conditions are owned by
-// sysbox and copied verbatim; the ledger is append-only, so a row that mixed
-// sysbox's report with sysfield's invention could never be disentangled.
+// the runtime and copied verbatim; the ledger is append-only, so a row that mixed
+// the runtime's report with sysfield's invention could never be disentangled.
 var ErrFabricatedConditions = errors.New("reconcile: conditions supplied for an unobserved topology")
 
 // Event is one append-only row of the assignment_events ledger described in
@@ -48,10 +48,10 @@ type Event struct {
 	Reason       string
 	Message      string
 
-	// Conditions is sysbox's own reported state, copied verbatim, and may be
-	// empty when sysbox reported none. sysfield never writes a condition of
-	// its own invention here: conditions are owned by sysbox, and a fabricated
-	// entry would make the ledger unable to distinguish "sysbox reported this"
+	// Conditions is the runtime's own reported state, copied verbatim, and may be
+	// empty when the runtime reported none. sysfield never writes a condition of
+	// its own invention here: conditions are owned by the runtime, and a fabricated
+	// entry would make the ledger unable to distinguish "the runtime reported this"
 	// from "we made it up" — permanently, since the table is append-only.
 	Conditions []campaign.Condition
 
@@ -65,9 +65,9 @@ type Event struct {
 // NewFailureEvent builds the event for a terminal failed outcome.
 //
 // class and message must both be present: their absence is precisely the
-// defect docs/architecture.md's 学费清单 warns about, and unlike sysbox's
+// defect docs/architecture.md's 学费清单 warns about, and unlike the runtime's
 // conditions they are fields sysfield itself controls. conditions may be
-// empty — sysbox does not always have any to report — but supplying them
+// empty — the runtime does not always have any to report — but supplying them
 // while claiming nothing was observed is a contradiction and is rejected.
 func NewFailureEvent(
 	assignmentID string,

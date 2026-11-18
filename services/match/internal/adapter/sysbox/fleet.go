@@ -347,7 +347,7 @@ func (f *Fleet) GetPlacement(ctx context.Context, topology string) (access.Topol
 	if !placed {
 		return access.TopologyPlacement{}, fmt.Errorf("%w: %s", ErrTopologyNotPlaced, topology)
 	}
-	return access.TopologyPlacement{SchemaVersion: 1, Topology: topology, AgentID: worker, Protocol: "agent.v1", BoundAt: placedAt}, nil
+	return access.TopologyPlacement{Topology: topology, Worker: worker, Protocol: placementProtocol, BoundAt: placedAt}, nil
 }
 
 // Workers lists the registry with each worker's current availability, for the

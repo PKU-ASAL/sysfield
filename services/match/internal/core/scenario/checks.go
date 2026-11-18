@@ -12,7 +12,7 @@ import (
 var ErrNoChecks = errors.New("赛题缺少可验证的 check")
 
 // MissingChecksError reports a bundle that would publish a topology nothing can
-// ever certify. Sysbox only sets Asserted after evaluating a check block; with
+// ever certify. The runtime only sets Asserted after evaluating a check block; with
 // no check, Ready stays Unknown and the assignment can never become ready.
 type MissingChecksError struct{}
 
@@ -28,28 +28,28 @@ func (e *MissingChecksError) Is(target error) bool {
 	return target == ErrNoChecks || target == ErrIncompleteBundle
 }
 
-// ErrSplitTopology rejects a bundle that asks Sysbox to split one environment
-// across hosts. Every worker runs its own Sysbox, so an environment runs on
+// ErrSplitTopology rejects a bundle that asks the runtime to split one environment
+// across hosts. Every worker runs its own runtime, so an environment runs on
 // exactly one of them.
 var ErrSplitTopology = fmt.Errorf("%w: 赛题声明了跨宿主分片（%s），一个环境只能运行在一个 worker 上", ErrIncompleteBundle, splitManifest)
 
 const splitManifest = "distributed.sysbox.json"
 
 // RequireChecks requires a root check and refuses a split topology.
-// This is a publish-time guard, not an HCL parser: Sysbox owns HCL
+// This is a publish-time guard, not an HCL parser: the runtime owns HCL
 // syntax and validates the check shape when the project is loaded. The scan is
 // deliberately conservative in the safe direction — a block it cannot see
 // rejects the bundle, while an unusual spelling it accepts still has to pass
-// Sysbox at apply time.
+// the runtime at apply time.
 func RequireChecks(files BundleFiles) error {
-	if _, split := files[SysboxDirectoryPrefix+splitManifest]; split {
+	if _, split := files[TopologyDirectoryPrefix+splitManifest]; split {
 		return ErrSplitTopology
 	}
 	for path, content := range files {
-		if !strings.HasPrefix(path, SysboxDirectoryPrefix) {
+		if !strings.HasPrefix(path, TopologyDirectoryPrefix) {
 			continue
 		}
-		relative := strings.TrimPrefix(path, SysboxDirectoryPrefix)
+		relative := strings.TrimPrefix(path, TopologyDirectoryPrefix)
 		if relative == "" || strings.Contains(relative, "/") || !strings.HasSuffix(relative, ".hcl") {
 			continue
 		}

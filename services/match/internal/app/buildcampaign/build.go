@@ -442,7 +442,7 @@ func deriveTeamAssignments(masterKey []byte, campaignID, teamID string, readyDea
 				CampaignID:         campaignID,
 				TeamID:             teamID,
 				ScenarioRevisionID: revisionID,
-				SysboxRevision:     sc.revision.BundleRef,
+				RuntimeRevision:    sc.revision.BundleRef,
 				CanaryFlags:        sc.flags,
 				TopologyName:       topologyName,
 				InputsDigest:       inputsDigest,

@@ -1,6 +1,6 @@
 // Package placement decides which execution host receives a new environment.
 //
-// Every worker runs its own complete Sysbox, so nothing below this layer can
+// Every worker runs its own complete runtime, so nothing below this layer can
 // choose between hosts. The decision is made once per topology, recorded
 // before the first request is sent, and never revisited: a topology lives and
 // is cleaned up on the worker it was placed on.
@@ -19,11 +19,11 @@ var ErrNoEligibleWorker = errors.New("no eligible worker")
 type Worker struct {
 	Name string
 	// Capacity is the largest number of live environments the operator allows
-	// on this worker; zero leaves admission to the worker's own Sysbox.
+	// on this worker; zero leaves admission to the worker's own runtime.
 	Capacity int
 	// Cordoned workers keep the environments they have and receive no new ones.
 	Cordoned bool
-	// Available reports whether the worker's Sysbox answered recently.
+	// Available reports whether the worker's runtime answered recently.
 	Available bool
 }
 

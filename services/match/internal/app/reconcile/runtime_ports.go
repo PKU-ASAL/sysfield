@@ -21,7 +21,7 @@ type DestroyRequest struct {
 	UnsafeState  bool
 }
 
-// OperationReceipt is the opaque reference returned after Sysbox accepts a
+// OperationReceipt is the opaque reference returned after the runtime accepts a
 // request. An empty reference is never a successful receipt.
 type OperationReceipt struct {
 	ExternalRef string

@@ -27,7 +27,7 @@ func testAssignment(id string, generation int, readyDeadlineAt time.Time) campai
 		CampaignID:         "camp1",
 		TeamID:             "team1",
 		ScenarioRevisionID: "sha256:abc123",
-		SysboxRevision:     "sha256:sysbox-rev",
+		RuntimeRevision:    "sha256:sysbox-rev",
 		ReadyDeadlineAt:    readyDeadlineAt,
 		Generation:         generation,
 		Active:             true,
@@ -264,7 +264,7 @@ func TestActionCreateUsesTheDeterministicTopologyName(t *testing.T) {
 	expectedName := topologyNameFor(t, assignment)
 	require.Len(t, sysbox.applyCalls, 1)
 	require.Equal(t, expectedName, sysbox.applyCalls[0].Name)
-	require.Equal(t, assignment.SysboxRevision, sysbox.applyCalls[0].Revision)
+	require.Equal(t, assignment.RuntimeRevision, sysbox.applyCalls[0].Revision)
 }
 
 // TestActionCreateInjectsTheDerivedCanary proves the apply path now targets
@@ -291,7 +291,7 @@ func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
 
 	require.Len(t, sysbox.applyCalls, 1)
 	apply := sysbox.applyCalls[0]
-	require.Equal(t, assignment.SysboxRevision, apply.Revision,
+	require.Equal(t, assignment.RuntimeRevision, apply.Revision,
 		"apply must target the sysbox revision, not the whole-bundle revision id")
 	require.Equal(t, map[string]string{
 		"flag":       string(canary.DeriveValue(masterKey, assignment.ID, assignment.Generation, "flag")),
