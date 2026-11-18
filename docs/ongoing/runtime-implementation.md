@@ -98,7 +98,7 @@
 
 S4a、S4b 的已知缺口，都写在各自的 PR 里：
 
-- 没有在完整的 API、Agent、host-supervisor 链路上跑过，也没有在真实宿主上重现事故再清理。真实 provider 只验证了 Docker 的 NAT 网络和容器（本机 daemon）。
+- 完整的 API、Agent、host-supervisor 链路上的事故重现见 F3（Sysbox #105、#106）。真实 provider 只验证了 Docker 的 NAT 网络和容器（本机 daemon）。
 - Firecracker 已建目录但未写 manifest 的 VM、libvirt 从未定义成功的域留下的目录不会被清点到；libvirt 删除域时保留目录和磁盘；隔离网络在写回 netns 身份之前被打断时删除会失败。
 - 未结的 Reset 和 Adopt 动作仍然让 Destroy 失败。
 - **升级前已经卡住的拓扑**：其未结的 node 或 router 创建动作没有 `provider` 字段，Destroy 会要求本机全部 node provider 都能清点，只跑 Docker 的宿主上会因 libvirt 不可用而失败。未结的是网络或防火墙动作时不受影响。
@@ -129,7 +129,7 @@ S4a、S4b 的已知缺口，都写在各自的 PR 里：
 
 **F2 给人看的状态**（H3、H4、H7）
 
-- 管理端环境详情显示每一代的拓扑名、worker、最新运行日志与诊断；“需要处理”醒目标出。
+- 管理端环境详情显示每一代的拓扑名、worker、最新运行日志与诊断；“需要处理”醒目标出。——已实现（环境详情页“运行位置”），浏览器测试覆盖。
 - 选手页面显示失败原因，以及是会自动重试还是需要申请重置；去掉最终失败时的“会自动更新”。——已实现，浏览器测试覆盖；选手只看到按失败类别给出的说明，不显示内部失败信息。
 - 清理前端里对不存在的事件原因的查找。
 
@@ -139,6 +139,7 @@ S4a、S4b 的已知缺口，都写在各自的 PR 里：
   - Sysbox `make test-incident-e2e`（#105）：API、Agent、host-supervisor 与真实 Docker 在一个进程内；Apply 在若干动作成功后失败、授权核对 5 秒不应答、Apply 中途重启 supervisor，三者之后 Destroy 出具空清理回执且可再次 Apply。
   - sysfield `make e2e-failure-recovery`（`tests/e2e/test_failure_recovery.py`）：真实栈上，首次 Apply 失败后自动重建并释放旧代；Apply 中 host-supervisor 进程被杀后仍得到就绪环境；重置时旧代释放在 worker 上失败一次，F1 重试后重置完成。
   - 第三幕在 Sysbox `383c8357` 上发现了 #99 的 Destroy 对应物：删除动作失败的 Destroy 不关闭 Run（`Destroy effect outcome remains uncertain` 反复出现），释放行永远拿不到结果。已由 Sysbox #106 修复并加入其事故套件；sysfield 套件须用含 #106 的镜像。
+  - 两套都已合入（Sysbox `dev` `81d878f8`，sysfield #55）。用 Sysbox `81d878f8` 构建的镜像重跑 sysfield 套件，三幕通过（2026-11-18，3 分 18 秒），宿主无残留。只跑过单机 Docker；每套各通过两次，次数不足以说明稳定性。
 - `blocked` 的 Apply 只有循环级与数据库测试：现有流程里每一代都是新拓扑名，真实栈上没有触发它的路径。
 - 仍未做：`e2e-multihost` 加入 flag 提交、A 榜、B 扣分、重置、接入撤销、归档与清理库存，使 `multihost_acceptance.py` 的 `assess` 接受证据；在 worker 上应急 Destroy 后控制面继续推进。
 
@@ -160,7 +161,7 @@ S5、F2、F4：不阻塞其他项，随时可做
 
 1. S4：S4a、S4b 已由 #102、#103 合入；S4c 缩小为改错误信息，由 #104 合入。S1 由 Sysbox #96 完成；S2 由 #101 合入（#98 的头指针指错了提交，合并只带入了设计草稿，已由 #100 回退）；S3 由 #99 合入；同一问题的较窄方案 #97 已关闭。
 2. F1：已由 #52 合入。
-3. F3：失败场景两层套件已写（Sysbox #105、sysfield 待评审）；多宿主正常路径的补全未开始。
+3. F3：失败场景两层套件已合入（Sysbox #105、#106，sysfield #55）；多宿主正常路径的补全未开始。
 4. S5、F2、F4：穿插进行。
 
 ## 4. 验证方式
