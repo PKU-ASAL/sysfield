@@ -17,7 +17,7 @@ PLATFORM_CHECKS = (
 )
 
 
-def assess(evidence):
+def assess(evidence, platform_checks=PLATFORM_CHECKS):
     issues = []
     if not isinstance(evidence, dict):
         return {'accepted': False, 'issues': ['invalid evidence object']}
@@ -47,7 +47,7 @@ def assess(evidence):
             if not isinstance(checks, dict) or checks.get(key) != 'passed':
                 issues.append(f'worker {index}: {key} not passed')
     checks = evidence.get('checks')
-    for key in PLATFORM_CHECKS:
+    for key in platform_checks:
         if not isinstance(checks, dict) or checks.get(key) != 'passed':
             issues.append(f'platform: {key} not passed')
     return {'accepted': not issues, 'issues': issues}
