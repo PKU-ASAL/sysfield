@@ -7,7 +7,8 @@
 - `make e2e-failure-recovery` 在隔离的真实栈上制造三种曾让环境停摆的故障（首次 Apply 失败、Apply 中 host-supervisor 进程被杀、重置时旧代释放失败），要求环境重新就绪、旧代无残留。Sysbox 一侧对应 `make test-incident-e2e`。
 - 这套用例发现并促成修复了 Sysbox 的一个缺陷：删除动作失败的 Destroy 不关闭 Run，释放永远等不到结果（Sysbox #106）。本仓库的套件要求 Sysbox 镜像不早于 `81d878f8`。
 - 多宿主验收又发现一处：Apply 在自检探测期间被取消时，Sysbox 把它报告为赛题断言失败，环境被判最终失败而不重建（Sysbox #107，`c530cadc` 起修复）。
-- 只在单机 Docker 上验证过；多宿主与 Firecracker 上的失败场景没有跑。
+- `make e2e-multihost` 现在在两个 Firecracker worker 上跑完一整场比赛（flag、A/B 榜、重置与旧接入失效、归档、清理），并要求证据通过验收清单；`make e2e-multihost-failures` 覆盖 worker 上首次 Apply 失败后的重建与应急销毁。Firecracker worker E2E 任务就此完成。
+- 失败场景只用 Docker 赛题；Firecracker、libvirt 环境与隔离网络对象上的失败场景没有跑。
 
 ## 未发布：失败的清理会被重试
 

@@ -38,6 +38,16 @@
 
 事故重现是 `make e2e-failure-recovery`（`tests/e2e/test_failure_recovery.py`）：在隔离栈上制造曾经让真实环境停摆的三种故障——首次 Apply 在网络建好后失败、Apply 进行中 host-supervisor 进程被杀、重置时旧代释放在 worker 上失败一次——并要求环境重新就绪、旧代在宿主上无残留、运行视图给出诊断。它只用本套件自己创建并打标的 Docker 对象制造障碍，需要 root（接入数据面），单机单 Sysbox。Sysbox 一侧同一批事故的重现是其仓库的 `make test-incident-e2e`。
 
+### 多宿主测试布局
+
+- 控制面层（无 profile 的服务）用 docker compose 运行在宿主上，不需要 root，不运行 Sysbox。
+- 每个 worker 是一台 Firecracker guest，自带一套完整的 Sysbox 和 worker 栈；worker 之间、worker 与控制面之间不共享 Sysbox 状态或密钥，控制面的数据库凭据和 `SYSFIELD_MASTER_KEY` 不在 worker 上。套件要求恰好两个 worker，不能用同一宿主上的两个 agent 冒充。
+- guest 用 `scripts/worker_bundle.py` 生成的 worker 包部署，不需要仓库 checkout；制品与管理网络见 [worker guest 制品](../deploy/test/worker-vm/README.md)。
+- 参赛者客户端是 worker guest 内的一个网络命名空间。guest 不设默认路由，只能到达管理网段。
+- guest 内没有 KVM，验收只能用 Docker 赛题。宿主是共享机器，控制面容器与其他项目的负载同处一机；对时序敏感的压力与容量验收不在这套布局内。
+
+worker 的提供方式在 `tests/e2e/infrastructure/`，`WorkerProvider` 只有 `provision/inspect/destroy`，物理机 provider 将来实现同一接口。它只停止和删除记录在本次运行目录 `owner.json` 里、由它自己创建的资源：进程归属由 PID、内核启动时间和命令行中的配置路径共同确认；TAP 和桥属于运维，只检查不创建不删除；按反向顺序回收，清理失败不覆盖原始异常，归属不匹配时拒绝删除。
+
 ## 目录与 harness 职责
 
 ```
