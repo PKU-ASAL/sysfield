@@ -38,7 +38,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt dev \
 	bootstrap config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-multihost e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
+	e2e-flow e2e-closed-loop e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-failure-recovery e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-multihost e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
 
 ##@ 快速开始
 help: ## 查看命令；按使用场景分组
@@ -160,6 +160,8 @@ else ifeq ($(SUITE),e2e-adversarial)
 TEST_TARGETS := e2e-adversarial
 else ifeq ($(SUITE),e2e-offensive-full)
 TEST_TARGETS := e2e-offensive-full
+else ifeq ($(SUITE),e2e-failure-recovery)
+TEST_TARGETS := e2e-failure-recovery
 else ifeq ($(SUITE),e2e-office-intranet)
 TEST_TARGETS := e2e-office-intranet
 else ifeq ($(SUITE),e2e-office-intranet-v2)
@@ -187,7 +189,7 @@ TEST_TARGETS := e2e-multihost
 else ifeq ($(SUITE),all)
 TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-v2, e2e-office-intranet-v2-reset, e2e-office-intranet-v2-pause-resume, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-multihost, e2e-resource-execution, e2e-scenario-release, e2e-capacity, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-failure-recovery, e2e-office-intranet, e2e-office-intranet-v2, e2e-office-intranet-v2-reset, e2e-office-intranet-v2-pause-resume, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-multihost, e2e-resource-execution, e2e-scenario-release, e2e-capacity, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -278,6 +280,10 @@ e2e-adversarial: ## 真实红蓝共享 Match Docker/Sysbox/WireGuard 验收，�
 e2e-offensive-full: ## 仿真 offensive 比赛全流程：攻击、记分、自助重置、蓝队遥测与清理
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_offensive_full.py -v
+
+e2e-failure-recovery: ## 重现三起现场事故并验证恢复：首次 Apply 失败、Apply 中杀掉 host-supervisor、重置时旧代释放失败
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_failure_recovery.py -v
 
 e2e-office-intranet: ## L3 办公内网赛题验收：全链 walkthrough、六 flag 记分、蜜罐假 flag 拒绝
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }

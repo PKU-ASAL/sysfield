@@ -119,13 +119,13 @@ S4a、S4b 的已知缺口，都写在各自的 PR 里：
 - `feat/worker-independent-sysbox`：清单与放置、worker 栈、拒绝分片、运行视图接口。放置表的迁移在合入时改为 `037`（`036` 已被 `dev` 上的另一项迁移占用）。
 - 合入后用新的 Sysbox 镜像重跑 `make e2e-multihost` 三次，全部通过（见 1.2）。失败场景的验收仍归 F3。
 
-**F1 运行日志没有死路**（H1、H2）——已实现，待评审
+**F1 运行日志没有死路**（H1、H2）——已合入 `dev`（#52）
 
 - 释放行处于 `failed` 时，执行器每轮先查 cleanup-inspection：拓扑已带当前回执释放（例如有人在 worker 上应急 Destroy），就从该行直接进入元数据删除；否则退避之后把它交给同一意图的下一次尝试。新的一行有自己的 operation key（原 key 之后加 `:retry-N`），因为 worker 会对见过的 key 返回它已有的那次失败的 Run。迁移 `038` 增加 `retry` 列并把意图的唯一约束扩展到尝试次数。
 - 退避 30 秒起、加倍、最长 10 分钟，不设上限；失败 5 次后运行视图的诊断从 `retrying_cleanup` 升为 `needs_recovery`。
 - `blocked` 的 Apply 与 `apply_failed` 同样处理：判定为失败，由重建、暂停或归档交给清理。
 - 验收：执行器单元测试；循环级测试重现事故在控制面一侧的全过程（Apply 失败 → 换代 → 旧代 Destroy 失败两次 → 第三次成功 → 新一代就绪）；PostgreSQL 集成测试覆盖交接的原子性与互斥、新旧行的归属、blocked 的交接。去掉修复时这些测试失败。
-- 没有做：真实 worker 上的验证归 F3。重试期间每轮多一次对 worker 的 cleanup-inspection 查询。
+- 真实 worker 上的验证见 F3 的 `e2e-failure-recovery`。重试期间每轮多一次对 worker 的 cleanup-inspection 查询。
 
 **F2 给人看的状态**（H3、H4、H7）
 
@@ -133,11 +133,14 @@ S4a、S4b 的已知缺口，都写在各自的 PR 里：
 - 选手页面显示失败原因，以及是会自动重试还是需要申请重置；去掉最终失败时的“会自动更新”。
 - 清理前端里对不存在的事件原因的查找。
 
-**F3 双 worker 验收补全**（H8）
+**F3 验收补全**（H8）——失败场景进行中
 
-- 现有套件加入 flag 提交、A 榜、B 扣分、重置、接入撤销、归档与清理库存，使 `multihost_acceptance.py` 的 `assess` 接受证据。
-- 失败场景：Apply 中途失败后自动重建；重置期间旧环境的 Apply 曾失败；在 worker 上应急 Destroy 后控制面继续推进。
-- 依赖 S2、S3、S4 与 F1。
+- 事故重现，两层各一套，每个用例都在修复回退时确认过失败：
+  - Sysbox `make test-incident-e2e`（#105）：API、Agent、host-supervisor 与真实 Docker 在一个进程内；Apply 在若干动作成功后失败、授权核对 5 秒不应答、Apply 中途重启 supervisor，三者之后 Destroy 出具空清理回执且可再次 Apply。
+  - sysfield `make e2e-failure-recovery`（`tests/e2e/test_failure_recovery.py`）：真实栈上，首次 Apply 失败后自动重建并释放旧代；Apply 中 host-supervisor 进程被杀后仍得到就绪环境；重置时旧代释放在 worker 上失败一次，F1 重试后重置完成。
+  - 第三幕在 Sysbox `383c8357` 上发现了 #99 的 Destroy 对应物：删除动作失败的 Destroy 不关闭 Run（`Destroy effect outcome remains uncertain` 反复出现），释放行永远拿不到结果。已由 Sysbox #106 修复并加入其事故套件；sysfield 套件须用含 #106 的镜像。
+- `blocked` 的 Apply 只有循环级与数据库测试：现有流程里每一代都是新拓扑名，真实栈上没有触发它的路径。
+- 仍未做：`e2e-multihost` 加入 flag 提交、A 榜、B 扣分、重置、接入撤销、归档与清理库存，使 `multihost_acceptance.py` 的 `assess` 接受证据；在 worker 上应急 Destroy 后控制面继续推进。
 
 **F4 收拢 Sysbox 用词**（H5、H6）
 
@@ -156,8 +159,8 @@ S5、F2、F4：不阻塞其他项，随时可做
 ```
 
 1. S4：S4a、S4b 已由 #102、#103 合入；S4c 缩小为改错误信息，由 #104 合入。S1 由 Sysbox #96 完成；S2 由 #101 合入（#98 的头指针指错了提交，合并只带入了设计草稿，已由 #100 回退）；S3 由 #99 合入；同一问题的较窄方案 #97 已关闭。
-2. F1：让应急清理和 Sysbox 的修复在 sysfield 里真正生效。不依赖 S4，可以先做。
-3. F3：以上都完成后，全流程验收。
+2. F1：已由 #52 合入。
+3. F3：失败场景两层套件已写（Sysbox #105、sysfield 待评审）；多宿主正常路径的补全未开始。
 4. S5、F2、F4：穿插进行。
 
 ## 4. 验证方式
