@@ -2,6 +2,7 @@ import { errorMessage } from "../../lib/errors";
 import { ResetRequests } from "./reset-requests";
 import EnvironmentResources from "./resources";
 import EnvironmentInventory from "./inventory";
+import EnvironmentRuntime from "./runtime";
 import { EnvironmentSlaBar } from "./sla";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";
 import type { SlaResult, SlaEnvironment } from "../../types";
@@ -447,11 +448,7 @@ export function EnvironmentDetail() {
   const events = [...(detail?.events ?? [])].sort(
     (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
   );
-  const latestFailure = events.find(
-    (event) =>
-      event.to_phase === "failed" ||
-      ["apply_failed", "rebuild_apply_failed"].includes(event.reason),
-  );
+  const latestFailure = events.find((event) => event.to_phase === "failed");
   return (
     <Page
       title="环境详情"
@@ -572,6 +569,12 @@ export function EnvironmentDetail() {
                   key={assignmentId}
                   assignmentId={assignmentId}
                   readOnly={detail.retired || detail.admin_paused}
+                />
+              )}
+              {(detail.retired || detail.phase !== "queued") && (
+                <EnvironmentRuntime
+                  key={`runtime:${assignmentId}`}
+                  assignmentId={assignmentId}
                 />
               )}
               {awaitingOpen && !detail.retired ? (

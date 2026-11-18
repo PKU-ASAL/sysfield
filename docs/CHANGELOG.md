@@ -13,7 +13,7 @@
 
 - 每个 worker 运行自己的 Sysbox API、Agent 与 host-supervisor；控制面按 `SYSFIELD_SYSBOX_WORKERS_JSON` 的清单为每个拓扑选定 worker，记录在 `runtime_placements`（追加迁移 037），之后该拓扑的全部调用都发往这台 worker。未配置清单时沿用单机配置。
 - 不再接受跨宿主分片的赛题；清理要求当前记录的释放回执。
-- 管理员接口 `GET /v1/assignments/{id}/runtime` 返回拓扑、所在 worker、最近一次运行操作与诊断。
+- 管理员接口 `GET /v1/assignments/{id}/runtime` 返回拓扑、所在 worker、最近一次运行操作与诊断；环境详情页的“运行位置”按代显示同样的内容，并标出需要处理的一代。
 - 双 worker 验收套件在这次合入时没有重跑；它依赖 Sysbox 一侧对失败执行的收尾与清理的修复，需用新镜像重新验证。
 
 ## 未发布：观测查询跳过空闲时段

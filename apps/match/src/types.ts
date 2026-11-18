@@ -104,6 +104,34 @@ export interface AssignmentList {
   failed_count: number;
   assignments: AssignmentSummary[];
 }
+export type RuntimeDiagnosis =
+  | "not_started"
+  | "in_progress"
+  | "waiting_for_worker"
+  | "awaiting_cleanup"
+  | "retrying_cleanup"
+  | "needs_recovery"
+  | "settled";
+// GET /v1/assignments/{id}/runtime: newest generation first.
+export interface AssignmentRuntime {
+  assignment_id: string;
+  generation: number;
+  generations: {
+    generation: number;
+    topology: string;
+    worker: string | null;
+    placed_at?: string;
+    diagnosis: RuntimeDiagnosis;
+    operation: {
+      intent: string;
+      status: string;
+      run_id?: string;
+      error_code?: string;
+      attempts: number;
+      retries: number;
+    } | null;
+  }[];
+}
 export interface AssignmentDetail {
   retired?: boolean;
   admin_paused?: boolean;
