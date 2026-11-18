@@ -297,6 +297,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/analysis/environments", srv.handleAnalysisDirectory)
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/b-score/config", srv.requireAdmin(srv.handleBScoreConfig))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/b-score/snapshot", srv.handleBScoreSnapshot)
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/b-score/targets", srv.handleBScoreTargets)
 	mux.HandleFunc("GET /v1/contestant/b-score/snapshot", srv.requireContestant(srv.handleBScoreSnapshot))
 	mux.HandleFunc("POST /v1/scoring-adjustments", srv.handleBScoreCommand)
 	mux.HandleFunc("GET /v1/credentials", srv.handleListCredentials)

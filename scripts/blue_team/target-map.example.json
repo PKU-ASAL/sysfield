@@ -1,0 +1,19 @@
+{
+  "targets": [
+    {
+      "id": "flag-01",
+      "scope": "checkpoint",
+      "assignment_id": "assignment-red-team-a-01",
+      "scenario_revision_id": "sha256:scenario-revision",
+      "generation": 0,
+      "objective_key": "flag-01"
+    },
+    {
+      "id": "competition",
+      "scope": "competition",
+      "assignment_id": "assignment-red-team-a-01",
+      "scenario_revision_id": "sha256:scenario-revision",
+      "generation": 0
+    }
+  ]
+}

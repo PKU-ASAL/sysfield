@@ -1336,6 +1336,54 @@ paths:
         '401': {description: Invalid or revoked credential}
         '403': {description: Outside authorized campaign}
         '503': {description: Directory unavailable}
+  /v1/campaigns/{campaign_id}/b-score/targets:
+    get:
+      summary: Read current B-score target context for an external publisher
+      description: >-
+        Campaign administrator or campaign-bound scoring-adjustment service only.
+        A team-bound service receives only assignments in Matches with that fixed
+        blue seat. Returns canonical score-included assignment identities, including
+        retained retired assignments, and objective names. Previous assignment IDs
+        are from retired assignments in the same Match and preserved scoring lineage.
+        Progress roots, awards, flags and secrets are never returned.
+      parameters:
+      - {name: campaign_id, in: path, required: true, schema: {type: string}}
+      - {name: after, in: query, schema: {type: string, maxLength: 128}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: Assignment target context page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaign_id, targets]
+                properties:
+                  campaign_id: {type: string}
+                  blue_team_id: {type: string, description: Present on every page for a team-bound service, including empty pages}
+                  next: {type: string}
+                  targets:
+                    type: array
+                    items:
+                      type: object
+                      required: [assignment_id, blue_team_id, previous_assignment_ids, scenario_revision_id, generation, objective_keys, accepted_version, applied_version]
+                      properties:
+                        assignment_id: {type: string}
+                        blue_team_id: {type: string, description: Fixed Match blue seat team ID or empty when the Match has no blue seat}
+                        previous_assignment_ids:
+                          type: array
+                          items: {type: string}
+                        scenario_revision_id: {type: string}
+                        generation: {type: integer, minimum: 0}
+                        objective_keys:
+                          type: array
+                          items: {type: string}
+                        accepted_version: {type: integer, format: int64, minimum: 0}
+                        applied_version: {type: integer, format: int64, minimum: 0}
+        '400': {description: Invalid pagination}
+        '401': {description: Invalid or revoked credential}
+        '403': {description: Administrator or scoring publisher service required}
+        '503': {description: B-score target context unavailable}
   /v1/campaigns/{campaign_id}/b-score/config:
     post:
       summary: Configure the campaign B leaderboard publisher and acceptance deadline
@@ -1360,7 +1408,17 @@ paths:
   /v1/scoring-adjustments:
     post:
       summary: Accept an environment or objective deduction ratio without synchronous recalculation
-      description: Requires campaign-bound scoring:adjustment:write service matching configured publisher. Omit objective_key to set the environment default; include it to set an objective-specific ratio. deduction_basis_points is required even when zero. Objective requests with use_environment_default=true and deduction_basis_points=0 restore the environment default. An explicit objective ratio of zero means no deduction. Request IDs are publisher-scoped and identical retries are idempotent.
+      description: >-
+        Requires a campaign-bound scoring:adjustment:write service matching the
+        configured publisher. A team-bound service may submit and replay only for
+        its fixed blue seat. Omit objective_key to set the environment default or
+        include it to set an objective-specific ratio. Deduction basis points are
+        required even when zero. For an objective, use_environment_default=true
+        with zero basis points restores the environment default. An explicit zero
+        ratio sets no deduction. Request IDs are publisher-scoped. After validating
+        current target context, identical retries are idempotent and an equivalent
+        instruction for the current accepted version can be acknowledged under a
+        new request ID without scheduling another recalculation.
       requestBody:
         required: true
         content:
@@ -1381,7 +1439,7 @@ paths:
                 reason: {type: string, maxLength: 500}
       responses:
         '202':
-          description: Persisted; background refresh pending
+          description: Accepted for background recalculation or acknowledged from the already accepted version
           content:
             application/json:
               schema:
@@ -1394,8 +1452,8 @@ paths:
                   applied_version: {type: integer}
         '400': {description: Invalid input}
         '401': {description: Invalid credential}
-        '403': {description: Wrong publisher or campaign}
-        '409': {description: Stale context/version, changed retry payload or closed acceptance}
+        '403': {description: Wrong publisher, campaign or blue seat}
+        '409': {description: 'Stale target context (adjustment target context conflict), version conflict, changed retry payload or closed acceptance'}
         '429': {description: Publisher rate limit; Retry-After provided}
         '503': {description: Temporary storage failure}
   /v1/campaigns/{campaign_id}/b-score/snapshot:
@@ -1455,6 +1513,7 @@ paths:
                 assignment_id: {type: string}
                 service: {type: string, description: Service identity; global issuance requires super administrator}
                 campaign_id: {type: string, description: Optional service campaign bound; ordinary administrators must supply it. analysis:observations:read always requires a campaign and permits retained historical, retired and admin-only observations in that campaign only. Not accepted for participant credentials.}
+                team_id: {type: string, description: Optional service team bound. Requires campaign membership and scoring:adjustment:write as the only scope. Participant bounds are derived from the assignment.}
                 scopes:
                   type: array
                   items: {type: string}

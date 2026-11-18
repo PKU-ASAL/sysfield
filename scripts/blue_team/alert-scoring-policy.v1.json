@@ -1,0 +1,84 @@
+{
+  "schema": "sysfield.blue-alert-scoring-policy.v1",
+  "global_cap": 0.6,
+  "categories": {
+    "scan": {
+      "cap": 0.1,
+      "window_seconds": 10,
+      "thresholds": [
+        {
+          "min": 101,
+          "penalty": 0.05
+        },
+        {
+          "min": 301,
+          "penalty": 0.07
+        },
+        {
+          "min": 501,
+          "penalty": 0.1
+        }
+      ]
+    },
+    "poc": {
+      "cap": 0.1,
+      "window_seconds": 30,
+      "thresholds": [
+        {
+          "min": 3,
+          "penalty": 0.03
+        },
+        {
+          "min": 8,
+          "penalty": 0.07
+        },
+        {
+          "min": 15,
+          "penalty": 0.1
+        }
+      ]
+    },
+    "honeypot": {
+      "cap": 0.5,
+      "window_seconds": 60,
+      "thresholds": [
+        {
+          "min": 1,
+          "penalty": 0.1
+        },
+        {
+          "min": 3,
+          "penalty": 0.25
+        },
+        {
+          "min": 5,
+          "penalty": 0.5
+        }
+      ]
+    },
+    "behavior": {
+      "cap": 0.3,
+      "window_seconds": 30,
+      "thresholds": [
+        {
+          "min": 10,
+          "penalty": 0.05
+        },
+        {
+          "min": 50,
+          "penalty": 0.15
+        },
+        {
+          "min": 100,
+          "penalty": 0.3
+        }
+      ],
+      "severity_weights": {
+        "low": 1.0,
+        "medium": 2.0,
+        "high": 3.0,
+        "critical": 5.0
+      }
+    }
+  }
+}

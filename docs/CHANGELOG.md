@@ -41,6 +41,14 @@
 - 放置记录的 schema 版本与协议串的校验从 app 移到 `adapter/sysbox`；app 只要求字段齐全。
 - 数据库列名（`agent_id`、`sysbox_revision`）、放置协议串 `agent.v1`、运行日志状态 `resupply` 与赛题包里的 `sysbox/` 目录不变。`tests/architecture/vocabulary_test.go` 固定这条边界。
 
+## 未发布：多蓝队告警扣分与 B 榜同步
+
+- `penalty_worker` 支持从观测导出 URL 定时拉取 NDJSON，拆除导出外层并按 `event_id` 缓存；本地归档模式保持兼容。
+- 业务告警按事件自身的 `checkpoint_id/flag_id/flag_key/objective_key` 分组；一个输入文件含多个 Flag 时使用分数映射，避免跨题误扣。
+- 规则链路、账本和 B 榜发布时序补充到蓝队扣分契约；平台仍只轮询账本版本并提交最终比例，规则计算留在独立评测链路。
+- 增加只读 `GET /v1/campaigns/{campaign_id}/b-score/targets`，并提供独立 `deploy/blue-team/` Compose overlay 编排 worker、账本和 publisher；无 Flag 身份的历史业务告警进入隔离文件，不自动扣分。
+- 按蓝席隔离服务凭据与 B 榜目标。各队独立运行发布器，持续对账、恢复部分发布，并使用固定档位原因码。
+
 这是按 Git 记录整理的历史摘要，不是完整发布日志，也不证明某个线上实例已升级或通过验收。旧设计、计划、评审和原始验收材料已从工作树移除；整理前基线为 `bebf8969`，可通过 `git show bebf8969:docs/archive/<历史路径>` 追溯。原有测试数字和限制只适用于当时基线。
 
 ## 未发布：现场事故的端到端重现

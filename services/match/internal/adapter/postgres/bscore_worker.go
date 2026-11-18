@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+
 	bs "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/adjustedscoring"
 	core "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/adjustedscoring"
 	"github.com/jackc/pgx/v5"
@@ -76,15 +78,13 @@ func (s *BScoreStore) refreshTarget(ctx context.Context) (resultErr error) {
 	var generation int
 	var included bool
 	var raw []byte
-	e = tx.QueryRow(ctx, `WITH current AS (
- SELECT a.* FROM assignments a JOIN match_environments env ON env.assignment_id=a.id WHERE a.progress_root=$1
- ORDER BY (a.retired_at IS NULL) DESC,env.created_at DESC,a.id DESC LIMIT 1)
- SELECT a.id,a.revision_id,a.generation,seat.team_id,m.id,COALESCE(cs.display_name,a.revision_id),
+	e = tx.QueryRow(ctx, fmt.Sprintf(`SELECT a.id,a.revision_id,a.generation,seat.team_id,m.id,COALESCE(cs.display_name,a.revision_id),
  EXISTS(SELECT 1 FROM assignments x WHERE x.progress_root=$1 AND x.score_included),
  COALESCE((SELECT jsonb_agg(jsonb_build_object('award_id',w.event_id,'objective_key',w.objective_key,'base_score',w.awarded_score,'net_score',w.awarded_score) ORDER BY w.event_id)
  FROM score_awards w JOIN assignments x ON x.id=w.assignment_id WHERE w.progress_root=$1 AND x.score_included AND w.kind='flag'),'[]'::jsonb)
- FROM current a JOIN assignment_match_scope m ON m.assignment_id=a.id JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red'
- LEFT JOIN campaign_scenarios cs ON cs.campaign_id=a.campaign_id AND cs.revision_id=a.revision_id`, root).Scan(&id, &rev, &generation, &team, &match, &name, &included, &raw)
+ FROM assignments a JOIN assignment_match_scope m ON m.assignment_id=a.id JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red'
+ LEFT JOIN campaign_scenarios cs ON cs.campaign_id=a.campaign_id AND cs.revision_id=a.revision_id
+ WHERE a.id=(%s)`, fmt.Sprintf(canonicalBScoreAssignment, "$1")), root).Scan(&id, &rev, &generation, &team, &match, &name, &included, &raw)
 	if e != nil {
 		return e
 	}

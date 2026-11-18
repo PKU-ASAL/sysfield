@@ -33,6 +33,23 @@ func TestServiceCredentialPermissions(t *testing.T) {
 	}
 }
 
+func TestTeamServiceCredentialOnlyAllowsScoring(t *testing.T) {
+	scoring := "scoring:adjustment:write"
+	team := Bounds{CampaignID: "campaign", TeamID: "blue"}
+	if err := ValidateServiceCredential("admin", "publisher", team, []string{scoring}); err != nil {
+		t.Fatal(err)
+	}
+	for _, scopes := range [][]string{{"analysis:observations:read"}, {"scenario:read"}, {scoring, "scenario:read"}, {scoring, scoring}} {
+		if ValidateServiceCredential("super_admin", "publisher", team, scopes) == nil {
+			t.Fatalf("accepted scopes %v", scopes)
+		}
+	}
+	team.CampaignID = ""
+	if ValidateServiceCredential("super_admin", "publisher", team, []string{scoring}) == nil {
+		t.Fatal("team bound accepted without campaign")
+	}
+}
+
 func TestAnalysisCredentialRequiresCampaign(t *testing.T) {
 	if err := ValidateServiceCredential("admin", "analysis", Bounds{CampaignID: "c"}, []string{"analysis:observations:read"}); err != nil {
 		t.Fatal(err)

@@ -16,6 +16,8 @@ func bscoreError(w http.ResponseWriter, e error) {
 	switch {
 	case errors.Is(e, bs.ErrInvalid):
 		writeError(w, 400, e)
+	case errors.Is(e, bs.ErrTargetContext):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": bs.ErrTargetContext.Error()})
 	case errors.Is(e, bs.ErrConflict), errors.Is(e, bs.ErrClosed):
 		writeError(w, 409, e)
 	default:
@@ -96,6 +98,30 @@ func (s *Server) handleBScoreSnapshot(w http.ResponseWriter, r *http.Request) {
 	out, e := s.bscore.Snapshot(r.Context(), p, cid, r.URL.Query().Get("after"), limit)
 	if e != nil {
 		bscoreError(w, e)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleBScoreTargets(w http.ResponseWriter, r *http.Request) {
+	if s.bscore == nil {
+		writeError(w, 503, errors.New("B leaderboard unavailable"))
+		return
+	}
+	cid := r.PathValue("campaign_id")
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		var err error
+		limit, err = strconv.Atoi(raw)
+		if err != nil {
+			writeError(w, 400, bs.ErrInvalid)
+			return
+		}
+	}
+	out, err := s.bscore.TargetContexts(r.Context(), authentication.Principal(r.Context()), cid, r.URL.Query().Get("after"), limit)
+	if err != nil {
+		bscoreError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

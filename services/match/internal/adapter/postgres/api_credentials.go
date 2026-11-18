@@ -69,6 +69,15 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 				return securityErr(err)
 			}
 		}
+		if b.TeamID != "" {
+			var teamID string
+			if err = tx.QueryRow(ctx, `SELECT team_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 FOR SHARE`, b.CampaignID, b.TeamID).Scan(&teamID); err != nil {
+				if err == pgx.ErrNoRows {
+					return identity.ErrForbidden
+				}
+				return err
+			}
+		}
 	} else {
 		if p.Kind != issuer.Kind || p.SubjectID != issuer.SubjectID || b.AssignmentID == "" {
 			return identity.ErrForbidden

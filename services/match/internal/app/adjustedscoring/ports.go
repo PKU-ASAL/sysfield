@@ -8,6 +8,7 @@ import (
 )
 
 var ErrConflict = errors.New("adjustment version or context conflict")
+var ErrTargetContext = errors.New("adjustment target context conflict")
 var ErrInvalid = errors.New("invalid adjustment request")
 var ErrClosed = errors.New("adjustment acceptance closed")
 
@@ -83,9 +84,32 @@ type Snapshot struct {
 	Standings  []Standing `json:"standings"`
 	Next       string     `json:"next,omitempty"`
 }
+
+// TargetContext is the small, read-only context an external B-score publisher
+// needs to construct or refresh its target map. It deliberately omits the
+// progress root and award detail; those remain internal platform data.
+type TargetContext struct {
+	AssignmentID          string   `json:"assignment_id"`
+	BlueTeamID            string   `json:"blue_team_id"`
+	PreviousAssignmentIDs []string `json:"previous_assignment_ids"`
+	RevisionID            string   `json:"scenario_revision_id"`
+	Generation            int      `json:"generation"`
+	ObjectiveKeys         []string `json:"objective_keys"`
+	AcceptedVersion       int64    `json:"accepted_version"`
+	AppliedVersion        int64    `json:"applied_version"`
+}
+
+type TargetPage struct {
+	CampaignID string          `json:"campaign_id"`
+	BlueTeamID string          `json:"blue_team_id,omitempty"`
+	Targets    []TargetContext `json:"targets"`
+	Next       string          `json:"next,omitempty"`
+}
+
 type Store interface {
 	Configure(context.Context, identity.Principal, string, Config) error
 	Accept(context.Context, identity.Principal, Command) (Receipt, error)
 	Snapshot(context.Context, identity.Principal, string, string, int) (Snapshot, error)
+	TargetContexts(context.Context, identity.Principal, string, string, int) (TargetPage, error)
 	Tick(context.Context, int) error
 }
