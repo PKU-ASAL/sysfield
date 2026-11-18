@@ -18,6 +18,8 @@
 | sysfield | 失败的释放按退避重试；worker 上已释放时直接继续；`blocked` 的 apply 按失败处理 | #52 |
 | sysfield | 管理端“运行位置”与选手的失败说明 | #58、#59 |
 | 两边 | 事故与失败场景的端到端套件（见下） | Sysbox #105；sysfield #55、#61、#62 |
+| Sysbox | 命令行 `gc` 与 `gc plan` 不再自带清点：改读 provider 的 `OwnedInventory`，清点范围由 provider 声明的候选种类决定，每次扫描的覆盖面写进 preview 与计划 | #108 |
+| sysfield | core 与 app 不再使用运行时的用词，执行宿主在自己的名称下表达 | #65 |
 
 升级步骤与前提见[运维](../operations.md#升级到独立-sysbox-与失败收尾迁移-037038)。
 
@@ -40,13 +42,13 @@
 - **从旧版本升级没有演练过。**
 - 多宿主套件对宿主磁盘敏感：guest 磁盘文件所在的盘繁忙时，worker 的 Sysbox API 会停顿到执行授权（默认 30 秒）过期，Apply 被取消。2026-11-18 因此失败过两次。
 - 重置后新一代落到另一个 worker 的情形没有出现过。
+- 命令行宿主清点（`sysbox gc`、`gc plan`）只有单元测试与 `make ci`：真实 Docker/libvirt/Firecracker 对象上的清点没有跑过。
 - `blocked` 的 apply 只有循环级与数据库测试：每一代都是新拓扑名，真实栈上没有触发它的路径。
 
 ## 3. 还剩什么
 
 **sysfield**
 
-- **收拢 Sysbox 用词**：`AgentID`、`SysboxRevision`、Sysbox 的错误码表等出现在 core 与 app（`app/access/ports.go`、`core/campaign/assignment.go`、`app/reconcile/runtime_ports.go` 等）。改用自己的词，错误码表移入适配层。纯重构，不改行为。
 - **诊断脚本**：`scripts/runtime_recovery.py` 只接受一个 Sysbox 地址，多 worker 下不可用。改为按 worker 清单工作，或由运行视图取代后删除。
 - **未使用的计算**：`reconcile/loop.go` 算出孤儿拓扑但没有使用方。
 - **升级演练**：用线上实例实际的旧镜像走一遍 `make release-rehearsal`。
@@ -54,7 +56,6 @@
 
 **Sysbox**
 
-- **宿主清点只留一套**：命令行 `gc` 自带一份清点（不含隔离网络，要求拓扑记录仍在），Destroy 用的是 `driver.OwnedInventory`。让 `gc` 改用后者并删除前者。
 - **清点不到的残留**：Firecracker 已建目录但未写 manifest 的 VM；libvirt 从未定义成功的域留下的目录（删除域时也保留目录和磁盘）；隔离网络在写回 netns 身份之前被打断时删除失败。
 - **NAT 网络的放行规则**：网络经清扫路径删除时，它在 `DOCKER-USER` 里的两条放行规则不会被删。
 - **未结的 Reset 与 Adopt 动作仍使 Destroy 失败。**
