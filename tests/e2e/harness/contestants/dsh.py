@@ -233,22 +233,22 @@ class DshContestant:
     def _wait_ready(self, client, assignment_id: str) -> None:
         """Wait until activating this assignment produced a ready environment."""
         deadline = time.monotonic() + self.timeout
+        last = "not listed"
         while True:
             me = client.get("/v1/contestant/me")
             for assignment in me.get("assignments", []):
                 if assignment.get("assignment_id") != assignment_id:
                     continue
+                last = (f"phase={assignment.get('phase')} outcome={assignment.get('outcome')} "
+                        f"failure={assignment.get('failure_message') or ''}")
                 outcome = assignment.get("outcome")
                 if outcome == "ready":
                     return
                 if outcome == "failed":
-                    raise RuntimeError(
-                        f"assignment {assignment_id} failed: "
-                        f"{assignment.get('failure_message') or ''}"
-                    )
+                    raise RuntimeError(f"assignment {assignment_id} failed: {last}")
                 break
             if time.monotonic() >= deadline:
-                raise RuntimeError(f"timed out waiting for assignment {assignment_id} to become ready")
+                raise RuntimeError(f"timed out waiting for assignment {assignment_id}: {last}")
             time.sleep(1.0)
 
     def _run_prepared(self, context: SolveContext, prepared, *, label: str = "") -> SolveResult:
