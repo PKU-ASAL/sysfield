@@ -43,6 +43,7 @@
 | `make e2e-offensive-full` | 单机全流程，含一次自助重置 | 在 `81d878f8` 上通过一次；未在 `62295506` 上重跑 |
 | `make e2e-multihost` | 两个 Firecracker worker 上的一整场比赛，证据须通过 `multihost_acceptance.assess` | 在 `c530cadc` 上通过一次（`e2e-worker-b0b6af435f70`）；`62295506` 上 3 passed |
 | `make e2e-multihost-failures` | worker 上首次 Apply 失败后重建；释放失败后在 worker 上应急销毁 | 在 `c530cadc` 上通过一次；去掉“已释放即继续”的判断时第二幕失败；`62295506` 上 1 passed |
+| Sysbox disposable fence acceptance（`*DisposableVM`） | 真实两 VM 可丢弃环境：签名 fencing 收据、host 观察、`reconcile-intents` 的 retain/absent、delete closure 与 reset 源 disposition | 2026-11-18 在本机新建的两 VM lab 上 5 项全部通过（`nested_kvm_qemu_started: true`）。lab 由 `scripts/acceptance/host_fencing.py create/prepare` 用固定 cloud image 创建；observer 二进制须是 `go test -c -o /tmp/sysbox-fence-observer.test ./pkg/hostexec`，测试读取 `SYSBOX_HOST_FENCE_ACCEPTANCE_ROOT` 与 `SYSBOX_GC_FENCE_LAB` |
 
 这些结果的边界：
 
@@ -73,7 +74,6 @@
 
 ## 4. 没有核实
 
-- `remote/recover` 与 host-fence 的 `reconcile-intents` 在配置了可丢弃宿主的部署下能否解除卡死。已有的 opt-in 套件（`TestHostFenceDisposableVMIntake`、`TestHostFenceDeleteClosureDisposableVM`、`TestHostFenceIntentAbsenceDisposableVM` 等，读取 `SYSBOX_HOST_FENCE_ACCEPTANCE_ROOT` 与 `SYSBOX_GC_FENCE_LAB`）需要 `scripts/acceptance/host_fencing.py` 用固定 cloud image 拉起的两 VM 实验环境，目前还没有在该环境上跑过。
 - Firecracker 的 jail 准备阶段每一步的残留；manifest 停在 `starting` 且找不到进程时以 cgroup 为准是否足够。
 - 线上那一例里 netns inode 被重用：代码机制吻合，旧命名空间的历史没有取得。
 - Sysbox 是否还有 sysfield 以外的使用方。
