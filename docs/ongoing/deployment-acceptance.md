@@ -7,7 +7,7 @@
 ## 拓扑与容量
 
 - 控制面在本机，不运行 Sysbox；两个 Firecracker worker 各自运行完整 Sysbox（`sysbox-api`、`sysbox-agent`、`sysbox-host`、access、observation 等）。
-- worker lab 使用 `tests/e2e/env/worker-lab.example.json` 的格式；当前实验环境为 `/data01/sysfield-worker-e2e/worker-lab.json`（2 worker × 2 vCPU，共 4 vCPU）。
+- worker lab 使用 `tests/e2e/env/worker-lab.example.json` 的格式。默认实验环境 `/data01/sysfield-worker-e2e/worker-lab.json` 是 2 worker × 2 vCPU，只够 `e2e-multihost` 的单赛题；本套件的三道题分别是 1/2/3 vCPU，三队同时到 `L2-edge` 需要 9 vCPU，因此使用部署专用的 `worker-lab-deploy.json`（2 worker × 5 vCPU，共 10 vCPU，每台 4 GiB）。
 - 赛题：`test-L1-struts2-rce`、`test-L2-struts2-records`、`test-L2-edge-portal-records`，均为 1 vCPU、单 HTTP 入口的 L1/L2 场景。
 - 队伍：3 队；`max_active_per_team=1`，因此每队同时只有一个环境，最多 3 个环境并行，留 1 vCPU 给切换与收敛。
 - 蓝队链路：observer 绑定为环（A 观察 B、B 观察 C、C 观察 A），通过 offensive Match 的 observer 接口绑定，不新增 fixed seat。
