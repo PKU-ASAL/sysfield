@@ -7,6 +7,26 @@
 - 诊断在 `needs_operator` 类别上直接升级为 `needs_recovery`，不必等到 5 次重试；运行视图返回 `error_class`。
 - 旧 worker 不带该字段时按契约表回退；未知类别仍按 `unknown` 处理，不授权重试或释放。
 
+## 未发布：边界收敛与状态可读（Sysbox #116–#121）
+
+- 单宿主：一个 API 一个 agent；跨宿主分片的服务与存储退役，旧 `distributed` 账本保留可读。sysfield 通过注册更多 worker 扩展，环境不再跨宿主分片。
+- SysArmor 采集器安装与观测来源退出内置实现，归赛题场景所有。
+- 拓扑查询给出允许的操作、未结动作与最近清理回执；宿主上新增只读 `sysbox status <拓扑>`。
+- 时间预算与卡住处置合同写入文档：超时归宿、诊断动作与人工收尾。
+
+## 未发布：未结 Reset/Adopt 不再阻塞 Destroy（Sysbox #122–#123）
+
+- Destroy 处置其他 Run 留下的未结 Reset，以及 provider 请求不可能仍在运行的未结 Adopt；删除动作始终使用状态记录的代次，旧动作留下的对象由清单清扫按身份删除。
+- 新增真实链路用例：Apply 效果落地后提交时的授权核对被拒，Run 以签名回执关闭为 failed，随后 Destroy 仍能释放环境。
+- provider 子进程（`mkfs.ext4`、`debugfs`、`genisoimage`）随 Run 取消；失败清理（`virsh undefine`、`docker rm`）使用不受取消影响的有界 context。
+
+## 未发布：宿主残留的清理更完整（Sysbox #109–#113）
+
+- 清扫托管网络时一并删除它的 `DOCKER-USER` 放行规则与托管网桥锚记录；网络已不存在时仍尝试释放锚记录，元数据释放失败不构成删除失败。
+- 清点覆盖创建残留：未写 manifest 的 Firecracker 运行目录、创建未完成（记录 `ready=false`）的 libvirt 目录都进入清单并可删除；libvirt 删域后按策略保留的存储、以及没有记录的目录不在自动清理范围。
+- 隔离网络创建在 netns 建成之后失败会回滚（删 netns 与记录）；若在写入身份前崩溃，观察与删除明确拒绝并说明人工处理方式，不自动删除。
+- 这些是 Sysbox 侧的变化，sysfield 行为不变；清理路径只有单元与 CI 验证，真实对象上的失败场景没有跑。
+
 ## 未发布：命令行清点与 Destroy 共用一套宿主清点（Sysbox #108）
 
 - `sysbox gc` 与 `gc plan` 不再自己列 Docker 容器、解析 `virsh` 域 XML、遍历 Firecracker manifest，改读 provider 的 `OwnedInventory`，与 Destroy 收尾同一个实现。拓扑用过的 provider 必须已注册且必须作答，否则拒绝扫描，不再给出残缺候选。
