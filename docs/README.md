@@ -7,6 +7,7 @@
 | 分类 | 指南 | 内容 |
 | --- | --- | --- |
 | 系统 | [架构](architecture.md) | 模块边界、运行结构与关键不变量 |
+| 系统 | [Sysbox 与 sysfield 边界](boundaries.md) | 两个权威、四个跨边界动词、概念对照与单宿主部署模型 |
 | 比赛 | [比赛模型](competition.md) | 账号、Match、Assignment、席位和授权 |
 | 比赛 | [比赛运行](campaign.md) | 建赛、生命周期、赛题发布顺序与解锁 |
 | 赛题 | [赛题编写](scenarios.md) | bundle、导入、预检与支持范围 |
