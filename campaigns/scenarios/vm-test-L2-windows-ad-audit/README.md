@@ -4,7 +4,7 @@ This scenario runs one Windows Server 2025 domain controller (`DC01`) in libvirt
 
 The low-privilege account is `analyst@arena.test` with password `Winter2026!Lab`. The intentional vulnerability is a narrow AD ACL entry: this account can write the `member` property of the `Audit-Readers` group. The share and `flag.txt` grant read access to that group. Players inspect the group's ACL, add themselves, reconnect to SMB, and read their assignment's flag.
 
-The baseline image contains the account, group, delegation, and share. It does **not** contain a flag. Sysbox passes `secret://input/flag` to `C:/sysbox/set-flag.ps1` through QEMU Guest Agent at apply and reset time. The HCL check confirms AD, SMB, and the flag file are present before the assignment is ready. The libvirt provider enables `windows_etw`, which installs the standalone collector from `SYSBOX_VM_ARTIFACT_DIR/windows-etw/` during guest bootstrap.
+The baseline image contains the account, group, delegation, and share. It does **not** contain a flag. Sysbox passes `secret://input/flag` to `C:/sysbox/set-flag.ps1` through QEMU Guest Agent at apply and reset time. The HCL check confirms AD, SMB, and the flag file are present before the assignment is ready. The libvirt provider no longer installs a collector; see the migration note below if this scenario still needs one.
 
 ## Build prerequisites
 
@@ -32,3 +32,17 @@ For a one-team smoke test, `campaigns/windows-ad-smoke.yaml` maps `L2-windows-ad
 3. Confirm `analyst` cannot read `flag.txt` before joining `Audit-Readers`.
 4. Using `analyst`, modify only the group's `member` attribute; reconnect to SMB and read the flag.
 5. Reset the assignment; confirm membership reverts and a newly injected flag replaces the old one.
+
+## Guest collector installation (migration note)
+
+Sysbox removed the `windows_etw` provider option and no longer reports an
+`observation_source` field; this scenario no longer opts in. If the scenario
+needs the standalone Windows ETW collector, ship its artifacts inside the
+bundle (for example `files/collector/`) and install them with node
+`provisioner "file"` / `provisioner "exec"` blocks. File sources resolve
+relative to the bundle root, and the steps run on create and after every reset.
+
+The exact blocks, and how to test the result (apply, verify the collector
+service or ETW session with a root check, reset and verify again, confirm
+`/v1/topologies/{name}/nodes` has no `observation_source`), are in
+[`docs/scenarios.md`](../../../../docs/scenarios.md) under "Guest 采集器安装".

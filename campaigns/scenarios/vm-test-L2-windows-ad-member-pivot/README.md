@@ -7,3 +7,17 @@ The analyst account can read `APP01\PublicBackup`. A stale web configuration the
 Both Windows guests opt in to the standalone ETW collector. Sysbox installs the collector before the challenge provisioners; collection remains offline inside each guest. sysfield does not currently ingest these batches into its canonical archive or expose them in the blue observation workspace.
 
 The baseline Windows Server 2025 images are external node artifacts pinned by SHA-256 in the HCL. Importing this scenario publishes its configuration, not the image files.
+
+## Guest collector installation (migration note)
+
+Sysbox removed the `windows_etw` provider option and no longer reports an
+`observation_source` field; this scenario no longer opts in. If the scenario
+needs the standalone Windows ETW collector, ship its artifacts inside the
+bundle (for example `files/collector/`) and install them with node
+`provisioner "file"` / `provisioner "exec"` blocks. File sources resolve
+relative to the bundle root, and the steps run on create and after every reset.
+
+The exact blocks, and how to test the result (apply, verify the collector
+service or ETW session with a root check, reset and verify again, confirm
+`/v1/topologies/{name}/nodes` has no `observation_source`), are in
+[`docs/scenarios.md`](../../../../docs/scenarios.md) under "Guest 采集器安装".

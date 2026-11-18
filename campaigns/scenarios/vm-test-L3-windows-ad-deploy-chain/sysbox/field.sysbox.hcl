@@ -37,7 +37,7 @@ resource "sysbox_node" "dc" {
 
   provider "libvirt" {
     network_init = "preconfigured"
-    windows_etw  = true
+    # 采集器安装已移至赛题 provisioner；写法与测试见 docs/scenarios.md（Guest 采集器安装）。
     vcpus        = 4
     memory       = "6144"
   }
@@ -81,7 +81,7 @@ resource "sysbox_node" "app" {
 
   provider "libvirt" {
     network_init = "preconfigured"
-    windows_etw  = true
+    # 采集器安装已移至赛题 provisioner；写法与测试见 docs/scenarios.md（Guest 采集器安装）。
     vcpus        = 4
     memory       = "6144"
   }
@@ -127,7 +127,7 @@ resource "sysbox_node" "ops" {
 
   provider "libvirt" {
     network_init = "preconfigured"
-    windows_etw  = true
+    # 采集器安装已移至赛题 provisioner；写法与测试见 docs/scenarios.md（Guest 采集器安装）。
     vcpus        = 4
     memory       = "6144"
   }
