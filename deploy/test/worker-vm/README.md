@@ -1,6 +1,6 @@
 # Worker guest 制品
 
-构建充当 E2E worker 宿主的 Firecracker guest：用户空间模板、内核和宿主管理网络。这里的脚本都以普通用户运行，不挂载宿主目录、不用特权容器、不改宿主内核；只有 `prepare-network.py` 需要运维用 sudo 执行。进度和实测记录见[进行中任务](../../../docs/ongoing/firecracker-workers.md)。
+构建充当 E2E worker 宿主的 Firecracker guest：用户空间模板、内核和宿主管理网络。这里的脚本都以普通用户运行，不挂载宿主目录、不用特权容器、不改宿主内核；只有 `prepare-network.py` 需要运维用 sudo 执行。套件与测试布局见[测试与验收](../../../docs/testing.md#多宿主测试布局)。
 
 制品存在不等于 readiness。guest 是否可用只由真实启动后的检查决定。
 
@@ -38,6 +38,25 @@ deploy/test/worker-vm/build-kernel.sh <linux-x.y.z.tar.xz> <sha256> <基础配�
 `<sha256>` 取自 kernel.org 的 `sha256sums.asc`。这只核对摘要，不是 OpenPGP 签名验证。构建后脚本用 `tests/e2e/infrastructure/kernel.py` 核查必需选项，并核查固定版 tracing policy 的每个 kprobe 目标都在 `System.map` 中；任一缺失即拒绝产出。Tetragon 在缺少任一目标时拒绝整份策略，而部分 hook 只在较新内核存在，无法靠配置补上。
 
 guest 没有模块目录，所有选项必须编入内核。不要把宿主的 BTF 用于 guest。
+
+### 内核版本的依据
+
+| 版本 | 结果 |
+| --- | --- |
+| 5.10.245 | 不可用。缺 raw 表，Docker 29 无法在默认桥上运行容器；缺 `SECURITY_PATH` 等选项，固定版 Tetragon 拒绝整份策略；策略中的 `security_create_user_ns` 与 `sys_mount_setattr` 分别自 6.1 和 5.12 才存在，配置补不上 |
+| 6.1.191、6.1.192 | 不可用。`ext4_mb_load_buddy_gfp` 改用 folio 接口后以 `IS_ERR` 判断失败，而 6.1 的 `__filemap_get_folio` 未命中时返回 `NULL`；buddy 页被回收后分配即空指针解引用。向 guest 加载 636 MB 镜像时实际触发，文件系统挂起 |
+| 6.1.190 | 采用。上述 ext4 改动之前的最后一个版本，策略需要的 hook 都在 |
+
+放宽 tracing policy 会改变规范观测内容，不作为选项。ext4 这类缺陷静态核查发现不了，所以就绪检查必须包含写入压力。Firecracker 对 6.1 的官方 guest 支持范围尚未对照其文档核对。
+
+## 当前制品
+
+制品不进仓库，以摘要标识；lab 描述文件按摘要核验。
+
+| 制品 | SHA-256 |
+| --- | --- |
+| guest 模板 r5（`worker.ext4`） | `301a09adaf07185f00aca6e3d1a1332930c6c1cabee98dee509b898cabd1f98c` |
+| 内核 6.1.190 `vmlinux`（源码包摘要 `8aa50daca0412a3d0a61a87af3744f39773d40b3132635fb7bc9be652cdb7b0c`） | `a71b70a579d33bebdfe25dc89f956ee94c888ed502bb3dc8b8fcf17528a83428` |
 
 ## 管理网络
 
