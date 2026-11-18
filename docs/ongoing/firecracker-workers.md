@@ -13,7 +13,7 @@
 | 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成 |
 | 套件 | `make e2e-multihost`：每个 worker 的就绪检查；一场比赛在 worker 上的放置、接入、观测归属、经控制面的观测读取与导出、清理 | 完成；用含 Sysbox #99 至 #104 的镜像重跑三次通过（2026-11-17），见[实施计划](runtime-implementation.md) |
 | 全流程验收 | flag、A/B 榜、重置、接入撤销、归档与清理库存 | 完成：套件的第三个用例要求整次运行的证据通过 `assess` |
-| 失败场景 | worker 上首次 Apply 失败后重建、应急销毁后控制面继续 | 未开始，见实施计划 F3 |
+| 失败场景 | `make e2e-multihost-failures`：worker 上首次 Apply 失败后重建、应急销毁后控制面继续 | 完成，通过一次 |
 
 架构与实施顺序不在本文：见[运行架构](runtime-architecture.md)与[实施计划](runtime-implementation.md)。
 
