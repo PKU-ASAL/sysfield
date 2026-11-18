@@ -128,6 +128,34 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 
 归档导出 gateway 的权限与现有取证 ZIP 属主属于恢复边界。新 ZIP 使用服务组 `10001` 和 `0440` 权限；升级保留已有文件的属主和校验和，不递归修改整个数据目录权限。
 
+### 升级到独立 Sysbox 与失败收尾（迁移 037、038）
+
+适用于从迁移 036 及更早的 sysfield、早于 `81d878f8` 的 Sysbox 升级。两者在同一个维护窗口内一起更换：新的控制面依赖 Sysbox 关闭失败的 Run 并在 Destroy 时清点宿主；只换一边时，失败的环境仍会卡住。
+
+**前提：实例里没有任何拓扑。** 所有比赛已归档且 `assignment_cleanup=complete`，各 Sysbox 的 `GET /v1/topologies` 为空。原因在 Sysbox 一侧：
+
+- 防火墙策略证据的键从 inode 改为命名空间生命期。新版本遇到旧格式的证据会拒绝操作并报告“需要验证迁移”，不提供自动迁移，所以带防火墙策略的旧拓扑升级后既不能继续使用也不能销毁。不要删除 `/var/lib/sysbox/policy-evidence` 来解锁。
+- 升级前留下的未结创建动作没有记录 provider。未结的是节点或路由器时，Destroy 要求宿主上注册的全部节点 provider 都能清点；只运行 Docker 的宿主会因 libvirt 不可用而失败。
+
+旧版本上已经卡住、无法销毁的拓扑不满足这个前提，也没有就地解法：保留该实例和证据，在新实例上继续比赛，另行安排清理。
+
+步骤：
+
+1. 记录源码提交、镜像 digest、迁移状态；离线备份；运行上面的只读预检，结论必须是 `compatible`。
+2. 确认前提成立。任一 Sysbox 仍列出拓扑，或 `assignment_runtime_operations` 里有不在 `succeeded`、`handed_off` 的行，就停下。
+3. 停止控制面与 Sysbox 的全部服务，更换两边的镜像。Sysbox 的 `sysbox` 与 `sysbox-netns` 必须来自同一镜像；宿主内核需要支持 netns cookie。
+4. 启动。控制面启动时应用 037（放置记录）与 038（释放的重试次数）。不配置 `SYSFIELD_SYSBOX_WORKERS_JSON` 时，原有的那套 Sysbox 就是名为 `local` 的唯一 worker，无需其他改动。
+5. 用一场测试比赛验证：开赛、环境就绪、重置一次、归档、清理完成。
+
+升级后的行为变化：
+
+- 释放失败的行会自动重试，`blocked` 的 apply 按失败处理，见[资源执行与诊断](#资源执行与诊断)。如果违反前提带着 `failed` 的释放行升级，控制器会在第一轮就重新提交它。
+- 失败的 Apply 与 Destroy 立即结束，不再占用拓扑到租约到期。
+
+回滚只在新版本尚未执行过任何 Run 时可行，并且要用升级前的离线备份恢复数据库。之后不能回滚：旧程序不能在迁移 038 之后的库上运行，旧 Sysbox 读不了带 `destroy:` 处置的动作日志，也不读取新格式的策略证据。
+
+验证范围（单机 Docker 与两个 Firecracker worker，均为全新实例）：`e2e-failure-recovery` 在 Sysbox `81d878f8` 上通过；`e2e-offensive-full` 与 `e2e-multihost`（正常路径）在 `383c8357` 上通过，尚未在 `81d878f8` 上重跑。**从旧版本到新版本的升级本身没有演练过**，以上前提与步骤来自两边的代码和文档；上线前应在隔离实例上用实际的旧镜像走一遍 `make release-rehearsal`。
+
 ## 比赛运行
 
 账号审批、报名、配对、赛题增删、重置与结束操作见[比赛运行](campaign.md)。归档保留历史；只有 `assignment_cleanup=complete` 表示对应环境、接入和拓扑已释放，HTTP 202 仅代表持久受理。
