@@ -13,6 +13,7 @@
 | 赛题 | [赛题编写](scenarios.md) | bundle、导入、预检与支持范围 |
 | 部署 | [部署与配置](deployment.md) | 宿主准备、初始化、域名与旧实例迁移 |
 | 运维 | [日常运维](operations.md) | 备份、恢复、排障与私有输入 |
+| 运维 | [卡住处置合同](stuck-handling.md) | 时间预算、诊断动作与人工收尾步骤 |
 | 运维 | [多宿主运行](distributed-runtime.md) | worker 网关、子网库存与清理证据 |
 | 观测 | [观测与存储](observation.md) | 授权、canonical、磁盘安全与压缩 |
 | 观测 | [证据导出](evidence-export.md) | 增量日志、L3/L5 快照、核验与限制 |
