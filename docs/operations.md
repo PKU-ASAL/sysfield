@@ -154,7 +154,7 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 
 回滚只在新版本尚未执行过任何 Run 时可行，并且要用升级前的离线备份恢复数据库。之后不能回滚：旧程序不能在迁移 038 之后的库上运行，旧 Sysbox 读不了带 `destroy:` 处置的动作日志，也不读取新格式的策略证据。
 
-验证范围（单机 Docker 与两个 Firecracker worker，均为全新实例）：`e2e-failure-recovery` 在 Sysbox `81d878f8` 上通过；`e2e-offensive-full` 与 `e2e-multihost`（正常路径）在 `383c8357` 上通过，尚未在 `81d878f8` 上重跑。**从旧版本到新版本的升级本身没有演练过**，以上前提与步骤来自两边的代码和文档；上线前应在隔离实例上用实际的旧镜像走一遍 `make release-rehearsal`。
+验证范围（单机 Docker 与两个 Firecracker worker，均为全新实例，sysfield `071ae3f4` 配 Sysbox `81d878f8`，2026-11-18）：`e2e-failure-recovery`、`e2e-offensive-full` 与 `e2e-multihost`（正常路径）各通过一次。`e2e-multihost` 此前在同一版本上失败过两次：worker guest 的磁盘文件所在的机械盘被其他负载持续占用时，worker 的 Sysbox API 停顿超过执行授权的寿命（默认 30 秒），Apply 被取消。执行宿主的状态盘需要能在这个时间内完成写入；这类中断之后环境按失败重建。**从旧版本到新版本的升级本身没有演练过**，以上前提与步骤来自两边的代码和文档；上线前应在隔离实例上用实际的旧镜像走一遍 `make release-rehearsal`。
 
 ## 比赛运行
 

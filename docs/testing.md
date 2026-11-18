@@ -30,7 +30,7 @@
 
 套件映射与参数以 [Makefile](../Makefile)、[测试目录](../tests/e2e/) 和 [.gitea/workflows](../.gitea/workflows/) 为准，避免另维护一份用例数量清单。PR 工作流串行运行核心流程、接入、观测与恢复；其余套件是否启用须核对当前配置。跳过、取消或未调度不算通过。
 
-多宿主验收是 `make e2e-multihost`：控制面运行在本机，执行宿主是 Firecracker guest，按[多宿主运行](distributed-runtime.md#worker-宿主)的运维步骤加入。它需要 KVM、运维预先创建的管理桥与 TAP、worker 内核和 rootfs 制品（见 [worker guest 制品](../deploy/test/worker-vm/README.md)），以及描述这些内容的私有文件 `E2E_WORKER_LAB`（示例见 `tests/e2e/env/worker-lab.example.json`）；不需要 root。guest 没有 KVM，只能运行 Docker 赛题。每次运行在 lab 的 `run_root` 下留下 `evidence.json`，记录每个 worker 实际通过的检查。
+多宿主验收是 `make e2e-multihost`：控制面运行在本机，执行宿主是 Firecracker guest，按[多宿主运行](distributed-runtime.md#worker-宿主)的运维步骤加入。它需要 KVM、运维预先创建的管理桥与 TAP、worker 内核和 rootfs 制品（见 [worker guest 制品](../deploy/test/worker-vm/README.md)），以及描述这些内容的私有文件 `E2E_WORKER_LAB`（示例见 `tests/e2e/env/worker-lab.example.json`）；不需要 root。guest 没有 KVM，只能运行 Docker 赛题。每次运行在 lab 的 `run_root` 下留下 `evidence.json`，记录每个 worker 实际通过的检查。`run_root` 存放 guest 的磁盘文件，应放在不与其他负载争用的盘上：该盘繁忙时 worker 的 Sysbox 会停顿到执行授权过期，环境启动被取消（运行前可看 `/proc/pressure/io`）。
 
 资源执行验收至少使用两个 worker。依赖私有 daemon 的压力、故障与 soak 测试只能在独占隔离宿主执行，不进入共享数据面任务。保留真实丢失计数，不用传感器存活替代完整性证据。
 
