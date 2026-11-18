@@ -99,7 +99,8 @@ def platform(tmp_path_factory):
         pytest.skip("no model gateway configured (DEEPSEEK_API_KEY/LLM_API_KEY)")
     config = LabConfig.load(Path(lab_file))
     with WorkerLab(config) as lab:
-        stack = MultiHostStack(lab, tmp_path_factory.mktemp("e2e-deploy"))
+        stack = MultiHostStack(lab, tmp_path_factory.mktemp("e2e-deploy"),
+                               web_host_addr="0.0.0.0")
         evidence = Evidence(lab.run_id)
         # dsh runs in a container on this host, like a contestant shell. The
         # network is shared with the other real-stack suites, so only this

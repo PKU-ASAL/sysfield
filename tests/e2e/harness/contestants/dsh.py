@@ -61,6 +61,15 @@ def _private_write(path, text):
         stream.write(text)
 
 
+def _remove_root_owned(home: Path) -> None:
+    """The container runs as root; clear its tree from a helper so the host's
+    temporary-directory cleanup does not trip over root-owned directories."""
+    subprocess.run(
+        ["docker", "run", "--rm", "-v", f"{home}:/dsh-home", "alpine:3.22",
+         "sh", "-c", "rm -rf /dsh-home/* /dsh-home/.[!.]* /dsh-home/..?*"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+
+
 def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_path):
     name = "sysfield-dsh-attempt-" + secrets.token_hex(8)
     home = workspace.with_name(workspace.name + "-dsh-home")
@@ -120,6 +129,7 @@ def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_
                 _redact(session_text, sensitive),
             )
     finally:
+        _remove_root_owned(home)
         shutil.rmtree(home, ignore_errors=True)
     if failure is not None:
         failure.hp_prompt = diagnostic
