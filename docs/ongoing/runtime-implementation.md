@@ -142,7 +142,8 @@ S4a、S4b 的已知缺口，都写在各自的 PR 里：
   - 第三幕在 Sysbox `383c8357` 上发现了 #99 的 Destroy 对应物：删除动作失败的 Destroy 不关闭 Run（`Destroy effect outcome remains uncertain` 反复出现），释放行永远拿不到结果。已由 Sysbox #106 修复并加入其事故套件；sysfield 套件须用含 #106 的镜像。
   - 两套都已合入（Sysbox `dev` `81d878f8`，sysfield #55）。用 Sysbox `81d878f8` 构建的镜像重跑 sysfield 套件，三幕通过（2026-11-18，3 分 18 秒），宿主无残留。只跑过单机 Docker；每套各通过两次，次数不足以说明稳定性。
 - `blocked` 的 Apply 只有循环级与数据库测试：现有流程里每一代都是新拓扑名，真实栈上没有触发它的路径。
-- 仍未做：`e2e-multihost` 加入 flag 提交、A 榜、B 扣分、重置、接入撤销、归档与清理库存，使 `multihost_acceptance.py` 的 `assess` 接受证据；在 worker 上应急 Destroy 后控制面继续推进。
+- `e2e-multihost` 已加入 flag 提交、A 榜、B 扣分、重置与旧接入失效、归档与清理库存；第三个用例要求整次运行的证据通过 `multihost_acceptance.py` 的 `assess`。通过两次：`e2e-worker-c9e16da57f75`（Sysbox `81d878f8`，提交前的工作树）与 `e2e-worker-b0b6af435f70`（Sysbox `c530cadc`，提交 `081df066`，工作树干净，9 分 17 秒）。两次里被重置的队伍的新一代都落在原 worker 上，换 worker 的情形没有出现过。
+- 仍未做：多宿主上的失败场景（worker 上首次 Apply 失败后重建、在 worker 上应急 Destroy 后控制面继续推进）。
 
 **F4 收拢 Sysbox 用词**（H5、H6）
 
@@ -162,7 +163,7 @@ S5、F2、F4：不阻塞其他项，随时可做
 
 1. S4：S4a、S4b 已由 #102、#103 合入；S4c 缩小为改错误信息，由 #104 合入。S1 由 Sysbox #96 完成；S2 由 #101 合入（#98 的头指针指错了提交，合并只带入了设计草稿，已由 #100 回退）；S3 由 #99 合入；同一问题的较窄方案 #97 已关闭。
 2. F1：已由 #52 合入。
-3. F3：失败场景两层套件已合入（Sysbox #105、#106，sysfield #55）；多宿主正常路径的补全未开始。
+3. F3：失败场景两层套件已合入（Sysbox #105、#106，sysfield #55）；多宿主正常路径已补全；多宿主上的失败场景未开始。
 4. S5、F2、F4：穿插进行。
 
 ## 4. 验证方式
