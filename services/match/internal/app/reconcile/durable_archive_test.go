@@ -41,7 +41,7 @@ func (s *archiveOps) Ensure(_ context.Context, id string, g int, intent RuntimeO
 	s.created[key] = len(s.created) + 1
 	return op, nil
 }
-func (s *archiveOps) Transition(_ context.Context, op RuntimeOperation, to RuntimeOperationStatus, ref, msg string) error {
+func (s *archiveOps) Transition(_ context.Context, op RuntimeOperation, to RuntimeOperationStatus, ref, msg, class string) error {
 	op.Status = to
 	op.ExternalRef = ref
 	s.ops[op.ID] = op

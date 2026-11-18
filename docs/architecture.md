@@ -40,6 +40,7 @@ Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adve
 
 Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要、幂等 key 和 deadline；未知受理时重用原 key 和 payload。只有运行完成且权威库存为空时才释放资源所有权。
 
+Run 失败时同时给出 `error_class`（`retryable`/`terminal`/`unknown`/`needs_operator`）与有界 `error_code`：控制面持久化两者，只按类别决定动作，错误码原样保存用于诊断；旧 worker 没有类别字段时按契约表回退。
 控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。接受 `sysbox-runtime-v1`，兼容既有 `sysfield-runtime-v1`/`cyberfield-runtime-v1`；协议名称不会代替必需能力检查。同时要求 `cleanup_receipt_protocol=1` 和 `run_error_protocol=1`；必须先升级 Sysbox，再升级此消费者。必需能力与协议以 `services/match/api/sysbox-runtime-compat.v1.json` 为结构化、版本化清单，Go 准入契约测试与只读升级预检共同消费它，避免脚本、Go 常量与文档各自维护。
 
 发布前的只读升级预检复用实例解析和既有 journal 诊断，不建立第二套 journal，只执行只读 SQL 与 GET。它分别记录当前端点实际能力和目标版本随发布提供的能力声明，不能用旧端点结果证明目标能力；报告绑定实例、目标声明和观测快照，目标证据缺失或不完整时为 `unknown`，只有全部必需检查通过才是 `compatible`。预检不替代启动准入，也不是长期升级许可。

@@ -37,7 +37,11 @@ var ErrRuntimeOperationConflict = errors.New("runtime operation version or ident
 
 type RuntimeOperation struct {
 	ID, AssignmentID, Topology, OperationKey, ExternalRef, LastError string
-	Revision, InputDigest                                            string
+	// ErrorClass is the runtime's behavior contract for LastError:
+	// retryable, terminal, unknown or needs_operator. Diagnosis reads it; it
+	// never authorizes a retry or a release on its own.
+	ErrorClass           string
+	Revision, InputDigest string
 	Deadline                                                         time.Time
 	Generation                                                       int
 	Attempts                                                         int
@@ -93,7 +97,7 @@ type RuntimeOperationStore interface {
 	// same-revision ties by creation order. Row updates do not change this order.
 	FindLatest(context.Context, string) (*RuntimeOperation, error)
 	RecordRetry(context.Context, RuntimeOperation, string) error
-	Transition(context.Context, RuntimeOperation, RuntimeOperationStatus, string, string) error
+	Transition(context.Context, RuntimeOperation, RuntimeOperationStatus, string, string, string) error
 	// ResolveAbsentRelease settles a pending/failed archive/suspend/destroy
 	// intent without a recorded run after explicit catalog absence was verified.
 	// It is not a retry path and never applies to apply/rebuild.
@@ -153,7 +157,7 @@ func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr
 		if receipt.ExternalRef == "" {
 			return errors.New("empty destroy receipt")
 		}
-		return e.store.Transition(ctx, op, RuntimeStatusSubmitted, receipt.ExternalRef, "")
+		return e.store.Transition(ctx, op, RuntimeStatusSubmitted, receipt.ExternalRef, "", "")
 	case RuntimeStatusSubmitted, RuntimeStatusRunning:
 		observed, err := e.runtime.ObserveOperation(ctx, op.ExternalRef, op.Topology, op.OperationKey)
 		if err != nil {
@@ -166,11 +170,11 @@ func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr
 		case OperationStateSubmitted:
 			return e.store.RecordRetry(ctx, op, "provider_pending")
 		case OperationStateRunning:
-			return e.store.Transition(ctx, op, RuntimeStatusRunning, op.ExternalRef, "")
+			return e.store.Transition(ctx, op, RuntimeStatusRunning, op.ExternalRef, "", "")
 		case OperationStateSucceeded:
-			return e.store.Transition(ctx, op, RuntimeStatusDestroyed, op.ExternalRef, "")
+			return e.store.Transition(ctx, op, RuntimeStatusDestroyed, op.ExternalRef, "", "")
 		case OperationStateFailed, OperationStateCancelled:
-			return e.store.Transition(ctx, op, RuntimeStatusFailed, op.ExternalRef, runtimeFailureCode(observed))
+			return e.store.Transition(ctx, op, RuntimeStatusFailed, op.ExternalRef, runtimeFailureCode(observed), runtimeErrorClass(observed))
 		default:
 			return errors.New("unknown runtime observation")
 		}
@@ -182,7 +186,7 @@ func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr
 		if len(resources) != 0 {
 			return errors.New("runtime resources remain")
 		}
-		return e.store.Transition(ctx, op, RuntimeStatusDeleting, op.ExternalRef, "")
+		return e.store.Transition(ctx, op, RuntimeStatusDeleting, op.ExternalRef, "", "")
 	case RuntimeStatusDeleting:
 		// Durable deleting records verified completion and empty inventory. A lost
 		// delete response can therefore replay metadata deletion without treating a
@@ -190,7 +194,7 @@ func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr
 		if err := e.cleanup.DeleteMetadata(ctx, op.Topology); err != nil {
 			return err
 		}
-		return e.store.Transition(ctx, op, RuntimeStatusSucceeded, op.ExternalRef, "")
+		return e.store.Transition(ctx, op, RuntimeStatusSucceeded, op.ExternalRef, "", "")
 	case RuntimeStatusFailed:
 		// A failed release still owns its topology, and nothing else will
 		// free it. First ask the worker: an operator may have destroyed the
@@ -198,7 +202,7 @@ func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr
 		// submit the release again once its backoff has passed. Destroy is
 		// idempotent on the worker, so a repeat cannot damage anything.
 		if resources, err := e.cleanup.InspectResources(ctx, op.Topology); err == nil && len(resources) == 0 && op.ExternalRef != "" {
-			return e.store.Transition(ctx, op, RuntimeStatusDeleting, op.ExternalRef, "")
+			return e.store.Transition(ctx, op, RuntimeStatusDeleting, op.ExternalRef, "", "")
 		}
 		// NextAttemptAt of a failed row is the time it failed: no retry is
 		// recorded against a failed row.

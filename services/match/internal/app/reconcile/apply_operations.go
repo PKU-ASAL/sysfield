@@ -107,7 +107,7 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 		}
 		receipt, err := e.runtime.SubmitApply(ctx, ApplyRequest{Topology: op.Topology, OperationKey: op.OperationKey, Revision: op.Revision, Deadline: op.Deadline, Inputs: inputs})
 		if errors.Is(err, ErrApplyPayloadConflict) {
-			return e.store.Transition(ctx, op, RuntimeStatusBlocked, op.ExternalRef, "apply_payload_conflict")
+			return e.store.Transition(ctx, op, RuntimeStatusBlocked, op.ExternalRef, "apply_payload_conflict", "")
 		}
 		if err != nil {
 			return err
@@ -115,7 +115,7 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 		if receipt.ExternalRef == "" || (op.ExternalRef != "" && receipt.ExternalRef != op.ExternalRef) {
 			return errors.New("apply receipt identity mismatch")
 		}
-		return e.store.Transition(ctx, op, RuntimeStatusSubmitted, receipt.ExternalRef, "")
+		return e.store.Transition(ctx, op, RuntimeStatusSubmitted, receipt.ExternalRef, "", "")
 	case RuntimeStatusSubmitted, RuntimeStatusRunning:
 		observed, err := e.runtime.ObserveApply(ctx, op.ExternalRef, op.Topology, op.OperationKey)
 		if err != nil {
@@ -126,17 +126,17 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 		}
 		switch observed.State {
 		case OperationStateSucceeded:
-			return e.store.Transition(ctx, op, RuntimeStatusSucceeded, op.ExternalRef, "")
+			return e.store.Transition(ctx, op, RuntimeStatusSucceeded, op.ExternalRef, "", "")
 		case OperationStateFailed, OperationStateCancelled:
-			return e.store.Transition(ctx, op, RuntimeStatusApplyFailed, op.ExternalRef, runtimeFailureCode(observed))
+			return e.store.Transition(ctx, op, RuntimeStatusApplyFailed, op.ExternalRef, runtimeFailureCode(observed), runtimeErrorClass(observed))
 		case OperationStateSubmitted, OperationStateRunning:
 			if observed.InputsRequired {
-				return e.store.Transition(ctx, op, RuntimeStatusResupply, op.ExternalRef, "")
+				return e.store.Transition(ctx, op, RuntimeStatusResupply, op.ExternalRef, "", "")
 			}
 			if observed.State == OperationStateSubmitted {
 				return e.store.RecordRetry(ctx, op, "provider_pending")
 			}
-			return e.store.Transition(ctx, op, RuntimeStatusRunning, op.ExternalRef, "")
+			return e.store.Transition(ctx, op, RuntimeStatusRunning, op.ExternalRef, "", "")
 		default:
 			return errors.New("unknown apply observation")
 		}

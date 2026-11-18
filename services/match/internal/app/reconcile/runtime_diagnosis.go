@@ -38,6 +38,11 @@ func DiagnoseRuntimeOperation(op RuntimeOperation) RuntimeDiagnosis {
 	case RuntimeStatusApplyFailed, RuntimeStatusBlocked:
 		return RuntimeAwaitingCleanup
 	}
+	if op.Status == RuntimeStatusFailed && op.ErrorClass == ErrorClassNeedsOperator {
+		// The runtime could not verify identity or state; more retries of the
+		// same intent would guess. Report it before the retry threshold.
+		return RuntimeNeedsRecovery
+	}
 	if op.Retry >= ReleaseRetryAttention {
 		return RuntimeNeedsRecovery
 	}

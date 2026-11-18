@@ -32,7 +32,7 @@ func (s *memoryRuntimeOperationStore) Ensure(context.Context, string, int, Runti
 func (s *memoryRuntimeOperationStore) Load(context.Context, string) (RuntimeOperation, error) {
 	return s.op, nil
 }
-func (s *memoryRuntimeOperationStore) Transition(_ context.Context, op RuntimeOperation, to RuntimeOperationStatus, ref, msg string) error {
+func (s *memoryRuntimeOperationStore) Transition(_ context.Context, op RuntimeOperation, to RuntimeOperationStatus, ref, msg, class string) error {
 	if s.fail {
 		return errors.New("database unavailable")
 	}

@@ -49,6 +49,7 @@ type OperationObservation struct {
 	State          OperationState
 	InputsRequired bool
 	ErrorCode      string
+	ErrorClass     string
 	Error          string
 }
 
@@ -94,13 +95,72 @@ type ApplyRuntime interface {
 	ObserveApply(context.Context, string, string, string) (OperationObservation, error)
 }
 
-// Error codes explain a failure; none authorizes release or automatic replay.
-// Persist only this small vocabulary, never provider error text or unknown data.
+// Runtime error classes are the behavior contract. See docs/boundaries.md.
+const (
+	ErrorClassRetryable     = "retryable"
+	ErrorClassTerminal      = "terminal"
+	ErrorClassUnknown       = "unknown"
+	ErrorClassNeedsOperator = "needs_operator"
+)
+
+// errorClassByCode mirrors the runtime contract for workers that predate the
+// error_class field. Diagnosis only; it never authorizes a retry or release.
+var errorClassByCode = map[string]string{
+	"action_uncertain":              ErrorClassUnknown,
+	"observation_unknown":           ErrorClassUnknown,
+	"deadline_exceeded":             ErrorClassUnknown,
+	"convergence_deadline_exceeded": ErrorClassUnknown,
+	"lease_expired":                 ErrorClassUnknown,
+	"state_missing":                 ErrorClassNeedsOperator,
+	"state_conflict":                ErrorClassNeedsOperator,
+	"plan_stale":                    ErrorClassNeedsOperator,
+	"unsupported":                   ErrorClassTerminal,
+	"cancelled":                     ErrorClassTerminal,
+	"operation_failed":              ErrorClassTerminal,
+}
+
+// runtimeFailureCode keeps the runtime's diagnostic code as a bounded opaque
+// value. A code this controller does not know is still a failure of unknown
+// outcome; it is never mapped to success or to evidence of absence.
 func runtimeFailureCode(observed OperationObservation) string {
-	switch observed.ErrorCode {
-	case "observation_unknown", "action_uncertain", "plan_stale", "state_missing", "state_conflict", "unsupported", "deadline_exceeded", "lease_expired", "cancelled", "operation_failed":
+	if validDiagnosticCode(observed.ErrorCode) {
 		return observed.ErrorCode
-	default:
-		return "operation_failed"
 	}
+	return "operation_failed"
+}
+
+// runtimeErrorClass prefers the class the runtime declared. Without one, it
+// falls back to the contract table so a worker that predates the field is
+// classified the same way.
+func runtimeErrorClass(observed OperationObservation) string {
+	if validErrorClass(observed.ErrorClass) {
+		return observed.ErrorClass
+	}
+	if class, ok := errorClassByCode[observed.ErrorCode]; ok {
+		return class
+	}
+	if observed.ErrorCode == "" {
+		return ""
+	}
+	return ErrorClassUnknown
+}
+
+func validErrorClass(class string) bool {
+	switch class {
+	case ErrorClassRetryable, ErrorClassTerminal, ErrorClassUnknown, ErrorClassNeedsOperator:
+		return true
+	}
+	return false
+}
+
+func validDiagnosticCode(code string) bool {
+	if len(code) == 0 || len(code) > 64 {
+		return false
+	}
+	for _, c := range code {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
 }

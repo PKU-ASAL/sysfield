@@ -34,6 +34,7 @@ var migrationChecksums = map[string]string{
 	"036_objective_adjustments.sql":         "2f4b2262d885d6f91df68eeca32e5624d9a3a35576781b64420ddd850a228d76",
 	"037_runtime_placements.sql":            "ad9c1a2caa509ec3179117146e17b8e793e084310b6cf8d06e1e51e694f16bde",
 	"038_release_retries.sql":               "7e412f63df0ba234a1beb26229da1b7791ad87c81e4e5efc449c7c0e2c5d9582",
+	"039_runtime_error_class.sql":           "76f83675b6f3f85218f66137a3ca17bd5912da110250323749b1c5eeb8283412",
 	"035_adjusted_scores.sql":               "7a34ce8464cbe65673b48ec3b9b8a87765391e62b847d33cd8ae598b91fba9e9",
 	"034_service_credential_audit.sql":      "175ea7cbab738df28727d67bc120773c371fd3378538ee8c403ca4e6003e67d6",
 	"033_locked_flag_scoring.sql":           "83f3bc755f525c5c849f3c28e425eaa14571d5ca01054a3f67c334e7c9cf7d44",
