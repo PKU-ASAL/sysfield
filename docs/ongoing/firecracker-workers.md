@@ -11,7 +11,7 @@
 | 部分 | 内容 | 状态 |
 | --- | --- | --- |
 | 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成 |
-| 套件 | `make e2e-multihost`：每个 worker 的就绪检查；一场比赛在 worker 上的放置、接入、观测归属、经控制面的观测读取与导出、清理 | 完成；用含 Sysbox #99 至 #104 的镜像重跑三次通过（2026-11-17），见[实施计划](runtime-implementation.md) |
+| 套件 | `make e2e-multihost`：每个 worker 的就绪检查；一场比赛在 worker 上的放置、接入、观测归属、经控制面的观测读取与导出、清理 | 完成 |
 | 全流程验收 | flag、A/B 榜、重置、接入撤销、归档与清理库存 | 完成：套件的第三个用例要求整次运行的证据通过 `assess` |
 | 失败场景 | `make e2e-multihost-failures`：worker 上首次 Apply 失败后重建、应急销毁后控制面继续 | 完成，通过一次 |
 
@@ -44,7 +44,7 @@
 - 一场比赛运行在 worker 上：队伍数等于各 worker 的 vCPU 总数，使每个 worker 都承载环境；环境容器只出现在 Sysbox 报告的 worker 上；每队的接入包指向该 worker 的网关，握手后访问自己的环境成功、访问另一队的环境失败；每个 worker 上各有一队经隧道读出 flag 并提交，错误的、重复的、别队的 flag 不得分，A 榜只有解出的队有分；发布方凭据提交一条扣分指令后 B 榜对该队生效而 A 榜不变；每个环境的事件只提交到所在 worker 的归档，经控制面导出的内容与该归档一致；一支队伍自助重置后进入新一代，旧一代从所在 worker 上消失，旧接入包不再能握手，旧 flag 不得分且同一记分点不重复得分；归档后五项清理不变量成立，worker 上没有残留的环境网络。
 - 这次运行被接受：`evidence.json` 里八项 worker 检查和十项平台检查全部为 `passed`。
 
-最近一次通过的真实运行见[实施计划](runtime-implementation.md)的实测一节；每次运行的 `evidence.json` 留在运行目录里，以非 root 用户执行，约 7 分钟。
+最近一次通过的真实运行见[实施计划](runtime-implementation.md#2-验证到什么程度)；每次运行的 `evidence.json` 留在运行目录里，以非 root 用户执行，约 7 分钟。
 
 套件用 `scripts/worker_bundle.py` 生成的 worker 包部署 guest，包内只有初始化工具、worker 栈和配置，worker 不再需要仓库 checkout。
 
