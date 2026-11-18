@@ -12,7 +12,8 @@
 | --- | --- | --- |
 | 底座 | 真实 Firecracker provider、guest 模板、worker 内核、静态核查 | 完成 |
 | 套件 | `make e2e-multihost`：每个 worker 的就绪检查；一场比赛在 worker 上的放置、接入、观测归属、经控制面的观测读取与导出、清理 | 完成；用含 Sysbox #99 至 #104 的镜像重跑三次通过（2026-11-17），见[实施计划](runtime-implementation.md) |
-| 全流程验收 | flag、A/B 榜、重置、接入撤销、归档与清理库存，以及失败场景 | 未开始，见实施计划 F3 |
+| 全流程验收 | flag、A/B 榜、重置、接入撤销、归档与清理库存 | 完成：套件的第三个用例要求整次运行的证据通过 `assess` |
+| 失败场景 | worker 上首次 Apply 失败后重建、应急销毁后控制面继续 | 未开始，见实施计划 F3 |
 
 架构与实施顺序不在本文：见[运行架构](runtime-architecture.md)与[实施计划](runtime-implementation.md)。
 
@@ -40,9 +41,10 @@
 `make e2e-multihost` 读取私有的 lab 描述（制品摘要、管理桥、每个 worker 的地址与 TAP），启动 guest，按[多宿主运行](../distributed-runtime.md#worker-宿主)的运维步骤加入 worker，然后运行两个测试：
 
 - 每个 worker 就绪：是独立的 KVM guest 而不是容器；根盘和观测盘各写入 1 GiB 并清空页缓存后内核无故障；worker 栈的九个服务在运行；agent 在线且宿主签名的库存被接受；控制面能读到它的子网库存和网关健康；观测源就绪。
-- 一场比赛运行在 worker 上：队伍数等于各 worker 的 vCPU 总数，使每个 worker 都承载环境；环境容器只出现在 Sysbox 报告的 worker 上；每队的接入包指向该 worker 的网关，握手后访问自己的环境成功、访问另一队的环境失败；每个环境的事件只提交到所在 worker 的归档；归档后现有的五项清理不变量成立，worker 上没有残留的环境容器和网络。
+- 一场比赛运行在 worker 上：队伍数等于各 worker 的 vCPU 总数，使每个 worker 都承载环境；环境容器只出现在 Sysbox 报告的 worker 上；每队的接入包指向该 worker 的网关，握手后访问自己的环境成功、访问另一队的环境失败；每个 worker 上各有一队经隧道读出 flag 并提交，错误的、重复的、别队的 flag 不得分，A 榜只有解出的队有分；发布方凭据提交一条扣分指令后 B 榜对该队生效而 A 榜不变；每个环境的事件只提交到所在 worker 的归档，经控制面导出的内容与该归档一致；一支队伍自助重置后进入新一代，旧一代从所在 worker 上消失，旧接入包不再能握手，旧 flag 不得分且同一记分点不重复得分；归档后五项清理不变量成立，worker 上没有残留的环境网络。
+- 这次运行被接受：`evidence.json` 里八项 worker 检查和十项平台检查全部为 `passed`。
 
-最近一次通过的真实运行是 `e2e-worker-3c7cfcc0600c`（两个 worker 各带一套 Sysbox，四个环境，每个 worker 两个），用时约 6 分钟，以非 root 用户执行。运行目录中的 `evidence.json` 按 worker 记录了 `multihost_acceptance.py` 清单里的八项检查，以及观测读取与导出两项平台检查。
+最近一次通过的真实运行见[实施计划](runtime-implementation.md)的实测一节；每次运行的 `evidence.json` 留在运行目录里，以非 root 用户执行，约 7 分钟。
 
 套件用 `scripts/worker_bundle.py` 生成的 worker 包部署 guest，包内只有初始化工具、worker 栈和配置，worker 不再需要仓库 checkout。
 
