@@ -1,5 +1,12 @@
 # 重要变化
 
+## 未发布：命令行清点与 Destroy 共用一套宿主清点（Sysbox #108）
+
+- `sysbox gc` 与 `gc plan` 不再自己列 Docker 容器、解析 `virsh` 域 XML、遍历 Firecracker manifest，改读 provider 的 `OwnedInventory`，与 Destroy 收尾同一个实现。拓扑用过的 provider 必须已注册且必须作答，否则拒绝扫描，不再给出残缺候选。
+- 清点范围由 provider 的类型声明（`GCCandidateInventory`）：Docker、libvirt、Firecracker 提供候选；隔离网络没有候选种类，仍由 Destroy 释放。
+- 未被生命周期引用点名的对象才成为候选，resource UID 与 external ID 双重保护保留。计划与预览新增 `coverage`：按 provider × owner 记录看到多少对象、哪些 provider 未被询问及原因。
+- 这是 Sysbox 侧的变化，sysfield 行为不变；命令行的清点只有单元与 CI 验证，真实 Docker/libvirt/Firecracker 对象上没有跑过。
+
 ## 未发布：core 与 app 不再使用运行时的用词
 
 - 执行宿主的字段与网关解析改称 worker（`Worker`、`ForWorker`）；原来叫 `AgentID`、`ForAgent`。
