@@ -25,15 +25,15 @@
 
 ## 2. 验证到什么程度
 
-当前验收镜像由 Sysbox `c530cadc` 构建。
+当前验收镜像由 Sysbox `62295506` 构建。
 
 | 套件 | 覆盖 | 结果 |
 | --- | --- | --- |
-| Sysbox `make test-incident-e2e` | API、Agent、host-supervisor 与真实 Docker 在一个进程内：Apply 中途失败、授权核对不应答、Apply 中重启 supervisor、Destroy 删不掉对象、Apply 在自检期间被取消 | 五幕在 `-race` 下三轮通过；每幕在对应修复回退时失败 |
-| `make e2e-failure-recovery` | 单机真实栈：首次 Apply 失败后重建、Apply 中杀掉 host-supervisor、重置时旧代释放失败一次 | 在 `81d878f8` 上通过两次 |
-| `make e2e-offensive-full` | 单机全流程，含一次自助重置 | 在 `81d878f8` 上通过一次 |
-| `make e2e-multihost` | 两个 Firecracker worker 上的一整场比赛，证据须通过 `multihost_acceptance.assess` | 在 `c530cadc` 上通过一次（`e2e-worker-b0b6af435f70`） |
-| `make e2e-multihost-failures` | worker 上首次 Apply 失败后重建；释放失败后在 worker 上应急销毁 | 在 `c530cadc` 上通过一次；去掉“已释放即继续”的判断时第二幕失败 |
+| Sysbox `make test-incident-e2e` | API、Agent、host-supervisor 与真实 Docker 在一个进程内：Apply 中途失败、授权核对不应答、Apply 中重启 supervisor、Destroy 删不掉对象、Apply 在自检期间被取消 | 五幕在 `-race` 下三轮通过；每幕在对应修复回退时失败；`62295506` 上五幕再次通过 |
+| `make e2e-failure-recovery` | 单机真实栈：首次 Apply 失败后重建、Apply 中杀掉 host-supervisor、重置时旧代释放失败一次 | 在 `81d878f8` 上通过两次；`62295506` 上 3 passed |
+| `make e2e-offensive-full` | 单机全流程，含一次自助重置 | 在 `81d878f8` 上通过一次；未在 `62295506` 上重跑 |
+| `make e2e-multihost` | 两个 Firecracker worker 上的一整场比赛，证据须通过 `multihost_acceptance.assess` | 在 `c530cadc` 上通过一次（`e2e-worker-b0b6af435f70`）；`62295506` 上 3 passed |
+| `make e2e-multihost-failures` | worker 上首次 Apply 失败后重建；释放失败后在 worker 上应急销毁 | 在 `c530cadc` 上通过一次；去掉“已释放即继续”的判断时第二幕失败；`62295506` 上 1 passed |
 
 这些结果的边界：
 
