@@ -160,17 +160,20 @@ def observer_ring(admin, campaign_id: str, team_ids: list[str]) -> dict[str, str
 
 def wait_assignment_ready(client, assignment_id: str, timeout: float = 900.0) -> None:
     deadline = time.monotonic() + timeout
+    last = "not listed"
     while True:
         for assignment in client.get("/v1/contestant/me").get("assignments", []):
             if assignment.get("assignment_id") != assignment_id:
                 continue
+            last = (f"phase={assignment.get('phase')} outcome={assignment.get('outcome')} "
+                    f"failure={assignment.get('failure_message') or ''}")
             if assignment.get("outcome") == "ready":
                 return
             if assignment.get("outcome") == "failed":
-                raise RuntimeError(f"{assignment_id} failed: {assignment.get('failure_message') or ''}")
+                raise RuntimeError(f"{assignment_id} failed: {last}")
             break
         if time.monotonic() >= deadline:
-            raise RuntimeError(f"timed out waiting for {assignment_id}")
+            raise RuntimeError(f"timed out waiting for {assignment_id}: {last}")
         time.sleep(1.0)
 
 
