@@ -44,6 +44,8 @@ E2E_WORKER_LAB=/data01/sysfield-worker-e2e/worker-lab.json \
 DEEPSEEK_API_KEY=<key> make e2e-multihost-deploy
 ```
 
+仓库根存在 `.env.dsh` 时，目标会自动加载其中的 `DEEPSEEK_API_KEY`/`LLM_API_KEY` 与 base URL；也可以显式导出环境变量。
+
 必须在空闲、隔离的宿主上串行运行；不需要 root。运行前检查 `/proc/pressure/io` 与 worker 磁盘占用。
 
 ## 风险与边界

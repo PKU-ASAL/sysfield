@@ -278,7 +278,8 @@ e2e-multihost-deploy: ## 部署级验收：2 worker × 3 道 L1/L2 × 3 队，he
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
 	@docker image inspect sysfield-dsh-headless:test >/dev/null 2>&1 || { echo 'Build sysfield-dsh-headless:test: docker build --network host --target headless -f deploy/tools/dsh/Dockerfile .' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_multihost_deploy.py -v
+	@set -eu; if [ -f .env.dsh ]; then set -a; . ./.env.dsh; set +a; fi; \
+	  SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_multihost_deploy.py -v
 
 e2e-multihost-failures: ## 多宿主失败场景：worker 上首次 Apply 失败后重建、释放失败后在 worker 上应急销毁（条件同 e2e-multihost）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
