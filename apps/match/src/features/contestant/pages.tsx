@@ -1,5 +1,6 @@
 import { UserError } from "../../lib/errors";
 import { ResetRequests } from "../environments/reset-requests";
+import { EnvironmentStatus } from "./environment-status";
 import { LockedChallenge, releaseMessage } from "./release-status";
 import { SubmissionStatus } from "./submission-status";
 import { AgentCredentials } from "./agent-credentials";
@@ -451,11 +452,7 @@ function Task({
                 {accessUnavailable}
               </p>
             )}
-            {assignment.active && assignment.phase !== "ready" && (
-              <p className="text-sm text-muted-foreground">
-                环境尚未就绪，状态会自动更新。
-              </p>
-            )}
+            <EnvironmentStatus assignment={assignment} />
             {error && <Failure error={error} />}
           </CardContent>
           <CardFooter className="flex flex-col items-stretch gap-3">
