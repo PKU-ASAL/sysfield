@@ -388,7 +388,7 @@ func TestFailedApplyCleanupChoosesGenerationBeforeSuspension(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store, journal, runtime, loop, a := newDurableFlow(t)
 			name := topologyNameFor(t, a)
-			old, err := journal.EnsureApply(context.Background(), a.ID, 0, name, 1, a.SysboxRevision, reconcile.ApplyInputDigest(nil), a.ReadyDeadlineAt)
+			old, err := journal.EnsureApply(context.Background(), a.ID, 0, name, 1, a.RuntimeRevision, reconcile.ApplyInputDigest(nil), a.ReadyDeadlineAt)
 			if err != nil {
 				t.Fatal(err)
 			}

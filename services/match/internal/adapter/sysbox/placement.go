@@ -37,11 +37,18 @@ func (c *Client) GetPlacement(ctx context.Context, topologyName string) (access.
 	if err != nil {
 		return access.TopologyPlacement{}, fmt.Errorf("sysbox: get placement %s: parse bound_at: %w", topologyName, err)
 	}
-	return access.TopologyPlacement{
-		SchemaVersion: wire.SchemaVersion, Topology: wire.Topology, AgentID: wire.AgentID,
-		Protocol: wire.Protocol, BoundAt: boundAt,
-	}, nil
+	if wire.SchemaVersion != placementSchemaVersion || wire.Protocol != placementProtocol {
+		return access.TopologyPlacement{}, fmt.Errorf("sysbox: get placement %s: unsupported placement projection (schema %d, protocol %q)", topologyName, wire.SchemaVersion, wire.Protocol)
+	}
+	return access.TopologyPlacement{Topology: wire.Topology, Worker: wire.AgentID, Protocol: wire.Protocol, BoundAt: boundAt}, nil
 }
+
+// The placement projection this adapter understands. The protocol name is
+// also what the control plane records with a placement it decided itself.
+const (
+	placementSchemaVersion = 1
+	placementProtocol      = "agent.v1"
+)
 
 type placementWire struct {
 	SchemaVersion int    `json:"schema_version"`

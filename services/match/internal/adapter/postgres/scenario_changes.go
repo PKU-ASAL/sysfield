@@ -193,7 +193,7 @@ func (s *CampaignRepository) ImportScenarios(ctx context.Context, in buildcampai
 		if err != nil {
 			return out, err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,sysbox_revision,canary_variable,topology_name,inputs_digest,ready_deadline_at,active,runtime_identity,progress_root) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,$11)`, a.ID, a.CampaignID, red, a.ScenarioRevisionID, a.SysboxRevision, flags, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.RuntimeIdentity, root)
+		_, err = tx.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,sysbox_revision,canary_variable,topology_name,inputs_digest,ready_deadline_at,active,runtime_identity,progress_root) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,$11)`, a.ID, a.CampaignID, red, a.ScenarioRevisionID, a.RuntimeRevision, flags, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.RuntimeIdentity, root)
 		if err != nil {
 			return out, err
 		}

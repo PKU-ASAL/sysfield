@@ -29,15 +29,15 @@ func (u *UseCase) grantGateway(ctx context.Context, topology string, generation 
 		return Gateway{}, TopologyPlacement{}, ErrPlacementUnavailable
 	}
 	placement, err := u.placements.GetPlacement(ctx, topology)
-	if err != nil || placement.SchemaVersion != 1 || placement.Topology != topology || placement.AgentID == "" || placement.Protocol != "agent.v1" || placement.BoundAt.IsZero() {
+	if err != nil || placement.Topology != topology || placement.Worker == "" || placement.Protocol == "" || placement.BoundAt.IsZero() {
 		return Gateway{}, placement, fmt.Errorf("%w: invalid placement for %s: %v", ErrPlacementUnavailable, topology, err)
 	}
-	gateway, err := u.gateways.ForAgent(placement.AgentID)
+	gateway, err := u.gateways.ForWorker(placement.Worker)
 	if err != nil || gateway.ID == "" || gateway.ControlURL == "" || gateway.Dataplane == nil {
-		return Gateway{}, placement, fmt.Errorf("%w: gateway for %s: %v", ErrPlacementUnavailable, placement.AgentID, err)
+		return Gateway{}, placement, fmt.Errorf("%w: gateway for %s: %v", ErrPlacementUnavailable, placement.Worker, err)
 	}
 	err = u.placementStore.SavePlacement(ctx, coreaccess.TopologyPlacement{
-		Topology: topology, AgentID: placement.AgentID, Protocol: placement.Protocol,
+		Topology: topology, Worker: placement.Worker, Protocol: placement.Protocol,
 		GatewayID: gateway.ID, GatewayURL: gateway.ControlURL, Generation: generation,
 		BoundAt: placement.BoundAt, ObservedAt: u.clock.Now(),
 	})

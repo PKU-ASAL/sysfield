@@ -1,5 +1,12 @@
 # 重要变化
 
+## 未发布：core 与 app 不再使用运行时的用词
+
+- 执行宿主的字段与网关解析改称 worker（`Worker`、`ForWorker`）；原来叫 `AgentID`、`ForAgent`。
+- 赛题运行修订改称 `RuntimeRevision`（原 `SysboxRevision`）、`scenario.TopologyDirectoryPrefix`（原 `SysboxDirectoryPrefix`）。
+- 放置记录的 schema 版本与协议串的校验从 app 移到 `adapter/sysbox`；app 只要求字段齐全。
+- 数据库列名（`agent_id`、`sysbox_revision`）、放置协议串 `agent.v1`、运行日志状态 `resupply` 与赛题包里的 `sysbox/` 目录不变。`tests/architecture/vocabulary_test.go` 固定这条边界。
+
 这是按 Git 记录整理的历史摘要，不是完整发布日志，也不证明某个线上实例已升级或通过验收。旧设计、计划、评审和原始验收材料已从工作树移除；整理前基线为 `bebf8969`，可通过 `git show bebf8969:docs/archive/<历史路径>` 追溯。原有测试数字和限制只适用于当时基线。
 
 ## 未发布：现场事故的端到端重现

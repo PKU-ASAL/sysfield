@@ -56,7 +56,7 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 				CampaignID:         campaignID,
 				TeamID:             teamID,
 				ScenarioRevisionID: revisionID,
-				SysboxRevision:     "sha256:sysbox-rev",
+				RuntimeRevision:    "sha256:sysbox-rev",
 				CanaryFlags:        []campaign.FlagSpec{{Name: "flag"}},
 				TopologyName:       topologyName,
 				InputsDigest:       string(digest),
@@ -125,7 +125,7 @@ func TestCampaignStoreRecommitIsIdempotent(t *testing.T) {
 		Assignments: []buildcampaign.AssignmentCommit{{
 			Assignment: campaign.Assignment{
 				ID: assignmentID, CampaignID: campaignID, TeamID: teamID,
-				ScenarioRevisionID: revisionID, SysboxRevision: "sha256:sysbox-rev",
+				ScenarioRevisionID: revisionID, RuntimeRevision: "sha256:sysbox-rev",
 				CanaryFlags: []campaign.FlagSpec{{Name: "flag"}}, TopologyName: randomID(t, "cf"),
 				InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Minute),
 			},
@@ -171,7 +171,7 @@ func TestCampaignStoreSkipsCanaryRowWhenNoVariable(t *testing.T) {
 		Assignments: []buildcampaign.AssignmentCommit{{
 			Assignment: campaign.Assignment{
 				ID: assignmentID, CampaignID: campaignID, TeamID: teamID,
-				ScenarioRevisionID: revisionID, SysboxRevision: "sha256:sysbox-rev",
+				ScenarioRevisionID: revisionID, RuntimeRevision: "sha256:sysbox-rev",
 				CanaryFlags: nil, TopologyName: randomID(t, "cf"),
 				InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Minute),
 			},

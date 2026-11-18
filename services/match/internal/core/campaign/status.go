@@ -42,13 +42,13 @@ const (
 	PhaseFailed     Phase = "failed"
 	PhaseDestroying Phase = "destroying"
 	// PhaseDestroyed means the destroy completed: resources were released, but
-	// sysbox keeps the workspace and lifecycle metadata for audit and cleanup.
+	// the runtime keeps the workspace and lifecycle metadata for audit and cleanup.
 	// It is not ready, not converging, and not absent.
 	PhaseDestroyed Phase = "destroyed"
-	// PhaseGone is authoritative absence: sysbox has no workspace pointer, no
+	// PhaseGone is authoritative absence: the runtime has no workspace pointer, no
 	// committed state, no in-flight run and no placement.
 	PhaseGone Phase = "gone"
-	// PhaseUnknown means sysbox knows about the topology (for example a durable
+	// PhaseUnknown means the runtime knows about the topology (for example a durable
 	// placement) but has no local resource evidence for it. It is not absence
 	// and not a verdict: the reconciler waits for the deadline.
 	PhaseUnknown Phase = "unknown"
@@ -64,7 +64,7 @@ type Node struct {
 	State   string
 }
 
-// TopologyStatus is the observed half of the reconciler's input. Sysbox owns
+// TopologyStatus is the observed half of the reconciler's input. The runtime owns
 // every field; sysfield never writes one. Existence is expressed only by
 // Phase — PhaseGone is authoritative absence and every other phase means the
 // topology exists — and readiness only by Conditions. The raw workspace

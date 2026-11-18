@@ -60,7 +60,7 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 		if op.Status != RuntimeStatusSucceeded {
 			resolved, err := l.resolveAbsentRelease(ctx, op)
 			if err != nil {
-				// The intent stays journaled and is retried once sysbox is
+				// The intent stays journaled and is retried once the runtime is
 				// reachable again.
 				return err
 			}

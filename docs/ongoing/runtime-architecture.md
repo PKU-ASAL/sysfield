@@ -158,7 +158,7 @@ VM 进程不随 host-supervisor 退出。Firecracker 的销毁以 jail 的 cgrou
 | adapter | 协议与存储 | `sysbox`（每个 worker 一个客户端，`Fleet` 按放置路由）、`postgres`（运行日志、放置、重置、租约）、`wireguard`、`subnetinventory`、`observationlink` |
 | cmd | 装配 | `sysfield-match` |
 
-Sysbox 特有的用词只出现在 `adapter/sysbox`。core 和 app 使用自己的词：worker、拓扑、执行引用、阶段。
+Sysbox 特有的用词只出现在 `adapter/sysbox`。core 和 app 使用自己的词：worker、拓扑、运行修订、执行引用、阶段；`tests/architecture/vocabulary_test.go` 会拒绝 core 与 app 标识符里再出现 `Sysbox` 或 `AgentID`。赛题包的 `sysbox/` 目录与持久化列名属于格式边界，保留原拼写。
 
 ### 6.2 worker 与放置
 

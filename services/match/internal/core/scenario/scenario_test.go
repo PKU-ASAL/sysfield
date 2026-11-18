@@ -66,7 +66,7 @@ func TestValidateShapeRequiresANonEmptySysboxDirectory(t *testing.T) {
 
 			var shapeErr *scenario.ShapeError
 			require.True(t, errors.As(err, &shapeErr))
-			require.Contains(t, shapeErr.Missing, scenario.SysboxDirectoryPrefix)
+			require.Contains(t, shapeErr.Missing, scenario.TopologyDirectoryPrefix)
 		})
 	}
 }

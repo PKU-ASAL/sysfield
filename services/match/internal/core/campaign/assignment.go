@@ -21,7 +21,7 @@ const TopologyNamePrefix = "cf-"
 var identifierPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // ValidateIdentifier checks identifiers that are embedded in topology names,
-// URLs, and Docker/Sysbox resource names.
+// URLs, and Docker and runtime resource names.
 func ValidateIdentifier(value string) error {
 	if !identifierPattern.MatchString(value) {
 		return fmt.Errorf("invalid resource identifier %q", value)
@@ -96,10 +96,11 @@ type Assignment struct {
 	RedTeamID          string
 	BlueTeamID         string
 	ScenarioRevisionID string
-	// SysboxRevision is the sysbox-side revision digest that apply must target
-	// (the sysbox/ subtree's content address, returned by POST /v1/revisions).
-	// It differs from ScenarioRevisionID, which is the whole bundle's digest.
-	SysboxRevision string
+	// RuntimeRevision is the revision an apply must target: the content
+	// address of the bundle's topology project as the worker runtime published
+	// it. It differs from ScenarioRevisionID, which is the whole bundle's
+	// digest. Stored in the column sysbox_revision.
+	RuntimeRevision string
 	// CanaryFlags are the flags the scenario declared in canary.yaml. Each
 	// flag's Name is the sensitive HCL variable the plaintext is injected into
 	// (the key of apply's inputs map); Node and Value are the placement and
@@ -172,7 +173,7 @@ func DeriveAdversarialMatchID(campaignID, redTeamID, blueTeamID string) string {
 	return "match-" + hex.EncodeToString(sum[:])[:16]
 }
 
-// DeriveTopologyName builds the deterministic sysbox topology name for one
+// DeriveTopologyName builds the deterministic topology name for one
 // generation of one assignment. This name is the only mapping between an
 // assignment and its topology; no table records it.
 func DeriveTopologyName(campaignID, teamID, scenarioRevisionID string, generation int) (string, error) {

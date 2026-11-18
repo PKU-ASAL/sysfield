@@ -103,9 +103,8 @@ type AssignmentStore interface {
 	CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64, event Event) (ok bool, err error)
 }
 
-// TopologyObserver reads the observed half of Decide's input. It corresponds
-// to sysbox's GET /v1/topologies/{name} and GET /v1/topologies?prefix=,
-// described in api/sysbox.v1.yaml.
+// TopologyObserver reads the observed half of Decide's input from the
+// runtime: one topology by name, or all of them under a name prefix.
 type TopologyObserver interface {
 	// Observe returns the topology's current status, or nil if no topology
 	// with this name exists — precisely the shape

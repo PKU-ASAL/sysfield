@@ -100,7 +100,7 @@ func (s *AccessStore) ReserveLease(ctx context.Context, lease coreaccess.AccessL
 	}
 	lease.TunnelIP = fmt.Sprintf("100.64.0.%d", slot)
 	_, err = tx.Exec(ctx, `INSERT INTO access_leases(assignment_id,peer_id,granted_at,expires_at,tunnel_ip,generation,destination_cidrs,topology,agent_id,gateway_id,gateway_url,gateway_endpoint)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, lease.AssignmentID, lease.PeerID, lease.GrantedAt, lease.ExpiresAt, lease.TunnelIP, lease.Generation, lease.DestinationCIDRs, lease.Topology, lease.AgentID, lease.GatewayID, lease.GatewayURL, lease.GatewayEndpoint)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, lease.AssignmentID, lease.PeerID, lease.GrantedAt, lease.ExpiresAt, lease.TunnelIP, lease.Generation, lease.DestinationCIDRs, lease.Topology, lease.Worker, lease.GatewayID, lease.GatewayURL, lease.GatewayEndpoint)
 	if err != nil {
 		return lease, err
 	}

@@ -99,7 +99,7 @@ func (s *CampaignRepository) CreatePairing(ctx context.Context, in buildcampaign
 			return buildcampaign.PairingResult{}, err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,sysbox_revision,canary_variable,topology_name,inputs_digest,ready_deadline_at,active)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,LEAST((SELECT window_close_at FROM campaigns WHERE id=$2),$9),$10)`, a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision, flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active); err != nil {
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,LEAST((SELECT window_close_at FROM campaigns WHERE id=$2),$9),$10)`, a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.RuntimeRevision, flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active); err != nil {
 			return buildcampaign.PairingResult{}, fmt.Errorf("insert pairing environment: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO match_environments(match_id,campaign_id,assignment_id,scenario_revision_id,ordinal)

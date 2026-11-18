@@ -14,11 +14,11 @@ func TestRegistryPinsLeaseDestinationAndRetainsScopedAdapter(t *testing.T) {
 	require.NoError(t, err)
 	registry, err := NewRegistry(string(raw), nil)
 	require.NoError(t, err)
-	gateway, err := registry.ForAgent("worker-02")
+	gateway, err := registry.ForWorker("worker-02")
 	require.NoError(t, err)
 	_, ok := gateway.Dataplane.(appaccess.ScopedDataplane)
 	require.True(t, ok)
-	_, err = registry.ForAgent("unmapped")
+	_, err = registry.ForWorker("unmapped")
 	require.Error(t, err)
 	_, err = registry.ForLease("gw-02", "http://untrusted:49881")
 	require.Error(t, err)
@@ -40,7 +40,7 @@ func TestRegistryPinsLeaseDestinationAndRetainsScopedAdapter(t *testing.T) {
 }
 
 func TestRegistryRejectsInvalidAndAmbiguousConfiguration(t *testing.T) {
-	for _, variant := range []string{"empty", "token", "userinfo", "query", "fragment", "duplicate id", "duplicate agent"} {
+	for _, variant := range []string{"empty", "token", "userinfo", "query", "fragment", "duplicate id", "duplicate worker"} {
 		t.Run(variant, func(t *testing.T) {
 			cfg := GatewayConfig{ID: "gw", URL: "http://worker:49881", ControlToken: strings.Repeat("x", 32)}
 			switch variant {
@@ -60,7 +60,7 @@ func TestRegistryRejectsInvalidAndAmbiguousConfiguration(t *testing.T) {
 			if variant == "duplicate id" {
 				configs["other"] = cfg
 			}
-			if variant == "duplicate agent" {
+			if variant == "duplicate worker" {
 				other := cfg
 				other.ID = "other"
 				configs[" worker "] = other

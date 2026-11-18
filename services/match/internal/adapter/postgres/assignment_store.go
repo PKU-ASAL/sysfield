@@ -99,7 +99,7 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 	)
 
 	if err := row.Scan(
-		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
+		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.RuntimeRevision,
 		&canaryRaw, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
 		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible, &a.AdminArchived, &a.AdminPaused, &cleanupComplete, &cleanupTracked, &suspendPending, &a.IntentRevision, &a.SuspendRevision, &participants,
 	); err != nil {

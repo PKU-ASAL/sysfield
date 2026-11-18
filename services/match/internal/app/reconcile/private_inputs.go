@@ -6,7 +6,7 @@ import (
 )
 
 // RuntimeInputsProvider supplies administrator-owned inputs pinned to one
-// assignment and immutable Sysbox revision. Implementations must not log values.
+// assignment and immutable runtime revision. Implementations must not log values.
 type RuntimeInputsProvider interface {
 	Inputs(context.Context, string, string) (map[string]string, error)
 }
@@ -23,7 +23,7 @@ func (l *Loop) applyInputs(ctx context.Context, record AssignmentRecord, index i
 	if l.runtimeInputs == nil {
 		return inputs, nil
 	}
-	extra, err := l.runtimeInputs.Inputs(ctx, record.Assignment.ID, record.Assignment.SysboxRevision)
+	extra, err := l.runtimeInputs.Inputs(ctx, record.Assignment.ID, record.Assignment.RuntimeRevision)
 	if err != nil {
 		return nil, fmt.Errorf("private runtime inputs unavailable")
 	}

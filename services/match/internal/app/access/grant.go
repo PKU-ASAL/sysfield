@@ -190,7 +190,7 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 	// Persist the address before touching the data plane, so every possible peer is revocable.
 	lease, err := u.leases.ReserveLease(ctx, coreaccess.AccessLease{
 		AssignmentID: assignmentID, PeerID: profile.PeerPublicKey, Generation: assignment.Generation,
-		Topology: topologyName, AgentID: placement.AgentID, GatewayID: gateway.ID, GatewayURL: gateway.ControlURL, GatewayEndpoint: endpoint,
+		Topology: topologyName, Worker: placement.Worker, GatewayID: gateway.ID, GatewayURL: gateway.ControlURL, GatewayEndpoint: endpoint,
 		DestinationCIDRs: allowedIPs, GrantedAt: u.clock.Now(), ExpiresAt: c.WindowCloseAt, State: coreaccess.LeaseGranted,
 	})
 	if err != nil {

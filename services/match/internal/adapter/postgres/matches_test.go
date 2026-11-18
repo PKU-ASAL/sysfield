@@ -75,7 +75,7 @@ func TestAdversarialPairingCommitsItsSeatsAndEnvironmentsAtomically(t *testing.T
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='committed' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
-	a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: blue, ScenarioRevisionID: f.RevisionID, SysboxRevision: "bundle", TopologyName: randomID(t, "cf"), InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour)}
+	a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: blue, ScenarioRevisionID: f.RevisionID, RuntimeRevision: "bundle", TopologyName: randomID(t, "cf"), InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour)}
 	result, err := postgres.NewCampaignRepository(pool).CreatePairing(ctx, buildcampaign.PairingInput{CampaignID: f.CampaignID, RedTeamID: f.TeamID, BlueTeamID: blue}, []buildcampaign.AssignmentCommit{{Assignment: a}})
 	require.NoError(t, err)
 	require.Equal(t, []string{a.ID}, result.AssignmentIDs)
@@ -112,7 +112,7 @@ func TestAdversarialPairingsUseDistinctMatchesAndSharedRedCapacity(t *testing.T)
 	repo := postgres.NewCampaignRepository(pool)
 	var ids []string
 	for _, pairing := range []struct{ blue, revision string }{{blueA, f.RevisionID}, {blueB, secondRevision}} {
-		a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: pairing.blue, ScenarioRevisionID: pairing.revision, SysboxRevision: "bundle", TopologyName: randomID(t, "cf"), InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour)}
+		a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: pairing.blue, ScenarioRevisionID: pairing.revision, RuntimeRevision: "bundle", TopologyName: randomID(t, "cf"), InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour)}
 		result, err := repo.CreatePairing(ctx, buildcampaign.PairingInput{CampaignID: f.CampaignID, RedTeamID: f.TeamID, BlueTeamID: pairing.blue}, []buildcampaign.AssignmentCommit{{Assignment: a}})
 		require.NoError(t, err)
 		ids = append(ids, result.MatchID)
@@ -141,7 +141,7 @@ func TestAdversarialMatchCannotGainScenariosAfterCreation(t *testing.T) {
 	repo := postgres.NewCampaignRepository(pool)
 	input := buildcampaign.PairingInput{CampaignID: f.CampaignID, RedTeamID: f.TeamID, BlueTeamID: blue}
 	create := func(revision string) (buildcampaign.PairingResult, error) {
-		a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: blue, ScenarioRevisionID: revision, SysboxRevision: "bundle", TopologyName: randomID(t, "cf"), InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour)}
+		a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: blue, ScenarioRevisionID: revision, RuntimeRevision: "bundle", TopologyName: randomID(t, "cf"), InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour)}
 		return repo.CreatePairing(ctx, input, []buildcampaign.AssignmentCommit{{Assignment: a}})
 	}
 	first, err := create(f.RevisionID)

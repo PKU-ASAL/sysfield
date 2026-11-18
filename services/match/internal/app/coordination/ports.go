@@ -1,5 +1,5 @@
 // Package coordination owns application-level serialization around external
-// resource mutations. It intentionally knows nothing about Sysbox or storage.
+// resource mutations. It intentionally knows nothing about the runtime or storage.
 package coordination
 
 import "context"

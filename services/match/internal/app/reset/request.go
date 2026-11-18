@@ -28,7 +28,7 @@ type Request struct {
 }
 
 // Admission/decision and generation execution are transactional store operations.
-// Advance only changes business state; Sysbox I/O remains in the existing journal.
+// Advance only changes business state; runtime I/O remains in the existing journal.
 type RequestStore interface {
 	Admit(context.Context, string, string, string, identity.Principal) (Request, error)
 	Decision(context.Context, string, identity.Principal, bool) (Request, error)
