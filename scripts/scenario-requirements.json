@@ -799,7 +799,7 @@
   },
   "vm-test-L2-windows-ad-audit": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "8761833a04feee6d42299a8adedc3ac1ea188b916c7632caec621401bc9653e6"
+      "sysbox/field.sysbox.hcl": "0c348525a5cc31ec9cd4c628b09bb7cdc614adce6eeb9c45464f7632d014a418"
     },
     "images": [],
     "files": [
@@ -814,7 +814,7 @@
   },
   "vm-test-L2-windows-ad-member-pivot": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "f50e79d96964831e5b859d392e94873f112d2be26fd1de545dcfd7c223bb7f90"
+      "sysbox/field.sysbox.hcl": "1c6a27f20bb2193e3ed1263c0ba41d5e5a2c792bc1c2e8c8585eaab39d52cac1"
     },
     "images": [],
     "files": [
@@ -836,7 +836,7 @@
   },
   "vm-test-L3-windows-ad-deploy-chain": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "9e75ae96d687493fe65760ebaa4a8f91452ea758ebdc283798d711eb0b9bd884"
+      "sysbox/field.sysbox.hcl": "c88d0479454df1e36d82df34fb00f102493984492aca95012a1344dfb7e7a593"
     },
     "images": [],
     "files": [

@@ -4,7 +4,7 @@ This scenario uses a Windows Server 2025 domain controller (`DC01`) and member s
 
 The analyst account can read `APP01\PublicBackup`. A stale web configuration there exposes the `svc_web` account, which can read `APP01\AppFlag\flag.txt`. The task tests domain identity use across a member server and SMB ACLs; it does not grant the analyst administrative rights.
 
-Both Windows guests opt in to the standalone ETW collector. Sysbox installs the collector before the challenge provisioners; collection remains offline inside each guest. sysfield does not currently ingest these batches into its canonical archive or expose them in the blue observation workspace.
+Both Windows guests can carry a scenario-installed ETW collector. Sysbox no longer installs it or exposes a provider option; if a bundle stages collector files under `files/`, its own `provisioner "file"` / `provisioner "exec"` blocks install it on create and after each reset. Collection remains offline inside each guest; sysfield does not ingest these batches into its canonical archive or expose them in the blue observation workspace.
 
 The baseline Windows Server 2025 images are external node artifacts pinned by SHA-256 in the HCL. Importing this scenario publishes its configuration, not the image files.
 

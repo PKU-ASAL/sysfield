@@ -15,7 +15,7 @@ SCENARIOS = {
 }
 
 
-def test_windows_domain_bundles_publish_and_enable_etw_for_every_guest():
+def test_windows_domain_bundles_drop_removed_observer_options_and_document_collector():
     for short_name, (directory, node_count) in SCENARIOS.items():
         assert lib.SCENARIOS[short_name] == directory
         bundle = ROOT / "campaigns" / "scenarios" / directory
@@ -26,7 +26,11 @@ def test_windows_domain_bundles_publish_and_enable_etw_for_every_guest():
         hcl = base64.b64decode(files["sysbox/field.sysbox.hcl"]).decode()
         providers = re.findall(r'provider "libvirt"\s*\{([^}]*)\}', hcl, re.DOTALL)
         assert len(providers) == node_count
-        assert all(re.search(r"\bwindows_etw\s*=\s*true\b", block) for block in providers)
+        # Collector installation is scenario content now; the removed provider
+        # options must not reappear or decoding rejects the HCL.
+        assert not re.search(r"\bwindows_etw\b|\bsysarmor\b|observation_source", hcl)
+        readme = (bundle / "README.md").read_text(encoding="utf-8")
+        assert "采集器" in readme and "provisioner" in readme
         assert len(re.findall(r'resource "sysbox_node"\s+"', hcl)) == node_count
 
 
