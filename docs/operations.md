@@ -174,7 +174,7 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 
 资源意图以数据库 journal 为准。未知受理不能换 key 重试；资源释放必须同时有运行完成与权威库存为空的证据。
 
-管理员可用 `GET /v1/assignments/{assignment_id}/runtime` 查看一个环境在运行层的位置：每一代的拓扑名、所在 worker、最新一条运行日志（意图、状态、Run ID、错误码、尝试次数、已失败的重试次数）和诊断。它只读控制面自己的记录，不访问 worker。重置或清理迟迟不推进时，看最旧的一个诊断不是 `settled` 的代：
+管理端环境详情页的“运行位置”，或 `GET /v1/assignments/{assignment_id}/runtime`，给出一个环境在运行层的位置：每一代的拓扑名、所在 worker、最新一条运行日志（意图、状态、Run ID、错误码、尝试次数、已失败的重试次数）和诊断。它只读控制面自己的记录，不访问 worker。重置或清理迟迟不推进时，看最旧的一个诊断不是 `settled` 的代：
 
 | 诊断 | 含义 | 处置 |
 | --- | --- | --- |

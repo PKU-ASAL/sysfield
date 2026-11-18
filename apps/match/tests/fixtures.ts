@@ -107,6 +107,12 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
       body = { assignments, ready_count: 1, failed_count: 0 };
     else if (path.endsWith("/matches")) body = { matches: [] };
     else if (path.endsWith("/reset-requests")) body = { requests: [] };
+    else if (/^\/v1\/assignments\/[^/]+\/runtime$/.test(path))
+      body = {
+        assignment_id: path.split("/")[3],
+        generation: 0,
+        generations: [],
+      };
     else if (path.endsWith("/teams/import/preview"))
       body = {
         rows: [
