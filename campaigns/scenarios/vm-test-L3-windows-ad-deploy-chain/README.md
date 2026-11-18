@@ -11,3 +11,17 @@ APP01 的配置备份通过 HTTP 提供，因为当前 Windows Server 基线下�
 两个 Windows Server 2025 基线是节点上的外部制品，HCL 固定了它们的 SHA-256；导入赛题 bundle 不会上传镜像文件。
 
 初始化检查从不重启的 DC01 轮询 APP HTTP 与 OPS SMB 端点，避免域加入重启打断检查；这不代替 OPS→APP 的真实攻击链验收。
+
+## Guest collector installation (migration note)
+
+Sysbox removed the `windows_etw` provider option and no longer reports an
+`observation_source` field; this scenario no longer opts in. If the scenario
+needs the standalone Windows ETW collector, ship its artifacts inside the
+bundle (for example `files/collector/`) and install them with node
+`provisioner "file"` / `provisioner "exec"` blocks. File sources resolve
+relative to the bundle root, and the steps run on create and after every reset.
+
+The exact blocks, and how to test the result (apply, verify the collector
+service or ETW session with a root check, reset and verify again, confirm
+`/v1/topologies/{name}/nodes` has no `observation_source`), are in
+[`docs/scenarios.md`](../../../../docs/scenarios.md) under "Guest 采集器安装".

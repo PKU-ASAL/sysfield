@@ -65,6 +65,44 @@ contestant_observation: assignment
 
 发布 revision 不创建比赛环境。Campaign YAML 使用仓库模板短名，CLI 发布对应 bundle 后使用返回的 revision 建赛；管理员创建 Offensive 队伍或 Adversarial Match 后，平台才创建对应的 Assignment 环境。
 
+## Guest 采集器安装
+
+Sysbox 已移除 `sysarmor` 与 `windows_etw` provider 选项，也不再在 `/v1/topologies/{name}/nodes` 返回 `observation_source`；采集器安装属于赛题内容。仍在 HCL 中使用这两个字段的赛题会被解码拒绝。
+
+把采集器制品放进 bundle（例如 `files/collector/`），用节点的 `provisioner "file"` / `provisioner "exec"` 安装。`file` 的 `source` 相对物化后的 topology 目录（bundle 根）解析，不要写宿主绝对路径；provisioner 在创建和每次 reset 后都会重跑。
+
+```hcl
+resource "sysbox_node" "dc01" {
+  # ...
+  provisioner "exec" {
+    program = "powershell.exe"
+    args    = ["-NoProfile", "-NonInteractive", "-Command", "New-Item -ItemType Directory -Force -Path 'C:\\ProgramData\\Collector\\Stage' | Out-Null"]
+    shell   = "none"
+  }
+  provisioner "file" {
+    source      = "files/collector/collector.zip"
+    destination = "C:/ProgramData/Collector/Stage/collector.zip"
+  }
+  provisioner "file" {
+    source      = "files/collector/install.ps1"
+    destination = "C:/ProgramData/Collector/Stage/install.ps1"
+  }
+  provisioner "exec" {
+    program = "powershell.exe"
+    args    = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "C:/ProgramData/Collector/Stage/install.ps1", "-Archive", "C:/ProgramData/Collector/Stage/collector.zip"]
+    shell   = "none"
+  }
+}
+```
+
+测试方式：
+
+1. 导入/预检：bundle 中不再出现 `windows_etw`/`sysarmor`，`files/collector/` 存在且相对路径正确。
+2. apply 后用一条 root check 在 guest 内确认采集器服务或 ETW 会话存在。
+3. reset 后再次确认（provisioner 重跑），并确认旧代接入失效。
+4. `GET /v1/topologies/{name}/nodes` 不再包含 `observation_source`。
+5. 观测是否进入归档由 Tetragon 与观测链路独立验证，节点字段不再是依据。
+
 ## 验收
 
 发布前验证实际运行中的 flag 注入、服务健康、观测归档和环境清理。镜像或 VM 制品必须能在目标宿主取得。
