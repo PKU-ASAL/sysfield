@@ -108,3 +108,9 @@ reset/restore 沿用现有进度对应的比例与版本；fresh 的旧成绩按
 
 管理员和服务读取可查看 objective 扣减状态；参赛者只查看授权成绩明细，不返回内部 objective 扣减管理记录。列表显示计算时间、基数观察时间及 pending/stale/no_instruction 状态。它们不证明外部检测完整，
 缺少指令不等于检测正常。B 查询在一致数据库快照中汇总环境结果，不修改 A 奖励。
+
+## 榜单快照 HTTP 入口
+
+管理员 A 榜使用 `GET /v1/scoreboard/snapshot?campaign_id={campaign_id}`，B 榜使用 `GET /v1/b-score/snapshot?campaign_id={campaign_id}`。B 榜必须提供非空 campaign_id，缺失返回 400；不再提供比赛嵌套的旧快照路径。B 榜保留原有参与者和受限服务授权，所有请求仍由后端核对范围。
+
+选手使用 `/v1/contestant/scoreboard/snapshot` 和 `/v1/contestant/b-score/snapshot`，比赛身份来自当前会话。B 榜 `after`、`limit` 分页参数与返回结构不变；`config`、`targets` 仍位于 `/v1/campaigns/{campaign_id}/b-score/` 下。

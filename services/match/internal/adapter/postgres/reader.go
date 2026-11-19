@@ -188,30 +188,6 @@ COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JO
 	return out, nil
 }
 
-// GetAssignmentByTriple returns the single assignment a team owns for one
-// scenario revision within a campaign, or query.ErrNotFound. The triple is unique:
-// DeriveAssignmentID derives the primary key from exactly these three inputs,
-// so a duplicate can never exist.
-func (r *AssignmentRepository) GetAssignmentByTriple(ctx context.Context, campaignID, teamID, revisionID string) (assignmentquery.Assignment, error) {
-	row, err := scanAssignmentRow(r.pool.QueryRow(ctx, `
-		SELECT `+readAssignmentColumns+`
-		FROM assignments
-		WHERE campaign_id = $1 AND team_id = $2 AND revision_id = $3 AND retired_at IS NULL
-	`, campaignID, teamID, revisionID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return assignmentquery.Assignment{}, query.ErrNotFound
-	}
-	if err != nil {
-		return assignmentquery.Assignment{}, fmt.Errorf("postgres: get assignment for team %s scenario %s: %w", teamID, revisionID, err)
-	}
-	decisions, err := readReleases(ctx, r.pool, []string{row.Assignment.ID})
-	if err != nil {
-		return assignmentquery.Assignment{}, err
-	}
-	row.Release = decisions[row.Assignment.ID]
-	return row, nil
-}
-
 func scanAssignmentRow(row rowScanner) (assignmentquery.Assignment, error) {
 	var (
 		a                     campaign.Assignment

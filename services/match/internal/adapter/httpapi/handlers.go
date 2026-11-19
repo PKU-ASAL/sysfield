@@ -111,35 +111,6 @@ func (s *Server) handleListAssignmentsForTeam(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// handleGetAssignmentByTriple returns the single assignment one team owns for
-// one scenario revision within a campaign. It is the access layer's key: given
-// "team X, scenario Y", resolve the assignment id that grantAccess needs. The
-// triple is unique by construction (DeriveAssignmentID).
-func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Request) {
-	campaignID := r.PathValue("campaign_id")
-	teamID := r.PathValue("team_id")
-	revisionID := r.PathValue("revision_id")
-
-	row, err := s.assignments.GetAssignmentByTriple(r.Context(), campaignID, teamID, revisionID)
-	if errors.Is(err, query.ErrNotFound) {
-		writeError(w, http.StatusNotFound, err)
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-
-	phase, _, err := s.observeAssignment(r.Context(), row.Assignment)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	summary := summarize(row.Assignment, phase, row.DisplayName, row.Ordinal)
-	summary.Release = row.Release
-	writeJSON(w, http.StatusOK, summary)
-}
-
 // handleListCampaigns returns every campaign as a flat list, ordered by id,
 // without their team/scenario rosters. It backs the management console's
 // overview: an operator sees all campaigns at a glance and drills into one via

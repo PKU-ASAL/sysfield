@@ -310,39 +310,3 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	s.setAuthCookie(w, sessionCookie, "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }
-func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
-	if s.oauth == nil {
-		writeError(w, http.StatusConflict, errors.New("OIDC join is unavailable in local mode"))
-		return
-	}
-	a, ok := s.requireBrowserWrite(w, r)
-	if !ok {
-		return
-	}
-	if !s.allowBrowserJoin(w, r, a) {
-		return
-	}
-	var req struct {
-		AccessCode string `json:"access_code"`
-		CampaignID string `json:"campaign_id"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil {
-		writeError(w, 400, userError("比赛码参数无效"))
-		return
-	}
-	codeHash := accessCodeHash(strings.ToLower(strings.TrimSpace(req.AccessCode)))
-	id := req.CampaignID
-	var err error
-	if id == "" {
-		id, err = s.oauth.store.FindAccessCampaign(r.Context(), codeHash)
-	}
-	if err != nil || (req.CampaignID != "" && id != req.CampaignID) {
-		writeError(w, 400, userError("比赛码无效或比赛已结束"))
-		return
-	}
-	if _, err := s.joinBrowserCampaign(r, a, id, codeHash); err != nil {
-		writeError(w, http.StatusConflict, userError("无法加入比赛，比赛码无效、比赛已满或账户未获批准"))
-		return
-	}
-	writeJSON(w, 200, map[string]string{"redirect": "/campaigns/" + url.PathEscape(id) + "/challenges"})
-}

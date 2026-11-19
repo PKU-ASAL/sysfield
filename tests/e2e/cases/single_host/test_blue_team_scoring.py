@@ -332,7 +332,7 @@ def test_blue_team_penalty_reaches_the_b_board(tmp_path) -> None:
 
         def penalty_applied():
             snapshot = admin.get(
-                f"/v1/campaigns/{flow.campaign_id}/b-score/snapshot"
+                f"/v1/b-score/snapshot?campaign_id={flow.campaign_id}"
             )
             current = next(
                 (row for row in snapshot["targets"] if row["assignment_id"] == assignment_id),

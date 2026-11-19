@@ -45,18 +45,17 @@ func TestArchiveExpiredAndPersistentCode(t *testing.T) {
 	require.Equal(t, version, version2)
 }
 
-func TestAccessCodeReusableForMultipleStudents(t *testing.T) {
+func TestAccessCodeReadDoesNotConsumeCode(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
 	r := newReadFixture(pool)
-	a := postgres.NewIdentityRepository(pool)
 	_, err := r.SaveAccessCode(ctx, f.CampaignID, "reusable-"+f.CampaignID, "ciphertext", false)
 	require.NoError(t, err)
 	for i := 0; i < 2; i++ {
-		id, err := a.FindAccessCampaign(ctx, "reusable-"+f.CampaignID)
+		code, err := r.ReadAccessCode(ctx, f.CampaignID)
 		require.NoError(t, err)
-		require.Equal(t, f.CampaignID, id)
+		require.Equal(t, "reusable-"+f.CampaignID, code.Hash)
 	}
 	code, err := r.ReadAccessCode(ctx, f.CampaignID)
 	require.NoError(t, err)

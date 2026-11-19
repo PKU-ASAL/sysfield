@@ -74,7 +74,6 @@ type OAuthStore interface {
 	SaveFlow(context.Context, Flow) error
 	ConsumeFlow(context.Context, string, string) (Flow, error)
 	LoginUser(context.Context, string, string, string, string, string, json.RawMessage, string) (User, error)
-	FindAccessCampaign(context.Context, string) (string, error)
 	AllowJoinAttempt(context.Context, string) (bool, error)
 }
 

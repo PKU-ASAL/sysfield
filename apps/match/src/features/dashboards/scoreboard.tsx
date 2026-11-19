@@ -1,3 +1,4 @@
+import { Tabs } from "@base-ui/react/tabs";
 import { BScoreView } from "./bscore";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -5,7 +6,6 @@ import type { CampaignList, ScoreboardSnapshot } from "../../types";
 import {
   Card,
   CardContent,
-  CardAction,
   CardDescription,
   CardHeader,
   CardTitle,
@@ -31,15 +31,7 @@ export default function ScoreboardView({
   contestant?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
-  const client = api;
-  const endpoint = contestant ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
   const filter = campaignId ?? params.get("campaign") ?? "";
-  const query =
-    !contestant && filter ? `?campaign_id=${encodeURIComponent(filter)}` : "";
-  const snapshot = useResource(
-    `scoreboard-snapshot:${contestant ? "contestant" : "admin"}:${filter}`,
-    () => client.get<ScoreboardSnapshot>(`${endpoint}/snapshot${query}`),
-  );
   const campaignContext = useOptionalCampaign();
   const campaigns = useResource(
     `scoreboard-campaigns:${contestant ? "contestant" : "admin"}:${campaignContext?.campaign.id ?? "global"}`,
@@ -48,64 +40,99 @@ export default function ScoreboardView({
         ? Promise.resolve({ campaigns: [] } as CampaignList)
         : api.get<CampaignList>("/v1/campaigns"),
   );
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {!campaignId && !contestant && (
+        <ResourceState resource={campaigns}>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-medium">比赛</span>
+            <Choice
+              label="筛选比赛"
+              value={filter}
+              onChange={(value) =>
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  if (value) next.set("campaign", value);
+                  else next.delete("campaign");
+                  return next;
+                })
+              }
+              options={[
+                { value: "", label: "全部比赛" },
+                ...(campaigns.data?.campaigns ?? []).map((c) => ({
+                  value: c.id,
+                  label: c.name || c.id,
+                })),
+              ]}
+            />
+          </div>
+        </ResourceState>
+      )}
+      <Tabs.Root key={`${!!contestant}:${filter}`} defaultValue="a">
+        <Tabs.List aria-label="成绩榜单" className="flex gap-1 border-b pb-2">
+          <Tabs.Tab
+            value="a"
+            className="rounded-md px-4 py-2 text-sm font-medium outline-ring focus-visible:outline-2 data-active:bg-accent"
+          >
+            A 榜
+          </Tabs.Tab>
+          <Tabs.Tab
+            value="b"
+            className="rounded-md px-4 py-2 text-sm font-medium outline-ring focus-visible:outline-2 data-active:bg-accent"
+          >
+            B 榜
+          </Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="a" className="pt-4">
+          <AScoreContent filter={filter} contestant={!!contestant} />
+        </Tabs.Panel>
+        <Tabs.Panel value="b" className="pt-4">
+          {filter || contestant ? (
+            <BScoreView campaignId={filter} contestant={!!contestant} />
+          ) : (
+            <Blank
+              title="请选择一场比赛"
+              description="B 榜按比赛查看，请先在上方选择比赛。"
+            />
+          )}
+        </Tabs.Panel>
+      </Tabs.Root>
+    </div>
+  );
+}
+
+function AScoreContent({
+  filter,
+  contestant,
+}: {
+  filter: string;
+  contestant: boolean;
+}) {
+  const endpoint = contestant ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
+  const query =
+    !contestant && filter ? `?campaign_id=${encodeURIComponent(filter)}` : "";
+  const snapshot = useResource(
+    `scoreboard-snapshot:${contestant ? "contestant" : "admin"}:${filter}`,
+    () => api.get<ScoreboardSnapshot>(`${endpoint}/snapshot${query}`),
+  );
   const filtered = (snapshot.data?.standings ?? []).filter(
     (s) => !filter || s.campaign_id === filter,
   );
   const series = (snapshot.data?.series ?? [])
     .filter((s) => !filter || s.campaign_id === filter)
     .map((s) => ({ ...s, name: s.team_name || s.name }));
-  const refresh = () => {
-    snapshot.refresh();
-    campaigns.refresh();
-  };
-
   return (
-    <>
-      {(filter || contestant) && (
-        <BScoreView campaignId={filter} contestant={!!contestant} />
-      )}
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {snapshot.error && snapshot.data
+            ? "更新失败，当前显示上次成功数据"
+            : "A 榜成绩与趋势来自同一快照"}
+        </p>
+        <Refresh resource={snapshot} />
+      </div>
       <ResourceState resource={snapshot}>
         <div className="flex min-w-0 flex-col gap-4">
-          <Card>
-            <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-col gap-1">
-                <CardTitle>得分趋势</CardTitle>
-                <CardDescription>
-                  队伍累计得分，悬停或使用方向键查看。
-                </CardDescription>
-              </div>
-              <CardAction className="flex flex-wrap items-center gap-3">
-                {!campaignId && (
-                  <ResourceState resource={campaigns}>
-                    <Choice
-                      label="筛选比赛"
-                      value={filter}
-                      onChange={(value) =>
-                        setParams(value ? { campaign: value } : {})
-                      }
-                      options={[
-                        { value: "", label: "全部比赛" },
-                        ...(campaigns.data?.campaigns ?? []).map((c) => ({
-                          value: c.id,
-                          label: c.name || c.id,
-                        })),
-                      ]}
-                    />
-                  </ResourceState>
-                )}
-                <Refresh
-                  resource={{
-                    refreshing: snapshot.refreshing,
-                    updated: snapshot.updated,
-                    refresh,
-                  }}
-                />
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              <ScoreTrend series={series} />
-            </CardContent>
-          </Card>
           <Card>
             <CardHeader>
               <CardTitle>A 榜 · Flag 成绩</CardTitle>
@@ -152,8 +179,21 @@ export default function ScoreboardView({
               )}
             </CardContent>
           </Card>
+          <Card>
+            <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-col gap-1">
+                <CardTitle>得分趋势</CardTitle>
+                <CardDescription>
+                  队伍累计得分，悬停或使用方向键查看。
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <ScoreTrend series={series} />
+            </CardContent>
+          </Card>
         </div>
       </ResourceState>
-    </>
+    </div>
   );
 }

@@ -77,15 +77,24 @@ func (s *Server) handleBScoreCommand(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, out)
 }
 func (s *Server) handleBScoreSnapshot(w http.ResponseWriter, r *http.Request) {
+	cid := r.URL.Query().Get("campaign_id")
+	if cid == "" {
+		writeError(w, http.StatusBadRequest, bs.ErrInvalid)
+		return
+	}
+	s.serveBScoreSnapshot(w, r, cid)
+}
+
+func (s *Server) handleContestantBScoreSnapshot(w http.ResponseWriter, r *http.Request) {
+	s.serveBScoreSnapshot(w, r, contestantFrom(r.Context()).CampaignID)
+}
+
+func (s *Server) serveBScoreSnapshot(w http.ResponseWriter, r *http.Request, cid string) {
 	if s.bscore == nil {
 		writeError(w, 503, errors.New("B leaderboard unavailable"))
 		return
 	}
 	p := authentication.Principal(r.Context())
-	cid := r.PathValue("campaign_id")
-	if cid == "" {
-		cid = p.CampaignID
-	}
 	limit := 50
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		var e error

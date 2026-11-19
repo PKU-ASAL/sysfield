@@ -1,6 +1,8 @@
 .DEFAULT_GOAL := help
 
 PNPM ?= pnpm
+GO ?= go
+BINARY_DIR ?= bin
 ENV_FILE ?= .env
 # Read only validated selector fields; never source secrets as Make or shell code.
 shell_quote = '$(subst ','"'"',$(1))'
@@ -36,7 +38,7 @@ BUNDLE ?=
 IMAGES ?= all
 PYTHON ?= uv run --with pytest --with pyyaml python
 
-.PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt dev \
+.PHONY: help build build-binary build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt dev \
 	bootstrap config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
 	e2e-flow e2e-closed-loop e2e-blue-team-scoring e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-failure-recovery e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-multihost e2e-multihost-failures e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
 
@@ -47,7 +49,10 @@ help: ## 查看命令；按使用场景分组
 bootstrap: config-check ## 首次部署：初始化 Sysbox 身份并启动全栈（NO_PULL=1 只用本地镜像）
 	./sysfield sysbox bootstrap --project "$(PROJECT)" --env-file "$(ENV_FILE)" $(if $(filter 1,$(NO_PULL)),--no-pull)
 
-##@ 日常运维
+##@ 镜像与部署
+build: ## 构建当前实例启用服务的镜像，不启动；SERVICE 可只选一个服务
+	$(COMPOSE) build $(SERVICE)
+
 config-check: ## 只校验 Compose 配置，不启动或写入
 	$(COMPOSE) config --quiet
 
@@ -57,6 +62,7 @@ up: config-check ## 启动或更新全栈；SERVICE 可缩小范围（包含依�
 down: ## 停止全栈并保留数据卷；SERVICE 指定时只停止服务
 	$(COMPOSE) $(if $(strip $(SERVICE)),stop $(SERVICE),down)
 
+##@ 日常运维
 status: ## 查看容器状态（含已停止服务）
 	$(COMPOSE) ps -a $(SERVICE)
 
@@ -89,7 +95,7 @@ backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环�
 
 # 旧 clean 会删除全部数据卷；不再提供这个易误用入口。
 clean:
-	@echo 'clean 已移除：停服务用 make down；从零清理用 make reset。'
+	@echo 'clean 已移除：停服务用 make down；归档比赛并释放环境用 make reset（保留历史和数据卷）。'
 	@exit 1
 
 ##@ 比赛与赛题
@@ -105,12 +111,13 @@ scenario: ## 赛题脚本：ACTION=up|down|status|clean S=目录名
 campaign: ## 比赛脚本：ACTION=up|down|status|clean F=配置路径
 	./sysfield campaign $(ACTION) -f "$(F)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
 
-##@ 开发与验证
-build: build-api build-web ## 本地构建前后端（首次需 pnpm install --frozen-lockfile）
-build-api:
-	cd services/match && go build ./...
-build-web:
-	$(PNPM) -r --if-present build
+##@ 本地开发与验证
+build-binary: ## 本地构建全部 Go 命令到 bin/；可指定 BINARY_DIR，不读取实例配置
+	mkdir -p $(call shell_quote,$(abspath $(BINARY_DIR)))
+	cd services/match && $(GO) build -trimpath -o $(call shell_quote,$(abspath $(BINARY_DIR))/) ./cmd/...
+
+build-web: ## 本地构建比赛前端到 apps/match/dist（需 pnpm install）
+	$(PNPM) --filter @sysfield/match build
 
 check: ## Go vet、前端 lint/格式/类型与文档链接检查
 	cd services/match && go vet ./...

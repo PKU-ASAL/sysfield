@@ -219,11 +219,6 @@ func (s *IdentityRepository) SelectMembership(ctx context.Context, hash, campaig
 	}
 	return nil
 }
-func (s *IdentityRepository) FindAccessCampaign(ctx context.Context, hash string) (string, error) {
-	var id string
-	err := s.pool.QueryRow(ctx, `SELECT id FROM campaigns WHERE access_code_hash=$1 AND state IN ('committed','open') AND window_close_at>now() ORDER BY id LIMIT 1`, hash).Scan(&id)
-	return id, authErr(err)
-}
 func (s *IdentityRepository) AllowJoinAttempt(ctx context.Context, hash string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE browser_sessions SET join_attempts=CASE WHEN join_window<now()-interval '1 minute' THEN 1 ELSE join_attempts+1 END,join_window=CASE WHEN join_window<now()-interval '1 minute' THEN now() ELSE join_window END WHERE token_hash=$1 AND expires_at>now() AND (join_window<now()-interval '1 minute' OR join_attempts<10)`, hash)
 	return tag.RowsAffected() > 0, err

@@ -53,7 +53,6 @@ type Reader interface {
 	ListAssignments(context.Context, string) ([]Assignment, error)
 	GetAssignment(context.Context, string) (Assignment, error)
 	ListAssignmentsForTeam(context.Context, string, string) ([]Assignment, error)
-	GetAssignmentByTriple(context.Context, string, string, string) (Assignment, error)
 	ListEvents(context.Context, string) ([]Event, error)
 	ListObservations(context.Context, string) ([]Observation, error)
 	ListCanaryCandidates(context.Context) ([]canary.Candidate, error)

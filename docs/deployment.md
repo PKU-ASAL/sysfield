@@ -339,6 +339,12 @@ Web 默认仅监听回环地址。远程入口代理需要把 `SYSFIELD_WEB_HOST
 
 ### 开发与发布
 
+默认发布产物是容器镜像。`make build ENV_FILE=/absolute/config/match.env` 构建当前实例启用服务中有 build 定义的镜像，不启动容器；`SERVICE=web` 可只构建 Web。外部 Sysbox、Tetragon 与第三方预构建镜像仍按部署配置单独准备，`make build` 不替代镜像准入或拉取流程。
+
+`make deploy` 继续只构建并更新 api/gateway/web，`SERVICE` 可缩小范围；`make up` 会构建并启动所选完整栈，`make restart` 仅重启现有进程。`make` 本身仍显示帮助，不会隐式部署。
+
+本地调试或 CI 需要宿主制品时使用 `make build-binary`（全部 Go 命令输出到 `bin/`，可用 `BINARY_DIR` 更改）或 `make build-web`（输出到 `apps/match/dist`）。这些本地构建不读取实例配置；旧 `build-api` 入口移除。
+
 ```sh
 make dev
 make build-web

@@ -16,14 +16,14 @@
 | 文档 | `pnpm check:docs` | 任何运行行为 |
 | 前端或共享包 | `pnpm build`、`pnpm check`、`pnpm lint` | 真实数据面 |
 | 比赛 UI | `pnpm --filter @sysfield/match test:browser`、`format:check` | 真实 WireGuard/浏览器以外的链路 |
-| Go 服务 | `make build-api`、`make test-unit`；并发代码加 `go test -race` | 数据库、容器、网络 |
+| Go 服务 | `make build-binary`、`make test-unit`；并发代码加 `go test -race` | 数据库、容器、网络 |
 | 数据库与迁移 | `make test-db`；必要时 `make test-integration` | Sysbox、观测源 |
 | OpenAPI/消费端 | `make test-contract` | 适配器对接真实 Sysbox |
 | Python/测试编排 | `python3 -m pytest tests/python tests/e2e/unit -q` | 真实环境 |
 | 真实单机数据面 | 对应的 `make e2e-*` | 多 worker 放置 |
 | 多宿主 | `make e2e-multihost*`、`make e2e-worker-admission` | 生产规模与物理机 provider |
 
-`make build` 构建服务与前端；`make check` 运行 Go vet、前端 lint/格式/类型与文档检查。两者都不能代替数据库、浏览器或真实环境测试。
+`make build` 构建当前实例启用服务的容器镜像；`make build-binary` 输出本地 Go 命令到 `bin/`，`make build-web` 构建本地前端静态产物；`make check` 运行 Go vet、前端 lint/格式/类型与文档检查。这些构建和静态检查都不能代替数据库、浏览器或真实环境测试。
 
 `make test-db` 创建并回收一次性 PostgreSQL，不使用部署 `.env`；被跳过的集成测试不构成数据库验证。
 
