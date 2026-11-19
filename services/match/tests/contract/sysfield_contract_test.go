@@ -43,7 +43,6 @@ var sysfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/campaigns/{campaign_id}/teams", "post"},
 	{"/v1/campaigns/{campaign_id}/teams/import/preview", "post"},
 	{"/v1/campaigns/{campaign_id}/teams/{team_id}/assignments", "get"},
-	{"/v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", "get"},
 	{"/v1/assignments/{assignment_id}", "get"},
 	{"/v1/verify-flag", "post"},
 	{"/v1/credentials", "post"},

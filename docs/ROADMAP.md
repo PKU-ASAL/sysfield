@@ -44,3 +44,16 @@
 ## 真实浏览器与后端联测
 
 现有浏览器预览不证明真实后端闭环。后续增加少量真实登录、建赛、队伍访问、授权观测与归档路径；依赖隔离栈和可核验的清理范围，不能把 mock 浏览器测试改名作为验收。
+
+## API 端点继续收敛
+
+契约已补成功响应、认证状态码和有界结构检查；以下尚未实施：
+
+| 范围 | 当前调用证据 / 约束 | 完成条件 |
+| --- | --- | --- |
+| 四条旧榜单入口：管理端及 contestant 的 `/scoreboard`、`/scoreboard/history` | 前端 `features/dashboards/scoreboard.tsx` 已请求 snapshot；`tests/e2e/harness/scoreboard.py` 以及 single_host、multihost、external 套件仍调用旧管理接口 | 迁移到各自 `/scoreboard/snapshot`，只比较 standings/series 而非会变化的 snapshot_at；保留授权/隔离测试后删除旧路由、handler 和专用 DTO |
+| 通用错误 code | 当前通用错误只有 error 文案；reset、发布策略等局部接口定义业务 code | 制定稳定分类与重试语义，逐步迁移消费者；不把 HTTP 状态字符串冒充业务错误码 |
+| 大列表与运行查询 | Assignment 列表逐个同步观察运行状态；分页方式不统一 | 独立设计分页和有采样时间的运行投影，保留不可达/未知与不存在的区别 |
+| 完整 OpenAPI 校验与响应验证 | 当前测试覆盖有限关键结构和 wire 字段，不是完整规范验证器 | 接入可维护的规范校验器与关键 handler 响应验证，明确依赖和 CI 入口 |
+
+保留独立用途的接口：`/contestant/scores`、`/contestant/sla` 有页面调用；`/access` 有接入撤销和边界测试；`/verify-flag` 提供管理员归属校验；`/analysis/environments`、`/b-score/targets`、`/scoring-adjustments` 属于外部分析协议；观测引用写入与导出下载有服务/脚本消费者。不能因浏览器无调用而删除。

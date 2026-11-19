@@ -217,7 +217,7 @@ def apply_baseline(admin, publisher: str, campaign_id: str, entries: dict, solve
         }, publisher)
 
     def default_applied():
-        snapshot = admin.get(f"/v1/campaigns/{campaign_id}/b-score/snapshot")
+        snapshot = admin.get(f"/v1/b-score/snapshot?campaign_id={campaign_id}")
         targets = {target["assignment_id"]: target for target in snapshot.get("targets", [])}
         if any(targets.get(assignment, {}).get("applied_basis_points") != B_BASELINE_BASIS_POINTS
                for assignment in solved):
@@ -406,7 +406,7 @@ def test_deployment_chain(platform, request) -> None:
             admin, publisher, flow.campaign_id, entries, solved_assignments)
 
         def baseline_complete():
-            snapshot = admin.get(f"/v1/campaigns/{flow.campaign_id}/b-score/snapshot")
+            snapshot = admin.get(f"/v1/b-score/snapshot?campaign_id={flow.campaign_id}")
             if len(snapshot.get("standings", [])) != len(team_ids):
                 return None
             if any(target.get("status") != "current" for target in snapshot.get("targets", [])):

@@ -24,6 +24,8 @@ pnpm exec playwright install chromium
 
 ## 本地开发与构建
 
+默认部署产物为容器镜像：`make build` 通过实例 Compose 配置构建镜像，`SERVICE=web` 可缩小范围，不启动容器。本地 Go 构建使用 `make build-binary`，输出到 `bin/`（可指定 `BINARY_DIR`）；本地前端构建使用 `make build-web`。旧 `build-api` 已移除。
+
 先按[部署指南](docs/deployment.md)启动后端与依赖（`make up`），再运行前端热更新：
 
 ```sh
@@ -44,7 +46,7 @@ make dev
 
 - 比赛基础 UI 位于 `apps/match/src/components/ui`，主题位于 `apps/match/src/styles/tokens.css`，通过 `@/components/ui/*` 引用。保持组件 API，不依赖公共站源码或制品。
 - Go 的 core 无 I/O，app 定义用例和端口，adapter 实现外部协议，cmd 只做装配。
-- API 改动同步 OpenAPI 与消费者测试。已发布 SQL 迁移和校验和只能追加，不能重写。
+- API 改动同步 OpenAPI 与消费者测试。`services/match/tests/contract` 检查业务、认证及探针路由的双向覆盖、唯一 operationId、成功响应结构、路径参数、关键 wire 字段与认证状态码；这些有界检查不替代完整 OpenAPI 规范校验。行内 YAML 的描述含逗号时必须加引号。已发布 SQL 迁移和校验和只能追加，不能重写。
 - 不提交 `.env`、凭据、运行状态、私有遥测、生成缓存或测试产物。安全缺陷先联系维护者确认私密报告渠道，避免在公开 PR 中附敏感数据。
 - PR 描述说明问题、最终行为、验证结果和未验证范围；目录移动说明兼容路径与部署影响。
 - Makefile 目标按 `##@` 分区组织，并写一行“何时使用”；不要新增同义别名。新的部署或运维入口优先扩展现有分区，而不是另起一套命令。

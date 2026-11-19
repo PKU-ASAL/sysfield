@@ -58,6 +58,14 @@ sysfield-match 是单实例比赛控制面：它决定一场比赛应该有哪�
 - **未知不重放**：结局未知时只允许 observe / recover / 同 key 重试；不允许新 key 或 force。释放只认宿主回执。
 - **变更流程**：任何跨边界字段、词汇或语义变化，同时更新[边界](boundaries.md)、OpenAPI、兼容清单与两侧架构测试。
 
+### HTTP 消费者边界
+
+HTTP 对外契约统一在 `services/match/api/sysfield.v1.yaml`：包括比赛 API、浏览器认证和健康探针。Gateway 的观测 stream/export 与控制面共享这一契约；WireGuard 接入与宿主归档读取属于独立内部协议。
+
+报名统一使用 `POST /v1/campaigns/{campaign_id}/join`，不再提供 OIDC 专用报名入口。环境从 Match 的有序 Assignment 或队伍环境列表解析，再以 Assignment ID 操作；不提供比赛、队伍、赛题三元组的“唯一环境”反查。
+
+端点删除须核对前端、操作脚本、服务间调用、外部协议用途及测试消费者。前端未调用不代表没有用途；接入撤销、flag 归属校验、分析目录和取证下载分别有独立能力。列表榜单与历史查询仍保留，前端榜单优先使用一次一致快照的 `/scoreboard/snapshot`；剩余消费者迁移见 [后续工作](ROADMAP.md#api-端点继续收敛)。
+
 ## 6. 非目标
 
 - 不提供公开网站、Benchmark 或社区内容。

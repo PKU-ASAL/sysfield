@@ -385,7 +385,7 @@ func TestBScoreObjectiveUpdateThroughHTTP(t *testing.T) {
 	t.Cleanup(func() { stopRunner(); <-runnerDone })
 	waitScore := func(expected int64) {
 		require.Eventually(t, func() bool {
-			req, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, api.URL+"/v1/campaigns/"+f.CampaignID+"/b-score/snapshot", nil)
+			req, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, api.URL+"/v1/b-score/snapshot?campaign_id="+f.CampaignID, nil)
 			if requestErr != nil {
 				return false
 			}
@@ -435,7 +435,7 @@ func TestBScoreObjectiveUpdateThroughHTTP(t *testing.T) {
 	require.Equal(t, http.StatusConflict, stale.StatusCode)
 	waitScore(170)
 	get := func() *http.Response {
-		req, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, api.URL+"/v1/campaigns/"+f.CampaignID+"/b-score/snapshot", nil)
+		req, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, api.URL+"/v1/b-score/snapshot?campaign_id="+f.CampaignID, nil)
 		require.NoError(t, requestErr)
 		req.Header.Set("Authorization", "Bearer "+raw)
 		resp, requestErr := api.Client().Do(req)

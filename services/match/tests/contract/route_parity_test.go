@@ -15,6 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func contractedHTTPPath(path string) bool {
+	return strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/auth/") || path == "/health" || path == "/ready"
+}
+
 func routeOperations(filename string, source any) (map[string]bool, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), filename, source, 0)
 	if err != nil {
@@ -52,7 +56,7 @@ func routeOperations(filename string, source any) (map[string]bool, error) {
 		if selector.Sel.Name == "Handle" && pattern == "/v1/" {
 			return true
 		}
-		if strings.HasPrefix(path, "/v1/") {
+		if contractedHTTPPath(path) {
 			if !hasMethod {
 				err = fmt.Errorf("%s: API route requires an explicit method: %s", filename, pattern)
 				return true
@@ -72,7 +76,9 @@ func TestHTTPRouteScanner(t *testing.T) {
 	}{
 		{"literal", `mux.HandleFunc("GET /v1/things", handler)`, []string{"GET /v1/things"}, false},
 		{"conditional", `if enabled { mux.HandleFunc("GET /v1/things", handler) }`, []string{"GET /v1/things"}, false},
-		{"other endpoints", `mux.HandleFunc("GET /health", handler)`, nil, false},
+		{"auth endpoint", `mux.HandleFunc("POST /auth/select", handler)`, []string{"POST /auth/select"}, false},
+		{"health endpoint", `mux.HandleFunc("GET /health", handler)`, []string{"GET /health"}, false},
+		{"other endpoints", `mux.HandleFunc("GET /internal/status", handler)`, nil, false},
 		{"dynamic", `mux.HandleFunc(pattern, handler)`, nil, true},
 		{"methodless", `mux.HandleFunc("/v1/things", handler)`, nil, true},
 	} {
@@ -127,7 +133,7 @@ func TestHTTPRouteContractParity(t *testing.T) {
 	paths := loadsysfieldContract(t)["paths"].(map[string]any)
 	declared := map[string]bool{}
 	for path, raw := range paths {
-		if !strings.HasPrefix(path, "/v1/") {
+		if !contractedHTTPPath(path) {
 			continue
 		}
 		for method := range raw.(map[string]any) {

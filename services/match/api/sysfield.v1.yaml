@@ -105,25 +105,42 @@ paths:
       security: []
       operationId: loginPasswordAccount
       summary: Sign in with username and password
-      description: Same-origin JSON. Ordinary accounts work alongside OIDC; bootstrap administrator credentials are local-mode only. Returns a destination appropriate to the current role.
+      description: Same-origin JSON. Ordinary accounts work alongside OIDC; bootstrap administrator credentials
+        are local-mode only. Returns a destination appropriate to the current role.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [username, password]
+              required:
+              - username
+              - password
               properties:
-                username: {type: string}
-                password: {type: string, format: password}
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
       responses:
-        '200': {description: Session created and redirect returned}
-        '400': {description: Invalid input}
-        '401': {description: Credentials invalid or account suspended}
-        '403': {description: Invalid Origin}
-        '415': {description: JSON required}
-        '429': {description: Login limit exceeded}
-        '503': {description: Login unavailable}
+        '200':
+          description: Session created and redirect returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrowserRedirect'
+        '400':
+          description: Invalid input
+        '401':
+          description: Credentials invalid or account suspended
+        '403':
+          description: Invalid Origin
+        '415':
+          description: JSON required
+        '429':
+          description: Login limit exceeded
+        '503':
+          description: Login unavailable
   /auth/local/password:
     post:
       operationId: changePasswordAccount
@@ -141,9 +158,9 @@ paths:
                 new_password: {type: string, format: password}
       responses:
         '204': {description: Password changed and sessions revoked}
-        '400': {description: Current password incorrect, invalid new password length or request}
+        '400': {description: "Current password incorrect, invalid new password length or request"}
         '401': {description: Session invalid}
-        '403': {description: Origin, CSRF or authentication method rejected}
+        '403': {description: "Origin, CSRF or authentication method rejected"}
         '404': {description: Password authentication unavailable}
         '503': {description: Password change unavailable}
   /auth/local/register:
@@ -205,7 +222,7 @@ paths:
                   invitation: {type: string}
                   expires_at: {type: string, format: date-time}
         '401': {description: Browser authentication required}
-        '403': {description: Administrator, approved status, Origin or CSRF check failed}
+        '403': {description: "Administrator, approved status, Origin or CSRF check failed"}
         '503': {description: Invitation unavailable}
   /v1/platform/users:
     get:
@@ -417,17 +434,35 @@ paths:
       - name: export_id
         in: path
         required: true
-        schema: {type: string, format: uuid}
+        schema:
+          type: string
+          format: uuid
       - name: Range
         in: header
-        schema: {type: string}
+        schema:
+          type: string
       responses:
-        '200': {description: Complete ZIP artifact}
-        '206': {description: ZIP byte range}
-        '401': {description: Download token expired or invalid}
-        '416': {description: Requested range outside artifact}
+        '200':
+          description: Complete ZIP artifact
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: ZIP byte range
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Download token expired or invalid
+        '416':
+          description: Requested range outside artifact
   /v1/platform/admins:
     get:
+      operationId: listAdmins
       summary: List administrator invitations
       description: Super-administrator browser session only; API credentials cannot manage administrators.
       security:
@@ -457,6 +492,7 @@ paths:
         '500':
           description: Cannot read administrator invitations
     post:
+      operationId: inviteAdmin
       summary: Invite an OIDC administrator
       description: Super-administrator browser session only. Requires same-origin Origin and X-CSRF-Token.
         Invitations are unavailable in local authentication mode.
@@ -507,6 +543,7 @@ paths:
           description: Cannot save invitation
   /v1/platform/admins/{student_id}:
     delete:
+      operationId: revokeAdmin
       summary: Revoke administrator invitation
       description: Super-administrator browser session only. Requires same-origin Origin and X-CSRF-Token.
       security:
@@ -532,6 +569,7 @@ paths:
           description: Cannot revoke invitation
   /v1/campaigns/{campaign_id}/announcements:
     get:
+      operationId: listAnnouncements
       summary: List campaign announcements including archived
       description: Administrator browser session required; writes require same-origin Origin and X-CSRF-Token.
       security:
@@ -560,6 +598,7 @@ paths:
         '500':
           description: Cannot read announcements
     post:
+      operationId: createAnnouncement
       summary: Publish campaign announcement
       description: Administrator browser session, same-origin Origin and X-CSRF-Token required. JSON body
         is limited to 22000 bytes. Title and content cannot be blank.
@@ -611,6 +650,7 @@ paths:
           description: Cannot create announcement
   /v1/contestant/campaigns/{campaign_id}/announcements:
     get:
+      operationId: listContestantAnnouncements
       summary: Read current campaign announcements
       description: Current team browser session required. Campaign must match the selected membership. Archived
         announcements are excluded.
@@ -642,6 +682,7 @@ paths:
           description: Cannot read announcements
   /v1/campaigns/{campaign_id}/access-code:
     get:
+      operationId: readAccessCode
       summary: Read campaign access code
       description: 'Administrator browser session required. Writes require Origin and X-CSRF-Token. Response
         is Cache-Control: no-store. Generate reuses the existing code; only reset rotates it. needs_reset
@@ -674,6 +715,7 @@ paths:
         '500':
           description: Cannot read, decrypt or save access code
     post:
+      operationId: generateAccessCode
       summary: Generate or reuse campaign access code
       description: 'Administrator browser session required. Writes require Origin and X-CSRF-Token. Response
         is Cache-Control: no-store. Generate reuses the existing code; only reset rotates it. needs_reset
@@ -707,6 +749,7 @@ paths:
           description: Cannot read, decrypt or save access code
   /v1/campaigns/{campaign_id}/access-code/reset:
     post:
+      operationId: resetAccessCode
       summary: Rotate campaign access code
       description: 'Administrator browser session required. Writes require Origin and X-CSRF-Token. Response
         is Cache-Control: no-store. Generate reuses the existing code; only reset rotates it. needs_reset
@@ -740,6 +783,7 @@ paths:
           description: Cannot read, decrypt or save access code
   /v1/campaigns/{campaign_id}/teams/import:
     post:
+      operationId: importTeams
       summary: 导入队名和辅助邮箱，生成一次性激活邀请
       description: 本地和 UAAA 模式均可使用；辅助邮箱不承担身份认证。
       security:
@@ -790,6 +834,7 @@ paths:
             was committed
   /v1/campaigns/{campaign_id}/teams/import/preview:
     post:
+      operationId: previewTeams
       summary: 预览队伍名单
       description: 本地和 UAAA 模式均可使用；辅助邮箱不承担身份认证。
       security:
@@ -832,6 +877,7 @@ paths:
           description: OIDC roster import unavailable
   /v1/assignments/{assignment_id}/resources:
     get:
+      operationId: assignmentResources
       summary: Read provider-neutral assignment resource inventory
       description: Administrator browser session required. Endpoint is registered only when resource inventory
         is enabled. Includes resource identity and addresses, not raw provider observations or host paths.
@@ -881,6 +927,7 @@ paths:
         '503': {description: Observation source or health store unavailable}
   /v1/platform/resources:
     get:
+      operationId: platformResources
       summary: Read measured platform utilization
       description: Administrator browser session required; writes require same-origin Origin and X-CSRF-Token.
       security:
@@ -918,6 +965,7 @@ paths:
           description: Cannot read platform metrics
   /v1/platform/resource-usage:
     get:
+      operationId: resourceUsage
       summary: Read sampled Docker node usage
       description: Administrator browser session required; writes require same-origin Origin and X-CSRF-Token.
       security:
@@ -955,6 +1003,7 @@ paths:
           description: Cannot read resource samples
   /v1/platform/resource-history:
     get:
+      operationId: resourceHistory
       summary: Read resource history and peak contributors
       description: Administrator browser session required. Range must have end after start, span at most
         24 hours, and end no later than one minute in the future. Fixed 30-second resolution; unavailable
@@ -1015,6 +1064,7 @@ paths:
           description: Cannot query resource history
   /v1/contestant/assignments/{assignment_id}/activate:
     post:
+      operationId: contestantActivate
       summary: Activate a team assignment
       description: Current team browser session, Origin and X-CSRF-Token required. Selects this assignment
         and suspends other assignments in the team; old access is revoked. Assignment must belong to the
@@ -1056,6 +1106,7 @@ paths:
           description: Cannot commit activation
   /v1/contestant/scoreboard:
     get:
+      operationId: contestantScoreboard
       summary: Read current campaign scoreboard
       description: Current team browser session required. Campaign is derived from the authenticated membership;
         caller-supplied campaign filters do not select another campaign.
@@ -1081,6 +1132,7 @@ paths:
           description: Cannot read scoring data
   /v1/contestant/scoreboard/history:
     get:
+      operationId: contestantScoreboardHistory
       summary: Read current campaign score history
       description: Current team browser session required. Campaign is derived from the authenticated membership;
         caller-supplied campaign filters do not select another campaign.
@@ -1106,6 +1158,7 @@ paths:
           description: Cannot read scoring data
   /v1/observations/references:
     post:
+      operationId: registerObservation
       summary: Register a durable topology observation directory
       description: Dedicated deployment observation-writer identity only. Browser admins, agents and sampler credentials are rejected. The server derives assignment ownership and the relative external reference.
       security:
@@ -1137,13 +1190,39 @@ paths:
         '503': {description: Writer unavailable}
   /ready:
     get:
+      operationId: readiness
       summary: Control-plane readiness (database reachable, optional dependencies excluded)
       security: []
       responses:
-        '200': {description: Ready}
-        '503': {description: Not ready; no connection details returned}
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - ready
+        '503':
+          description: Not ready; no connection details returned
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - not_ready
   /v1/platform/instance:
     get:
+      operationId: instance
       summary: Deployment identity for super-admin maintenance
       security:
       - OAuthSession: []
@@ -1157,12 +1236,13 @@ paths:
                 required: [instance_id, runtime_id]
                 properties:
                   instance_id: {type: string}
-                  runtime_id: {type: string, description: Default Compose container hostname, checked against the selected container ID}
+                  runtime_id: {type: string, description: "Default Compose container hostname, checked against the selected container ID"}
         '401': {description: Authentication required}
         '403': {description: Super-admin browser session required}
         '503': {description: Instance identity unconfigured}
   /v1/contestant/assignments/{assignment_id}/submissions:
     get:
+      operationId: flagSubmissions
       summary: Match red seat's judged flag submission history
       description: Current red-seat browser session or scoped agent credential required. Returns visible progress-lineage attempts newest first (submission time, then ID descending), 20 per page. Never exposes submitted values, digests, or internal objective names. Older correct and duplicate events are recovered; incorrect attempts before complete_since were not recorded. Reauthorizes every page.
       security:
@@ -1204,11 +1284,12 @@ paths:
                         score_delta: {type: integer, minimum: 0}
         '400': {description: Invalid cursor or cursor for a different Assignment}
         '401': {description: Authentication required}
-        '403': {description: Scope, current seat, generation or membership does not authorize access}
+        '403': {description: "Scope, current seat, generation or membership does not authorize access"}
         '404': {description: Assignment unavailable}
         '503': {description: Submission history unavailable}
   /v1/contestant/assignments/{assignment_id}/progress:
     get:
+      operationId: flagProgress
       summary: Match red seat's per-flag solve progress
       description: Browser session or scoped red-seat agent credential required. Returns ordinal checkpoints, solved status, awarded scores and timestamps; never flag values, digests or internal names.
       security:
@@ -1243,6 +1324,7 @@ paths:
         '403': {description: Assignment belongs to another team or membership revoked}
   /v1/platform/service-credentials:
     get:
+      operationId: listServiceCredentials
       summary: Manage service credential metadata across issuers
       description: Browser administrators must select a campaign. Super administrators may list global and campaign services. Never returns secrets or token hashes. Personal credential ownership is unchanged.
       parameters:
@@ -1280,6 +1362,7 @@ paths:
         '403': {description: Not a browser administrator or missing campaign scope}
   /v1/platform/service-credentials/{credential_id}/revoke:
     post:
+      operationId: revokeServiceCredential
       summary: Revoke a service credential across issuers with an audit reason
       description: Current approved administrators can revoke campaign services. Global services require super administrator. Revocation and audit commit atomically; repeated revocation is idempotent. Origin and CSRF required.
       parameters:
@@ -1301,6 +1384,7 @@ paths:
         '403': {description: Not authorized for this service credential}
   /v1/campaigns/{campaign_id}/analysis/environments:
     get:
+      operationId: analysisDirectory
       summary: List retained analysis environments with exact red-seat ownership
       description: Approved administrator or campaign-bound analysis:observations:read service. Includes retired environments. Discover generations through the existing authorized generations endpoint. No mutation permissions.
       parameters:
@@ -1338,6 +1422,7 @@ paths:
         '503': {description: Directory unavailable}
   /v1/campaigns/{campaign_id}/b-score/targets:
     get:
+      operationId: bScoreTargets
       summary: Read current B-score target context for an external publisher
       description: >-
         Campaign administrator or campaign-bound scoring-adjustment service only.
@@ -1360,7 +1445,7 @@ paths:
                 required: [campaign_id, targets]
                 properties:
                   campaign_id: {type: string}
-                  blue_team_id: {type: string, description: Present on every page for a team-bound service, including empty pages}
+                  blue_team_id: {type: string, description: "Present on every page for a team-bound service, including empty pages"}
                   next: {type: string}
                   targets:
                     type: array
@@ -1386,6 +1471,7 @@ paths:
         '503': {description: B-score target context unavailable}
   /v1/campaigns/{campaign_id}/b-score/config:
     post:
+      operationId: bScoreConfig
       summary: Configure the campaign B leaderboard publisher and acceptance deadline
       description: Administrator browser with CSRF. Audited independently from immutable A scoring policy. Deadline must not precede campaign close. Existing accepted commands remain valid after publisher rotation.
       parameters:
@@ -1407,6 +1493,7 @@ paths:
         '403': {description: Administrator required}
   /v1/scoring-adjustments:
     post:
+      operationId: bScoreCommand
       summary: Accept an environment or objective deduction ratio without synchronous recalculation
       description: >-
         Requires a campaign-bound scoring:adjustment:write service matching the
@@ -1435,7 +1522,7 @@ paths:
                 objective_key: {type: string, minLength: 1, maxLength: 128}
                 version: {type: integer, minimum: 1, maximum: 9007199254740991}
                 deduction_basis_points: {type: integer, minimum: 0, maximum: 10000}
-                use_environment_default: {type: boolean, description: For an objective request, true with deduction_basis_points=0 restores the environment default instead of setting an objective-specific ratio}
+                use_environment_default: {type: boolean, description: "For an objective request, true with deduction_basis_points=0 restores the environment default instead of setting an objective-specific ratio"}
                 reason: {type: string, maxLength: 500}
       responses:
         '202':
@@ -1452,16 +1539,17 @@ paths:
                   applied_version: {type: integer}
         '400': {description: Invalid input}
         '401': {description: Invalid credential}
-        '403': {description: Wrong publisher, campaign or blue seat}
+        '403': {description: "Wrong publisher, campaign or blue seat"}
         '409': {description: 'Stale target context (adjustment target context conflict), version conflict, changed retry payload or closed acceptance'}
         '429': {description: Publisher rate limit; Retry-After provided}
         '503': {description: Temporary storage failure}
-  /v1/campaigns/{campaign_id}/b-score/snapshot:
+  /v1/b-score/snapshot:
     get:
+      operationId: bScoreSnapshot
       summary: Read B leaderboard totals and authorized environment reward details
       description: Same-score teams tie; no A reached_at semantics. Results can lag A. Admin or campaign participant; campaign service requires analysis or adjustment scope. Details are limited to authorized Matches.
       parameters:
-      - {name: campaign_id, in: path, required: true, schema: {type: string}}
+      - {name: campaign_id, in: query, required: true, schema: {type: string, minLength: 1}}
       - {name: after, in: query, schema: {type: string, maxLength: 128}}
       - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
       responses:
@@ -1471,10 +1559,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BScoreSnapshot'
-        '400': {description: Invalid pagination}
+        '400': {description: Missing campaign_id or invalid pagination}
         '403': {description: Outside campaign scope}
   /v1/contestant/b-score/snapshot:
     get:
+      operationId: contestantBScoreSnapshot
       summary: Read B leaderboard totals and authorized environment reward details
       description: Same-score teams tie; no A reached_at semantics. Results can lag A. Admin or campaign participant; campaign service requires analysis or adjustment scope. Details are limited to authorized Matches.
       parameters:
@@ -1491,15 +1580,46 @@ paths:
         '403': {description: Outside campaign scope}
   /v1/credentials:
     get:
+      operationId: listCredentials
       summary: List credentials created by the current browser identity
       parameters:
       - name: assignment_id
         in: query
-        schema: {type: string}
+        schema:
+          type: string
       responses:
-        '200': {description: Credential metadata only; never the secret}
-        '403': {description: API tokens cannot manage credentials}
+        '200':
+          description: Credential metadata only; never the secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - credentials
+                properties:
+                  credentials:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Credential'
+        '403':
+          description: API tokens cannot manage credentials
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Credential service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      security:
+      - OAuthSession: []
+      - TeamSession: []
     post:
+      operationId: createCredential
       summary: Create a scoped Agent or administrator-issued service credential
       requestBody:
         required: true
@@ -1507,24 +1627,85 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name]
+              required:
+              - name
               properties:
-                name: {type: string, maxLength: 80}
-                assignment_id: {type: string}
-                service: {type: string, description: Service identity; global issuance requires super administrator}
-                campaign_id: {type: string, description: Optional service campaign bound; ordinary administrators must supply it. analysis:observations:read always requires a campaign and permits retained historical, retired and admin-only observations in that campaign only. Not accepted for participant credentials.}
-                team_id: {type: string, description: Optional service team bound. Requires campaign membership and scoring:adjustment:write as the only scope. Participant bounds are derived from the assignment.}
+                name:
+                  type: string
+                  maxLength: 80
+                assignment_id:
+                  type: string
+                service:
+                  type: string
+                  description: Service identity; global issuance requires super administrator
+                campaign_id:
+                  type: string
+                  description: Optional service campaign bound; ordinary administrators must supply it.
+                    analysis:observations:read always requires a campaign and permits retained historical,
+                    retired and admin-only observations in that campaign only. Not accepted for participant
+                    credentials.
+                team_id:
+                  type: string
+                  description: Optional service team bound. Requires campaign membership and scoring:adjustment:write
+                    as the only scope. Participant bounds are derived from the assignment.
                 scopes:
                   type: array
-                  items: {type: string}
-                expires_at: {type: string, format: date-time}
+                  items:
+                    type: string
+                expires_at:
+                  type: string
+                  format: date-time
       responses:
-        '201': {description: Metadata and token; plaintext is returned only at creation}
-        '400': {description: Invalid scope, resource or expiration; maximum lifetime 30 days}
-        '403': {description: Not authorized to delegate these permissions}
-        '429': {description: Creation rate limit exceeded}
+        '201':
+          description: Metadata and token; plaintext is returned only at creation
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - credential
+                - token
+                properties:
+                  credential:
+                    $ref: '#/components/schemas/Credential'
+                  token:
+                    type: string
+        '400':
+          description: Invalid scope, resource or expiration; maximum lifetime 30 days
+        '403':
+          description: Not authorized to delegate these permissions
+        '429':
+          description: Creation rate limit exceeded
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Credential service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '404':
+          description: Assignment unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: Assignment release does not permit credential creation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      security:
+      - OAuthSession: []
+      - TeamSession: []
   /v1/credentials/{credential_id}:
     delete:
+      operationId: revokeCredential
       summary: Revoke a credential created by the current browser identity
       parameters:
       - name: credential_id
@@ -1536,6 +1717,7 @@ paths:
         '403': {description: Not the credential issuer}
   /v1/contestant/assignments/{assignment_id}/submit:
     post:
+      operationId: contestantSubmit
       summary: Submit a flag using a browser session or scoped API token
       parameters:
       - name: assignment_id
@@ -1563,20 +1745,66 @@ paths:
                   submission_id: {type: string, format: uuid}
                   status: {type: string, enum: [correct, incorrect, already_solved]}
                   score_delta: {type: integer, minimum: 0, description: Points newly awarded by this request; zero for incorrect or already_solved}
-                  awarded_score: {type: integer, minimum: 0, description: Award associated with the solved objective, distinct from this request's delta}
+                  awarded_score: {type: integer, minimum: 0, description: "Award associated with the solved objective, distinct from this request's delta"}
         '401': {description: Invalid or revoked credential}
-        '403': {description: Scope, ownership or generation mismatch}
+        '403': {description: "Scope, ownership or generation mismatch"}
         '409': {description: Competition is not open for submissions}
         '429': {description: Submission rate limit exceeded}
         '503': {description: Submission capacity or database unavailable; retry with backoff}
   /auth/team/join:
     post:
+      operationId: teamJoin
       security: []
       summary: Redeem a reusable team login token; exact Origin and JSON required
       responses:
-        '200': {description: Team session established}
-        '401': {description: Expired, revoked or rotated team token}
-        '403': {description: Invalid request origin}
+        '200':
+          description: Team session established
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - campaign_id
+                - team_id
+                properties:
+                  campaign_id:
+                    type: string
+                  team_id:
+                    type: string
+        '401':
+          description: Expired, revoked or rotated team token
+        '403':
+          description: Invalid request origin
+        '400':
+          description: Invalid token request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '409':
+          description: Campaign is not open
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '415':
+          description: JSON required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '429':
+          description: Login attempt limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Login unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
   /health:
     get:
       security: []
@@ -1585,6 +1813,17 @@ paths:
       responses:
         '200':
           description: 进程存活
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - ok
   /v1/scenarios:
     post:
       operationId: publishScenario
@@ -1823,7 +2062,7 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Administrator required}
         '404': {description: Campaign not found}
-        '409': {description: Stale version, conflicting idempotency key, open campaign or executing reset}
+        '409': {description: "Stale version, conflicting idempotency key, open campaign or executing reset"}
   /v1/campaigns/{campaign_id}/scenario-release:
     post:
       operationId: changeScenarioReleaseMode
@@ -1846,7 +2085,7 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Administrator required}
         '404': {description: Campaign not found}
-        '409': {description: Version, lifecycle, reset or idempotency conflict; no partial policy change}
+        '409': {description: "Version, lifecycle, reset or idempotency conflict; no partial policy change"}
   /v1/contestant/assignments/{assignment_id}/scenario:
     get:
       operationId: getAssignmentScenario
@@ -2095,7 +2334,7 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Administrator permission required}
         '404': {description: Match not found}
-        '409': {description: Invalid campaign mode, state, or observer}
+        '409': {description: "Invalid campaign mode, state, or observer"}
     delete:
       operationId: revokeMatchObserver
       summary: Revoke an offensive Match's blue observation grant
@@ -2149,37 +2388,6 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/AssignmentSummary'
-  /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment:
-    get:
-      operationId: getAssignmentByTriple
-      summary: 查一支队伍在某赛题下的唯一 assignment（接入层的命门）
-      description: '给定「队伍 + 赛题 revision」，返回该队在该赛题下唯一的 assignment。
-
-        三元组由 DeriveAssignmentID 确定性派生，故唯一。接入插件用它把
-
-        「选手的队伍和赛题」翻译成 grantAccess 需要的
-
-        assignment id。
-
-        '
-      parameters:
-      - $ref: '#/components/parameters/CampaignID'
-      - $ref: '#/components/parameters/TeamID'
-      - name: revision_id
-        in: path
-        required: true
-        schema:
-          type: string
-        description: 赛题 revision id（sha256:<hex>）
-      responses:
-        '200':
-          description: 该队该赛题的 assignment 摘要
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssignmentSummary'
-        '404':
-          description: 无该 (campaign, team, scenario) 的 assignment
   /v1/campaigns/{campaign_id}/archive:
     post:
       operationId: archiveCampaign
@@ -2351,7 +2559,7 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Permission denied}
         '404': {description: Request not found}
-        '409': {description: Lifecycle, quota or request state conflict}
+        '409': {description: "Lifecycle, quota or request state conflict"}
         '503': {description: Storage unavailable}
   /v1/reset-requests/{request_id}/approve:
     post:
@@ -2495,7 +2703,7 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Administrator browser session required}
         '404': {description: Assignment not found}
-        '409': {description: Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity}
+        '409': {description: "Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity"}
         '503': {description: Service unavailable}
   /v1/assignments/{assignment_id}/resume:
     post:
@@ -2529,7 +2737,7 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Administrator browser session required}
         '404': {description: Assignment not found}
-        '409': {description: Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity}
+        '409': {description: "Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity"}
         '503': {description: Service unavailable}
   /v1/assignments/{assignment_id}/archive:
     post:
@@ -2563,7 +2771,7 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Administrator browser session required}
         '404': {description: Assignment not found}
-        '409': {description: Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity}
+        '409': {description: "Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity"}
         '503': {description: Service unavailable}
   /v1/assignments/{assignment_id}/reset:
     post:
@@ -2617,9 +2825,25 @@ paths:
       operationId: listObservationGenerations
       summary: List trusted assignment observation generations
       responses:
-        '200': {description: Generation directory bound to the assignment and blue-seat authorization}
-        '403': {description: Blue observation access required}
-        '503': {description: Generation directory unavailable}
+        '200':
+          description: Generation directory bound to the assignment and blue-seat authorization
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - generations
+                properties:
+                  generations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ObservationGeneration'
+        '403':
+          description: Blue observation access required
+        '503':
+          description: Generation directory unavailable
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
   /v1/assignments/{assignment_id}/observations:
     get:
       operationId: listObservations
@@ -2694,12 +2918,12 @@ paths:
                       next_cursor: {type: string}
                       start: {type: string}
                       end: {type: string}
-        '400': {description: Invalid range, limit or cursor}
+        '400': {description: "Invalid range, limit or cursor"}
         '401': {description: Authentication required}
         '403': {description: Assignment scope denied}
         '409': {description: Timestamp group changed during traversal; restart required}
         '422': {description: Timestamp group or individual record exceeds safety budget; no cursor advances}
-        '502': {description: Upstream unavailable, malformed, or response outside its declared budget}
+        '502': {description: "Upstream unavailable, malformed, or response outside its declared budget"}
   /v1/assignments/{assignment_id}/observations/export:
     get:
       operationId: exportAssignmentObservations
@@ -2937,7 +3161,7 @@ paths:
         '400': {description: Malformed request}
         '401': {description: Authentication required}
         '403': {description: Administrator permission or CSRF denied}
-        '409': {description: Invalid selection, campaign state, or operation failed; outcome may be unknown}
+        '409': {description: "Invalid selection, campaign state, or operation failed; outcome may be unknown"}
         '503': {description: Invitation service unavailable}
   /v1/campaigns/{campaign_id}/teams/{team_id}/invitations:
     post:
@@ -2950,6 +3174,22 @@ paths:
       responses:
         '201':
           description: 一次性邀请原文只在签发响应中返回，同时撤销旧 token、相关 session 和 Agent 凭据
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - team_id
+                - invitation
+                - expires_at
+                properties:
+                  team_id:
+                    type: string
+                  invitation:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
         '409':
           description: 比赛已结束或已归档
   /v1/campaigns/{campaign_id}/teams/{team_id}/sessions/revoke:
@@ -3134,66 +3374,159 @@ paths:
       - TeamSession: []
   /auth/session:
     get:
+      operationId: authSession
       security: []
-      summary: /auth/session
-      description: Returns deployment mode, local_registration_enabled for anonymous and authenticated callers, and authenticated auth_method (oidc, local bootstrap, password, or team_token), current user status, memberships with waiting_for_pairing, selected membership, and CSRF token. local_registration_enabled controls only self-service password registration, not OIDC login or team invitation activation.
+      summary: Read the current browser identity and selected membership
+      description: Returns deployment mode, local_registration_enabled for anonymous and authenticated callers,
+        and authenticated auth_method (oidc, local bootstrap, password, or team_token), current user status,
+        memberships with waiting_for_pairing, selected membership, and CSRF token. local_registration_enabled
+        controls only self-service password registration, not OIDC login or team invitation activation.
+      responses:
+        '200':
+          description: Anonymous or authenticated session; never cached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrowserSession'
+        '503':
+          description: Session or memberships unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+  /auth/select:
+    post:
+      operationId: authSelect
+      summary: Select an existing campaign and team membership
       responses:
         '200':
           description: OAuth session operation
           content:
             application/json:
               schema:
-                type: object
-                required: [enabled, mode, local_registration_enabled, user]
-                properties:
-                  enabled: {type: boolean}
-                  mode: {type: string}
-                  local_registration_enabled: {type: boolean}
-                  user: {type: object, nullable: true}
+                $ref: '#/components/schemas/BrowserRedirect'
         '401':
           description: Session required or expired
-  /auth/select:
-    post:
-      summary: /auth/select
-      responses:
-        '200':
-          description: OAuth session operation
-        '401':
-          description: Session required or expired
+        '400':
+          description: Invalid membership request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Account or membership rejected; Origin and CSRF required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Memberships unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - campaign_id
+              - team_id
+              properties:
+                campaign_id:
+                  type: string
+                team_id:
+                  type: string
   /auth/logout:
     post:
-      summary: /auth/logout
+      operationId: authLogout
+      summary: Revoke the current browser session
       responses:
-        '200':
-          description: OAuth session operation
+        '204':
+          description: Session revoked and browser cookie cleared
         '401':
-          description: Session required or expired
+          description: Session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Origin or CSRF rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '500':
+          description: Session revocation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      security:
+      - OAuthSession: []
+      - TeamSession: []
   /auth/oauth/login:
     get:
+      operationId: oAuthLogin
       security: []
-      summary: /auth/oauth/login
+      summary: Begin OIDC login with a one-use flow
       responses:
-        '200':
-          description: OAuth session operation
-        '401':
-          description: Session required or expired
+        '302':
+          description: Browser redirect; callback failures also redirect with an error indicator
+          headers:
+            Location:
+              description: Redirect destination
+              schema:
+                type: string
+        '500':
+          description: Login flow persistence failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: OIDC unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+      parameters:
+      - name: return_to
+        in: query
+        schema:
+          type: string
+        description: Allowlisted relative application path
   /auth/oauth/callback:
     get:
+      operationId: oAuthCallback
       security: []
-      summary: /auth/oauth/callback
+      summary: Complete OIDC login and redirect to the browser continuation
       responses:
-        '200':
-          description: OAuth session operation
-        '401':
-          description: Session required or expired
-  /auth/oauth/join:
-    post:
-      summary: /auth/oauth/join
-      responses:
-        '200':
-          description: OAuth session operation
-        '401':
-          description: Session required or expired
+        '303':
+          description: Browser redirect; callback failures also redirect with an error indicator
+          headers:
+            Location:
+              description: Redirect destination
+              schema:
+                type: string
+      parameters:
+      - name: state
+        in: query
+        schema:
+          type: string
+      - name: code
+        in: query
+        schema:
+          type: string
+      - name: error
+        in: query
+        schema:
+          type: string
   /auth/team/invitation:
     post:
       operationId: previewTeamInvitation
@@ -3215,10 +3548,32 @@ paths:
       responses:
         '200':
           description: 成功，不缓存响应
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamInvitation'
         '409':
           description: 邀请不可用或已核销
         '429':
           description: 请求过于频繁
+        '400':
+          description: Invalid invitation request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Origin rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Invitation service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
   /auth/team/activate:
     post:
       operationId: activateTeamInvitation
@@ -3240,10 +3595,43 @@ paths:
       responses:
         '201':
           description: 成功，不缓存响应
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - team_id
+                - name
+                - token
+                properties:
+                  team_id:
+                    type: string
+                  name:
+                    type: string
+                  token:
+                    type: string
         '409':
           description: 邀请不可用或已核销
         '429':
           description: 请求过于频繁
+        '400':
+          description: Invalid invitation request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '403':
+          description: Origin rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+        '503':
+          description: Invitation service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
 components:
   parameters:
     CampaignID:
@@ -3267,6 +3655,177 @@ components:
         type: string
         pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
   schemas:
+    APIError:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          description: Present only when the operation defines a stable business error code
+    BrowserRedirect:
+      type: object
+      required:
+      - redirect
+      properties:
+        redirect:
+          type: string
+    BrowserMembership:
+      type: object
+      required:
+      - campaign_id
+      - campaign_name
+      - team_id
+      - team_name
+      - state
+      - waiting_for_pairing
+      properties:
+        campaign_id:
+          type: string
+        campaign_name:
+          type: string
+        team_id:
+          type: string
+        team_name:
+          type: string
+        state:
+          type: string
+        waiting_for_pairing:
+          type: boolean
+    BrowserSession:
+      type: object
+      required:
+      - enabled
+      - mode
+      - local_registration_enabled
+      - user
+      properties:
+        enabled:
+          type: boolean
+        mode:
+          type: string
+        local_registration_enabled:
+          type: boolean
+        user:
+          type: object
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PlatformUser'
+        auth_method:
+          type: string
+          enum:
+          - oidc
+          - local
+          - password
+          - team_token
+        memberships:
+          type: array
+          items:
+            $ref: '#/components/schemas/BrowserMembership'
+        selected:
+          type: object
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/BrowserMembership'
+        csrf_token:
+          type: string
+    CredentialPrincipal:
+      type: object
+      required:
+      - kind
+      - subject_id
+      - bounds
+      properties:
+        kind:
+          type: string
+          enum:
+          - user
+          - team
+          - service
+        subject_id:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        bounds:
+          type: object
+          properties:
+            campaign_id:
+              type: string
+            team_id:
+              type: string
+            assignment_id:
+              type: string
+            generation:
+              type: integer
+    Credential:
+      type: object
+      required:
+      - id
+      - name
+      - principal
+      - expires_at
+      - created_at
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        principal:
+          $ref: '#/components/schemas/CredentialPrincipal'
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+    TeamInvitation:
+      type: object
+      required:
+      - campaign_id
+      - team_id
+      - name
+      - expires_at
+      properties:
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        name:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    ObservationGeneration:
+      type: object
+      required:
+      - assignment_id
+      - generation
+      - started_at
+      - topology
+      - released
+      properties:
+        assignment_id:
+          type: string
+        generation:
+          type: integer
+          minimum: 0
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        topology:
+          type: string
+        released:
+          type: boolean
     BScoreSnapshot:
       type: object
       required: [campaign_id, enabled, snapshot_at, targets, standings]
@@ -4112,7 +4671,7 @@ components:
       required: [mode, available, reason, missing_prerequisite_revision_ids, closing]
       properties:
         mode: {$ref: '#/components/schemas/ScenarioReleaseMode'}
-        available: {type: boolean, description: Release permission only; lifecycle, role, pause, readiness and cleanup still apply}
+        available: {type: boolean, description: "Release permission only; lifecycle, role, pause, readiness and cleanup still apply"}
         reason: {type: string, enum: [auto, force_open, force_closed, prerequisites_unsolved, not_current, invalid_policy]}
         missing_prerequisite_revision_ids:
           type: array
@@ -4347,7 +4906,7 @@ components:
                   intent: {type: string, enum: [apply, suspend, rebuild, destroy, archive]}
                   status: {type: string}
                   run_id: {type: string, description: Run on the worker's Sysbox}
-                  error_code: {type: string, description: Bounded local code, never provider text}
+                  error_code: {type: string, description: "Bounded local code, never provider text"}
                   attempts: {type: integer, minimum: 0}
                   retries: {type: integer, minimum: 0, description: Earlier attempts of this release that failed on the worker}
     AssignmentDetail:

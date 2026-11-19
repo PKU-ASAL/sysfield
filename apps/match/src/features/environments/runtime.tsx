@@ -149,7 +149,8 @@ export default function EnvironmentRuntime({
             )}
             {reset.status === "abandoned" && (
               <p className="mt-2 text-muted-foreground">
-                已停止等待重置；旧代仍隔离并继续清理，其他题可以继续。清理完成前不会复用旧地址或 flag。
+                已停止等待重置；旧代仍隔离并继续清理，其他题可以继续。清理完成前不会复用旧地址或
+                flag。
               </p>
             )}
           </div>

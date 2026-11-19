@@ -249,7 +249,7 @@ def test_campaign_runs_on_the_workers(platform, request) -> None:
             "version": 1, "deduction_basis_points": B_DEDUCTION_BASIS_POINTS, "reason": "multi-host acceptance"}, publisher)
 
         def deduction_applied():
-            snapshot = admin.get(f"/v1/campaigns/{flow.campaign_id}/b-score/snapshot")
+            snapshot = admin.get(f"/v1/b-score/snapshot?campaign_id={flow.campaign_id}")
             target = next((t for t in snapshot["targets"] if t["assignment_id"] == entries[deducted]["assignment_id"]), None)
             if not target or target["applied_basis_points"] != B_DEDUCTION_BASIS_POINTS or target["status"] != "current":
                 return None

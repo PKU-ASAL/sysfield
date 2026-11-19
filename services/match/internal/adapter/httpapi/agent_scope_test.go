@@ -33,9 +33,6 @@ func (assignmentStub) ListAssignments(context.Context, string) ([]assignmentquer
 func (assignmentStub) ListAssignmentsForTeam(context.Context, string, string) ([]assignmentquery.Assignment, error) {
 	return nil, nil
 }
-func (assignmentStub) GetAssignmentByTriple(context.Context, string, string, string) (assignmentquery.Assignment, error) {
-	return assignmentquery.Assignment{}, nil
-}
 func (assignmentStub) ListEvents(context.Context, string) ([]assignmentquery.Event, error) {
 	return nil, nil
 }
