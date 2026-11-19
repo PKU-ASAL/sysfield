@@ -10,7 +10,6 @@
 ## 未发布：归档放弃未受理的 apply
 
 - `archiveDurable` 归档时，对 `pending` 且无 `external_ref` 的 apply 先向 worker 的受信任目录求证拓扑不存在；确认后将其结清为 `apply_not_admitted`，并以目录缺失结清归档意图（不再提交 Destroy），不再无限重试。存在 Run、记录引用或目录不完整时仍阻断，不以单次 404 代替证据。`e2e-worker-admission` 增加“拒绝后归档”清理断言。
-(docs: 建立编码代理文档体系)
 
 ## 未发布：测试与文档目录重构（refactor/test-docs-layout）
 
