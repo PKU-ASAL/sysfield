@@ -1,6 +1,6 @@
 # Worker guest 制品
 
-构建充当 E2E worker 宿主的 Firecracker guest：用户空间模板、内核和宿主管理网络。这里的脚本都以普通用户运行，不挂载宿主目录、不用特权容器、不改宿主内核；只有 `prepare-network.py` 需要运维用 sudo 执行。套件与测试布局见[测试与验收](../../../docs/testing.md#多宿主测试布局)。
+构建充当 E2E worker 宿主的 Firecracker guest：用户空间模板、内核和宿主管理网络。这里的脚本都以普通用户运行，不挂载宿主目录、不用特权容器、不改宿主内核；只有 `prepare-network.py` 需要运维用 sudo 执行。套件与测试布局见[E2E 测试地图](../../../tests/e2e/README.md#多宿主)。
 
 制品存在不等于 readiness。guest 是否可用只由真实启动后的检查决定。
 

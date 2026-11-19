@@ -1,5 +1,11 @@
 # 重要变化
 
+## 未发布：worker 准入拒绝可重试；事故记录与测试地图
+
+- worker 在创建 Run 前因容量或调度条件拒绝 apply 时，适配层不再把所有 409 折叠成 `apply_payload_conflict`。以 `capacity admission rejected:` 开头的拒绝返回可重试错误，apply 保持 `pending`，运行日志记为 `worker_admission_refused`，诊断归入 `waiting_for_worker`；同一 worker、同一 key、同一 payload 按退避重试到资源释放或就绪截止时间。其余 409 仍按 payload 冲突处理。新增 `make e2e-worker-admission` 在故意缩小的 2 × 5 vCPU lab 上固定这一行为；部署 lab 需要 2 × 6 vCPU 才能同时容纳三份 3 vCPU 环境。
+- 新增 `docs/incidents/`：每条真实事故记录被破坏的不变量、分层根因、证据、修复与回归入口；索引同时提供故障模式矩阵。首批记录为 2026-11-16 重置卡住与 2026-11-19 worker 准入误判。
+- 验证文档收敛为三处：`docs/testing.md` 说明分层与安全规则，`tests/e2e/README.md` 是套件、命令与前置条件的唯一清单，`docs/incidents/README.md` 是真实事故与回归的对应表。删除 `docs/e2e-conflicts.md`；`docs/README.md` 改为按问题导航；`docs/operations.md` 不再重复诊断判定表，迁移注意事项归入部署指南。
+
 ## 未发布：失败类别成为运行时契约（迁移 039）
 
 - Sysbox 的 Run 失败同时返回 `error_class`（`retryable`/`terminal`/`unknown`/`needs_operator`）与有界 `error_code`（1–64 位小写字母、数字、下划线）。类别决定行为，错误码只做诊断。

@@ -174,15 +174,9 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 
 资源意图以数据库 journal 为准。未知受理不能换 key 重试；资源释放必须同时有运行完成与权威库存为空的证据。
 
-管理端环境详情页的“运行位置”，或 `GET /v1/assignments/{assignment_id}/runtime`，给出一个环境在运行层的位置：每一代的拓扑名、所在 worker、最新一条运行日志（意图、状态、Run ID、错误码、尝试次数、已失败的重试次数）和诊断。它只读控制面自己的记录，不访问 worker。重置或清理迟迟不推进时，看最旧的一个诊断不是 `settled` 的代：
+管理端环境详情页的“运行位置”，或 `GET /v1/assignments/{assignment_id}/runtime`，给出一个环境在运行层的位置：每一代的拓扑名、所在 worker、最新一条运行日志（意图、状态、Run ID、错误码、尝试次数、已失败的重试次数）和诊断。它只读控制面自己的记录，不访问 worker。重置或清理迟迟不推进时，看最旧的一个诊断不是 `settled` 的代。
 
-| 诊断 | 含义 | 处置 |
-| --- | --- | --- |
-| `in_progress` | 控制器仍在推进 | 等待 |
-| `waiting_for_worker` | 没有可接收环境的 worker（`placement_unavailable`），或选定的 worker 拒绝接纳（`worker_admission_refused`）；尚未创建 Run | 检查 worker 清单、`cordoned`、`capacity`、worker 是否可达，以及该 worker 的 CPU/内存是否被同时运行的环境占满 |
-| `awaiting_cleanup` | apply 在 worker 上失败，或被 worker 以内容冲突拒绝；拓扑保留到重建、reset 或归档接手清理 | 通常无需处置：未过期限且有重建预算时控制器自动换代重建；否则由管理员重置或归档该环境 |
-| `retrying_cleanup` | 释放（暂停、重建清理、归档）在 worker 上执行失败。控制器每轮向该 worker 查询拓扑是否已释放，并按 30 秒起、逐次加倍、最长 10 分钟的间隔重新提交 | 等待；`retries` 是已经失败的次数 |
-| `needs_recovery` | 同一释放已失败 5 次或更多。控制器仍按 10 分钟间隔继续重试 | 到所列 worker 上按拓扑名和 Run ID 排查。在 worker 上用该宿主的 Sysbox 把拓扑 Destroy 掉之后，控制器会在下一轮发现它已释放并自行推进，不需要修改数据库 |
+每个诊断值的含义、自动动作、人工动作和证据要求见[卡住处置合同](stuck-handling.md#2-诊断--自动动作--人工动作--证据)；本页不重复维护第二份判定表。需要判断“该等、该查还是该在 worker 上收尾”时，以该合同为准。
 
 在确认目标实例后，可使用只读诊断工具；地址应替换为该实例实际 Sysbox API：
 
@@ -252,29 +246,7 @@ python3 scripts/archive_export.py \
 
 ## 观测磁盘安全门槛
 
-独立磁盘、配额与健康判断统一见[观测存储](observation.md#观测磁盘安全门槛)。
-
-### 本地 segment 封存基础接口
-
-已关闭段封存和完整性边界见[观测存储](observation.md#封存与完整性)。
-
-### 本地压缩维护进程
-
-配置、磁盘开销和维护状态见[观测存储](observation.md#本地压缩维护进程)。以上入口保留旧链接兼容，不另行维护一份说明。
-
-## 赛题发布功能升级
-
-涉及 `028_scenario_release.sql` 的版本应在现有比赛结束后，先在隔离实例验证迁移和接入清理，再按正常发布流程更新。仅同步源代码不意味着功能已上线。升级前置检查、暂停映射修复和异步关闭语义见[赛题发布与解锁](campaign.md#比赛结束后的验证与上线检查)。
-
-## 统一认证升级（029）
-
-本次切换要求维护窗口。先完整离线备份并在隔离数据库演练迁移，确认管理员本地密码或 UAAA 登录可用。`029_unified_browser_auth.sql` 保留账号、队伍及成绩 ID，为无账号队伍生成待激活账号；旧浏览器会话、旧队伍 token 和旧队伍主体 Agent 凭据失效。管理员通过队伍页重新生成邀请，自行分发。
-
-不要在活跃比赛直接执行此迁移。无需修改 Sysbox journal、flag 或环境代次。API、gateway、前端同版本升级；恢复使用匹配版本与完整备份，不删除迁移记录来回退。
-
-## 提交审计升级（030）
-
-`030_submission_audit.sql` 增加提交审计及 flag 摘要索引，不重写旧成绩，也不能补出升级前未记录的错误提交。升级前离线备份和隔离试迁移，API 与前端使用同版协议。生产容量、入口限流和审计保留范围见[并发提交与审计](scoring-and-audit.md#并发提交与审计)。
+独立磁盘、配额与健康判断，本地段封存与压缩维护，统一见[观测存储](observation.md#观测磁盘安全门槛)。
 
 ## 多宿主运行
 
