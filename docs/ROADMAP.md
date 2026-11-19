@@ -16,12 +16,6 @@
 
 所有后续实现必须保持 Tetragon 唯一 writer、已提交前缀与事件身份不变，不能将派生索引或远端元数据单独当作完整性证明。
 
-## 归档与未受理的 apply
-
-| 后续工作 | 当前缺口 | 完成条件 |
-| --- | --- | --- |
-| 归档放弃未受理的 apply | `archiveDurable` 对 `pending` 的 apply 继续重试；若 worker 永远不接纳且从未创建 Run，归档清理可能一直等待 | worker 的受信任目录明确证明拓扑不存在（无 workspace/state/在途 Run/placement）后，将未受理 apply 记为放弃并继续归档；存在 Run 或受理未知时仍阻断；真实用例覆盖 2×5 lab 的归档清理 |
-
 ## 传感器升级并启用 kprobe-multi
 
 传感器从容器启动到开始记录事件约需 27 秒，这段时间里的事件不会被采到。固定的 Tetragon 是 v1.0.0，并以 `--disable-kprobe-multi` 运行。
