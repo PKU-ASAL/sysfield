@@ -140,7 +140,7 @@ python3 scripts/runtime_recovery.py \
 
 现象：Apply 已经执行成功，但提交时的授权核对失败，控制面看到失败。
 
-按代码路径不会卡住：Run 以失败结束，环境进入 `awaiting_cleanup`，由重建/重置/归档接手。该路径仍缺少真实链路测试，见[实施计划](ongoing/runtime-implementation.md)。
+按代码路径不会卡住：Run 以失败结束，环境进入 `awaiting_cleanup`，由重建/重置/归档接手。该路径的真实链路覆盖情况见[运行架构收尾](ongoing/README.md#运行架构收尾)。
 
 ## 观测查询与导出
 

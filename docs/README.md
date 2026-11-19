@@ -19,6 +19,7 @@
 | 问题 | 文档 | 内容 |
 | --- | --- | --- |
 | 如何准备和启动实例？ | [部署与配置](deployment.md) | 宿主准备、初始化、域名与旧实例迁移 |
+| 三台服务器如何部署？ | [三机部署](guide/three-server-deployment.md) | 1 控制平面 + 2 Sysbox host：准备、登记、导入、开赛与检查 |
 | 日常如何备份、恢复和排障？ | [日常运维](operations.md) | 运行实例、比赛操作、卡住处置、导出、备份与账号凭据 |
 | 多 worker 如何放置和清理？ | [多宿主运行](distributed-runtime.md) | worker 网关、子网库存、放置与清理证据 |
 | 观测如何授权、存储和导出？ | [观测与证据](observation.md) | canonical 归档、磁盘安全、快照与核验 |
@@ -64,7 +65,7 @@
 ## 维护规则
 
 - 每个主题只保留一个权威说明；其他位置链接，不复制完整流程。
-- `docs/` 只保留核心指南、本页、ROADMAP、CHANGELOG，以及 `ongoing/`（任务）和 `incidents/`（真实事故）两个子目录。
+- `docs/` 只保留核心指南、本页、ROADMAP、CHANGELOG，以及 `guide/`（操作指南）、`agents/`（编码代理）、`ongoing/`（任务）和 `incidents/`（真实事故）四个子目录。`guide/` 放可执行的部署/运行步骤，产品契约仍以核心指南为准。
 - 已完成任务删除 ongoing 文档；行为变化写入 CHANGELOG；真实事故只保留仍有指导价值的机制、判定和回归。
 - 历史过程从 Git 与 PR 追溯，不维护 archive 或纯跳转页。
 - 修改后运行 `pnpm check:docs`；脚本只验证本地链接与片段，不证明外部网址或线上行为。

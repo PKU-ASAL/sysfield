@@ -1,12 +1,61 @@
 # 正在进行
 
-只收录已开工且尚未验收完成的任务。一项任务一份文档，记录背景、范围、状态、下一步、PR 和完成条件；不写每日流水。
+只收录已开工、尚未验收完成的任务。已完成的任务不留在本页：行为变化写入 [CHANGELOG](../CHANGELOG.md)，实现取舍留在 Git 和 PR。本页只记录范围、当前状态、剩余项和完成条件，不写每日流水。
 
-| 任务 | 状态 | 下一步 | PR |
+| 任务 | 状态 | 剩余项 | 完成条件 |
 | --- | --- | --- | --- |
-| [身份与凭据归并](identity-access-consolidation.md) | PR 1 已合并；PR 2–5 已提交堆叠 PR，待评审 | 按顺序评审分析读取与管理 UI | [#41](https://git.pku.edu.cn/oslab/sysfield/pulls/41)、[#42](https://git.pku.edu.cn/oslab/sysfield/pulls/42) |
-| [A/B 双榜与独立分析模块](ab-leaderboards.md) | PR 2–5 平台实现已提交分支；[计划](ab-implementation-plan.md)保留待验收边界 | 审查 PR 2–5，之后实施独立分析模块 PR 6 | [#43](https://git.pku.edu.cn/oslab/sysfield/pulls/43)、[#44](https://git.pku.edu.cn/oslab/sysfield/pulls/44) |
-| [质量与架构改进](review-remediation.md) | 复核与分批方案完成，代码未实施 | 独立落实 race、静态检查、契约断言与回归测试 | 尚未创建 |
-| [运行架构](runtime-architecture.md) | 事故链的修复、独立 Sysbox、失败重试、状态展示与端到端套件都已合入两边的 `dev`；[实施计划](runtime-implementation.md)列出验证范围与剩余项 | 收拢 Sysbox 用词与诊断脚本；Sysbox 一侧的清点合并与残留缺口；升级演练 | 见实施计划 |
+| 运行架构收尾 | 事故链修复、独立 Sysbox、失败重试、状态展示与端到端套件已合入两边 `dev` | 升级演练；多 worker 诊断脚本；真实 provider 的残留清理验收 | 用目标旧镜像走完升级/回退演练，并把结果写入部署与运维指南 |
+| 平台功能与质量收尾 | A/B 双榜、身份与凭据、蓝队扣分/team-scoped B 榜已合入；`e2e-blue-team-scoring` 通过 | 生产负载验收；质量与架构改进的四批工作 | 完成生产吞吐/故障矩阵验收，四批改进分别合入并更新指南 |
 
-任务开工前记入 [ROADMAP](../ROADMAP.md)。验收完成后更新核心指南，在 [CHANGELOG](../CHANGELOG.md) 记录重要变化，删除该任务及索引行；过程留在 Git 和 PR，不建立 archive。
+## 运行架构收尾
+
+目标形态与职责边界以 [架构](../architecture.md)、[边界](../boundaries.md)、[多宿主运行](../distributed-runtime.md)为准；本页只记剩余工作，不重复设计。
+
+当前验证基线：
+
+- 验收镜像为 Sysbox `62295506`；`e2e-multihost` 3 passed、`e2e-multihost-failures` 1 passed、`e2e-failure-recovery` 3 passed。
+- 单机事故重现、失败 Apply/Destroy 收尾、独立 Sysbox、失败清理重试、运行位置与诊断展示都已合入。
+- 真实对象上只覆盖了 Docker 赛题；Firecracker、libvirt 与隔离网络对象的失败清理仍以单元测试为主。
+
+剩余项：
+
+1. **升级演练**：用线上实例实际的旧镜像走一遍 `make release-rehearsal`，记录升级、回退和未结动作的处理结果。
+2. **多 worker 诊断脚本**：`scripts/runtime_recovery.py` 仍只接受一个 Sysbox 地址；改为按 worker 清单工作，或由运行视图取代后删除。
+3. **未使用的计算**：`reconcile/loop.go` 算出孤儿拓扑但没有使用方；确认后删除或接入诊断。
+4. **数据库集成测试连续运行**：同一个库上连续跑两次会因上一轮遗留的接入租约失败；这是早于本计划的问题，需要单独修。
+5. **真实 provider 的残留清理**：libvirt 删除后按策略保留的目录/磁盘、没有 `.managed` 记录的目录，以及隔离网络在“netns 已建、身份未写回”之间崩溃的人工处置，仍缺统一命令/手册。
+
+完成条件：升级演练有可复核记录；诊断脚本或运行视图覆盖多 worker；真实 provider 的受限场景至少各有一条证据，其余明确列为未覆盖。
+
+## 平台功能与质量收尾
+
+已完成、不再作为进行中任务跟踪：
+
+- A/B 双榜、B 榜指令与后台投影、服务凭据与身份归并的后端/前端实现已合入 `dev`。
+- 蓝队链路已落地为 `scripts/blue_team` + `deploy/blue-team`；每蓝席的 team-scoped B 榜凭据、目标上下文接口和发布器已可用。
+- `make e2e-blue-team-scoring` 在真实对抗 Match 上通过：观测导出 → 规则 → 版本化账本 → team-scoped 发布器 → B 榜，A 榜不变、重复发布幂等。
+
+剩余项：
+
+### 1. 生产负载与故障矩阵验收
+
+范围：B 榜启用目标数、轮转周期、目标输入规模、单次查询耗时；蓝队每队 worker/ledger/publisher 的独立部署、状态卷恢复和限流重试。验收记录必须包含负载参数、观察窗口、失败注入和恢复结果，不能用本地单元测试替代。
+
+完成条件：至少一场多队、多题、含重置和归档的真实运行通过；记录吞吐、错误和恢复边界；未覆盖的规模明确写出。
+
+### 2. 质量与架构改进
+
+复核与分批方案如下，每批独立 PR，合入前不改变 `dev`：
+
+| 批次 | 范围 | 验收 |
+| --- | --- | --- |
+| 质量门禁与文档卫生 | Go 并发路径 `go test -race`；可持续维护的静态检查；关键 OpenAPI/Go/TS wire DTO 契约断言；已跟踪文件脱敏 | 聚焦测试、静态检查、契约测试、文档链接通过；未覆盖范围在 PR 说明 |
+| reset 策略边界 | 把配额、冷却、角色和审批的纯策略移入 core/app 可单测函数；adapter 仍在事务内读取已授权状态并按原锁/CAS 写入 | 纯策略单测；PostgreSQL 并发、幂等、配额、冷却、审批和身份复核测试保持有效 |
+| 前端资源请求协调 | 先规范 auth/session 身份代次与 campaign/assignment 作用域，再做 in-flight 去重；只对适合的只读资源加短 TTL 缓存 | 登录/登出、身份切换、campaign/assignment 切换后旧响应不覆盖新数据；错误、刷新和轮询有回归 |
+| adapter 与 gateway 边界 | gateway 业务 handler 迁入 adapter；用窄接口解开 dashboards 对 PostgreSQL 具体类型的依赖；补依赖白名单测试 | 路由、错误、认证/授权、观测导出续传测试通过；OpenAPI 双向 parity 通过 |
+
+完成条件：四批分别合入，核心指南和 [CHANGELOG](../CHANGELOG.md) 同步；没有把未合并内容描述为当前能力。
+
+## 维护规则
+
+任务开工前记入 [ROADMAP](../ROADMAP.md)；任务完成或取消后删除对应小节，并在 [CHANGELOG](../CHANGELOG.md) 记录行为变化。本页保持 1 个文件；需要拆分任务时先确认它确实已开工且仍未验收。

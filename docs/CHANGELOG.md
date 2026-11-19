@@ -1,6 +1,12 @@
 # 重要变化
 
 
+## 未发布：文档收束与三机部署指南
+
+- `docs/ongoing/` 从 8 篇收束为 1 篇：只保留运行架构收尾与平台功能/质量收尾两项未验收工作；已完成的分析、A/B、身份与凭据分支文档删除，过程留在 Git 和 PR。
+- 新增 `docs/guide/three-server-deployment.md`：1 台控制平面 + 2 台 Sysbox worker 的镜像准备、worker 初始化、控制面登记、赛题预检/导入、建赛开赛、蓝队/B 榜与日常检查。
+- `docs/README`、`CONTRIBUTING` 与 `AGENTS.md` 接入 `guide/`，并把 `docs/` 子目录说明修正为 `guide/`、`agents/`、`ongoing/`、`incidents/` 四个。
+
 ## 未发布：蓝队扣分链路进入真实闭环回归
 
 - 新增 `e2e-blue-team-scoring`：在真实对抗 Match 上，蓝席用团队级导出凭据读取已提交的 Tetragon 事件，业务蜜罐与四类行为探针经规则、账本、team-scoped 发布器进入 B 榜；验证检查点与整场扣分、A 榜不变、重复发布幂等。
