@@ -349,6 +349,16 @@ def test_abandoned_reset_quarantines_generation_and_unblocks_other_assignments(p
     wait_ready(client, first["assignment_id"], timeout=900)
     assert rows()[first["assignment_id"]]["generation"] == old["generation"]
 
+    # The normal recovery path is not only "can activate": once the quarantine
+    # is cleared, an explicit reset must cut over to generation+1 and ready.
+    # Use the administrator request because the abandoned attempt consumed the
+    # contestant's reset quota and the administrator path bypasses that quota.
+    recovered = admin.submit_reset(first["assignment_id"], reason="after quarantine cleared")
+    assert admin.wait_reset(recovered, timeout=900)["status"] == "succeeded"
+    current = rows()[first["assignment_id"]]
+    assert current["generation"] == old["generation"] + 1, current
+    assert current["outcome"] == "ready", current
+
     flow.archive()
     flow.wait_cleanup(timeout=300.0)
     assert cleanup.verify(flow.campaign_id).clean
