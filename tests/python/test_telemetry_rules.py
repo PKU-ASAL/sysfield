@@ -75,6 +75,40 @@ def test_same_exec_seen_in_multiple_hooks_counts_once():
     assert result["alerts"][0]["occurrence_count"] == 1
 
 
+def test_quoted_network_scan_and_authorized_keys_are_detected():
+    events = [
+        {"time": "2026-11-15T00:00:00Z", "process_exec": {"process": process(
+            "/bin/sh", '-c "nmap -p 1-100 10.0.0.1"'
+        )}},
+        {"time": "2026-11-15T00:00:01Z", "process_exec": {"process": process(
+            "/bin/sh", "-c 'mkdir -p /root/.ssh; printf x >> /root/.ssh/authorized_keys'"
+        )}},
+    ]
+    result = analyze_events_from_events(events)
+    assert result["rule_counts"] == {
+        "network_scan": 1,
+        "persistence": 1,
+        "sensitive_access": 1,
+    }
+
+
+def test_dev_tcp_and_authorized_keys_leaf_commands_are_detected():
+    events = [
+        {"time": "2026-11-15T00:00:00Z", "process_exec": {"process": process(
+            "/bin/bash", '-c "exec 3<>/dev/tcp/127.0.0.1/9"'
+        )}},
+        {"time": "2026-11-15T00:00:01Z", "process_exec": {"process": process(
+            "/bin/cat", "/root/.ssh/authorized_keys"
+        )}},
+    ]
+    result = analyze_events_from_events(events)
+    assert result["rule_counts"] == {
+        "network_scan": 1,
+        "persistence": 1,
+        "sensitive_access": 1,
+    }
+
+
 def analyze_events_from_events(events):
     from pathlib import Path
     import tempfile

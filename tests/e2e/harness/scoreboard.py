@@ -10,14 +10,14 @@ from .api import APIClient
 def scoreboard_row(admin: APIClient, campaign_id: str, team_id: str) -> dict | None:
     """Return one team's standing row, or ``None`` when it never scored.
 
-    Team names end with the fixture's team id (``...-team-a``); the id is the
-    stable half, so it is the only part matched.
+    Match the stable ``team_id`` field. Display names are editable and are not
+    guaranteed to contain the id.
     """
     standings = admin.get(f"/v1/scoreboard?campaign_id={quote(campaign_id)}").get(
         "standings", []
     )
     for entry in standings:
-        if entry.get("campaign_id") == campaign_id and entry.get("name", "").endswith(team_id):
+        if entry.get("campaign_id") == campaign_id and entry.get("team_id") == team_id:
             return entry
     return None
 
