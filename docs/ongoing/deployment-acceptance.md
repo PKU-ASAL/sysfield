@@ -59,6 +59,13 @@ DEEPSEEK_API_KEY=<key> E2E_DSH_MODEL=deepseek-v4-pro make e2e-multihost-deploy
 
 必须在空闲、隔离的宿主上串行运行；不需要 root。运行前检查 `/proc/pressure/io` 与 worker 磁盘占用。
 
+## 验收记录
+
+- 2026-11-19：`make e2e-multihost-deploy` 在 2 × 6 vCPU worker lab 上通过 2 项测试（29 分 24 秒，run `e2e-worker-4e5ab7c1b90b`，commit `15bfb004`，tree clean）。证据包含 dsh 三题切换、flag 提交、A 榜、蓝队导出、在线观测、B 榜基线、归档与双 worker 清理，全部 `passed`。
+- 同一次运行的 API 日志记录了 6 次 `worker-a:capacity_cpu_insufficient`，apply 保持 `pending` 并重试后成功；三队均 generation 0，没有 rebuild。
+- 后续回归：`e2e-multihost-lifecycle` 通过（1 passed，9:42），覆盖回切重复提交、重置前后 flag、新代遥测、暂停恢复与运行中归档；`e2e-platform-lifecycle` 通过（1 passed，3:17）；`e2e-worker-admission` 通过（1 passed，4:55）。
+- 首次失败暴露的是测试环境问题：`deploy/config` 在 umask 077 的检出下为 0600，Loki 无法读取配置并崩溃，网关返回 502。套件现在在启动前检查并提示 `chmod -R a+rX deploy/config`。
+
 ## 风险与边界
 
 - dsh 是模型驱动的，结果不确定：每题最多 2 次独立尝试，失败保留脱敏日志；参考驱动（`E2E_DEPLOY_DRIVER=reference`）只用于接线冒烟，不作为验收结论。

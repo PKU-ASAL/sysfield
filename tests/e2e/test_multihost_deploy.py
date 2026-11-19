@@ -209,8 +209,10 @@ def solve_guest_team(team: dict, index: int, endpoints, stack, admin, campaign_i
                        nodes[0]["address"].split("/")[0])
         target, port = address, 8080
         path, flag_path = _scenario_config(assignment.get("display_name", ""))
-        remote = f"/tmp/{package.wg_conf.name}"
-        script = "/tmp/sysfield-deploy-exploit.py"
+        # Teams can share a worker; /tmp is per guest, not per team.
+        # wg-quick requires the file stem to be a short, valid interface name.
+        remote = f"/tmp/wg{index}{ordinal}.conf"
+        script = f"/tmp/sysfield-deploy-exploit-{index}-{ordinal}.py"
         with NetworkNamespace(link_index=index * 10 + ordinal, runner=guest.root_runner()) as namespace:
             rewrite_endpoint(package.wg_conf, namespace.host_ip)
             guest.write(remote, package.wg_conf.read_bytes())

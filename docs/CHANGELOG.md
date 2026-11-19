@@ -6,6 +6,7 @@
 - 新增 `docs/incidents/`：每条真实事故记录被破坏的不变量、分层根因、证据、修复与回归入口；索引同时提供故障模式矩阵。首批记录为 2026-11-16 重置卡住与 2026-11-19 worker 准入误判。
 - 验证文档收敛为三处：`docs/testing.md` 说明分层与安全规则，`tests/e2e/README.md` 是套件、命令与前置条件的唯一清单，`docs/incidents/README.md` 是真实事故与回归的对应表。删除 `docs/e2e-conflicts.md`；`docs/README.md` 改为按问题导航；`docs/operations.md` 不再重复诊断判定表，迁移注意事项归入部署指南。
 - 文档按主题收敛：卡住处置合同并入 `docs/operations.md`，证据导出并入 `docs/observation.md`（改名“观测与证据”）；比赛模型与比赛运行分为模型/流程两篇；架构与边界按状态权威、模块边界和跨边界动词重写。
+- 部署级 dsh 验收在 2 × 6 vCPU lab 上通过（2 passed，29:24，run `e2e-worker-4e5ab7c1b90b`）：三题切换、flag、A 榜、蓝队导出、在线观测、B 榜、归档与双 worker 清理全部 passed。新增 `e2e-multihost-lifecycle`（reference，9:42）覆盖回切重复提交、重置前后 flag、新代遥测、暂停恢复与运行中归档；新增 `e2e-platform-lifecycle`（3:17）作为单宿主快速预检；`e2e-worker-admission` 通过（4:55）。
 - 真实数据面套件在启动前检查 `deploy/config` 对容器用户可读；umask 077 的检出需 `chmod -R a+rX deploy/config`，否则 Loki/Prometheus/Grafana 会崩溃重启。`wait_until` 的超时消息保留 APIError 的 HTTP 状态与有界响应体，在线观测故障不再只显示“APIError”。
 
 ## 未发布：失败类别成为运行时契约（迁移 039）

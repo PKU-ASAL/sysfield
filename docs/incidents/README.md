@@ -28,6 +28,7 @@
 | 归档时仍有未释放资源 | 未完成清理、失败释放 | 归档等待清理完成；残留必须是错误而不是成功 | 各真实套件的 cleanup 断言 |
 | 观测证据不完整 | 导出中断、Loki 不可用、manifest 前缀变化 | 缺失/截断是错误；续传绑定已提交前缀与偏移 | `e2e-observation-export`、export 单测 |
 | 权限与租约越界 | 跨队请求、撤销后重连、旧包复用 | 撤销立即失效；跨队不可读写；旧租约不复活 | `e2e-access`、`e2e-boundaries` |
+| 切题、回切与重置的代际组合 | 多 worker 上三题顺序切换、回切、玩家重置 | 回切同代重复提交不重复计分；重置后旧 flag 拒绝、新 flag 按 objective 只计一次；新代遥测按 generation 导出与在线读取 | `e2e-multihost-lifecycle` |
 | 计分与重置的并发冲突 | 重复提交、并发重置、配额耗尽 | 只计一次；旧 flag 判错；冲突有明确 409 且不部分生效 | `e2e-office-intranet*reset`、reset 单测 |
 
 ## 新增一条记录

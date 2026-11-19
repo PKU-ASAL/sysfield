@@ -231,6 +231,10 @@ dev: ## 启动前端热更新；后端和依赖由 make up 提供
 e2e-flow: ## 核心主链路：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
 	$(PYTHON) -m pytest tests/e2e/test_flow.py -v
 
+e2e-platform-lifecycle: ## 平台生命周期冒烟：三题部署/切换/回切/重置配额/暂停恢复/归档，不接 dsh 或解题器
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_platform_lifecycle.py -v
+
 e2e-closed-loop: ## 单套件闭环：导入→邀请认证→双红队三题切换/全队检查点→蓝队观测导出→凭据重置→归档清理（需 Sysbox/Tetragon；建议 ≥2 worker）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_closed_loop.py -v
@@ -286,6 +290,12 @@ e2e-worker-admission: ## 容量准入回归：故意缩小的 worker 上第三�
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_worker_admission.py -v
+
+e2e-multihost-lifecycle: ## 多 worker 生命周期冒烟：三题切换/回切重复提交/重置前后 flag/遥测/暂停恢复/归档（reference，不接 dsh）
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
+	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
+	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
+	E2E_DEPLOY_DRIVER=reference SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_multihost_lifecycle.py -v
 
 e2e-multihost-failures: ## 多宿主失败场景：worker 上首次 Apply 失败后重建、释放失败后在 worker 上应急销毁（条件同 e2e-multihost）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }

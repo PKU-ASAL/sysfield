@@ -4,6 +4,8 @@
 
 ## 选择套件
 
+三类冒烟不要混用：`make e2e-platform-lifecycle` 是单宿主快速预检，不接 dsh、不解题；`make e2e-multihost-lifecycle` 在 2 个 worker 上用 reference 解题，覆盖切换/回切重复提交/重置前后 flag/新代遥测/暂停恢复/运行中归档，是生产组合的快速回归；`E2E_DEPLOY_DRIVER=reference make e2e-multihost-deploy` 是多宿主接线冒烟，仍走完整部署链与蓝队/B 榜，但不是 dsh 验收结论。
+
 先按“跑它需要什么”选层，再按主题选文件。当前套件仍平铺在 `tests/e2e/` 下，下表按环境分类；后续目录重构会把它们收进 `cases/single-host|multihost|private|external/`，文件与命令不变。
 
 | 环境 | 需要 | 套件 |
@@ -20,6 +22,7 @@
 | 命令 | 文件 | 场景 |
 | --- | --- | --- |
 | `make e2e-flow` | `test_flow.py` | 核心比赛流程、排行榜、错误 flag、归档清理 |
+| `make e2e-platform-lifecycle` | `test_platform_lifecycle.py` | 无 solver 的平台生命周期冒烟：三题部署、顺序切换、回切、重置与配额、暂停/恢复、运行中归档 |
 | `make e2e-closed-loop` | `test_closed_loop.py` | 唯一一次跨全部层的确定性闭环：导入 → 认证 → 切题 → 检查点 → 观测导出 → 归档 |
 | `make e2e-boundaries` | `test_boundaries.py` | 未开赛/过窗、entry-only、admin-only、Apply 失败的资源所有权 |
 | `make e2e-access` | `test_access.py` | 数据面重启恢复、跨队隔离、撤销后的租约不复活 |
@@ -57,6 +60,7 @@
 | 命令 | 文件 | 场景 |
 | --- | --- | --- |
 | `make e2e-multihost` | `test_multihost.py` | 控制面在宿主、两台 Firecracker worker 各一套 Sysbox；完整比赛、放置、接入、观测、重置、归档清理 |
+| `make e2e-multihost-lifecycle` | `test_multihost_lifecycle.py` | 2 worker × 3 题 × 3 队，reference 解题：顺序切换、回切后重复提交、重置前后 flag 轮换、新代遥测导出/在线读取、暂停恢复、运行中归档 |
 | `make e2e-multihost-failures` | `test_multihost_failures.py` | worker 上首次 Apply 失败后重建并在原 worker 释放；释放反复失败时在 worker 上应急 Destroy 后自行推进 |
 | `make e2e-multihost-deploy` | `test_multihost_deploy.py` | 2 worker × 3 题 × 3 队，headless dsh 逐题解题与切换，蓝队 observer 环导出，A/B 榜，归档清理。另需 `sysfield-dsh-headless:test` 与模型凭据；`E2E_DEPLOY_DRIVER=reference` 只做接线冒烟 |
 | `make e2e-worker-admission` | `test_worker_admission.py` | 从 `E2E_WORKER_LAB` 派生故意缩小到每台 5 vCPU 的 lab（`E2E_ADMISSION_VCPU` 可覆盖）：第三套 3 vCPU 环境被拒绝后，控制面等待/重试而不是重建 |

@@ -6,7 +6,7 @@
 campaign_id: e2e-multihost-deploy
 name: 多 worker 部署级验收
 mode: offensive
-reset_max: 0
+reset_max: 1  # 生命周期冒烟使用一次选手重置；dsh 验收不使用重置
 disclosure: high
 window_open_offset: -1m
 window_close_offset: 4h
