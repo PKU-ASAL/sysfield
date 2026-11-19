@@ -141,6 +141,10 @@ def test_failures_on_workers_are_recovered_through_the_worker_that_holds_them(pl
     failing = wait_until("release failed again after a retry", retried_and_failed_again, timeout=420, interval=1)
     assert failing["worker"] == worker.name and failing["diagnosis"] == "retrying_cleanup", failing
     assert contestant.get(f"/v1/reset-requests/{reset['id']}")["status"] == "running"
+    runtime = admin.get(f"/v1/assignments/{stuck['assignment_id']}/runtime")
+    assert runtime["reset"]["id"] == reset["id"]
+    assert runtime["reset"]["status"] == "running"
+    assert runtime["reset"]["old_generation"] == stuck["generation"]
     retries = failing["operation"]["retries"]
 
     remove_foreign(guest)
@@ -152,6 +156,9 @@ def test_failures_on_workers_are_recovered_through_the_worker_that_holds_them(pl
     assert time.monotonic() - started < 50, "noticed only when the next retry was due"
     assert not labelled(guest, "container", stuck["topology_name"]) and not labelled(guest, "network", stuck["topology_name"])
     assert contestant.wait_reset(reset, timeout=900)["status"] == "succeeded"
+    runtime = admin.get(f"/v1/assignments/{stuck['assignment_id']}/runtime")
+    assert runtime["reset"]["status"] == "succeeded"
+    assert runtime["reset"]["new_generation"] == 1
     current = next(row for row in admin.get(f"/v1/campaigns/{flow.campaign_id}/assignments")["assignments"] if row["team_id"] == release_team)
     assert current["generation"] == 1 and current["outcome"] == "ready"
 

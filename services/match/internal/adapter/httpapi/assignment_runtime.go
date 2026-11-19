@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 )
@@ -54,9 +55,20 @@ type runtimeGenerationView struct {
 	Operation  *runtimeOperationView `json:"operation"`
 }
 
+type runtimeResetView struct {
+	ID            string    `json:"id"`
+	Status        string    `json:"status"`
+	OldGeneration int       `json:"old_generation"`
+	NewGeneration *int      `json:"new_generation,omitempty"`
+	Failure       string    `json:"failure,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
 type assignmentRuntimeView struct {
 	AssignmentID string                  `json:"assignment_id"`
 	Generation   int                     `json:"generation"`
+	Reset        *runtimeResetView       `json:"reset,omitempty"`
 	Generations  []runtimeGenerationView `json:"generations"`
 }
 
@@ -81,6 +93,21 @@ func (s *Server) handleAssignmentRuntime(w http.ResponseWriter, r *http.Request)
 	}
 	a := row.Assignment
 	view := assignmentRuntimeView{AssignmentID: a.ID, Generation: a.Generation, Generations: []runtimeGenerationView{}}
+	if s.resetter != nil {
+		requests, err := s.resetter.ListRequests(r.Context(), authentication.Principal(r.Context()), a.ID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("reset status unavailable"))
+			return
+		}
+		if len(requests) > 0 {
+			latest := resetResponse(requests[0])
+			view.Reset = &runtimeResetView{
+				ID: latest.ID, Status: latest.Status, OldGeneration: latest.OldGeneration,
+				NewGeneration: latest.NewGeneration, Failure: latest.Failure,
+				CreatedAt: latest.CreatedAt, UpdatedAt: latest.UpdatedAt,
+			}
+		}
+	}
 	for generation := a.Generation; generation >= 0; generation-- {
 		topology, err := a.TopologyForGeneration(generation)
 		if err != nil {

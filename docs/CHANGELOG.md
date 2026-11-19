@@ -1,6 +1,11 @@
 # 重要变化
 
 
+## 未发布：运行位置显示最近一次重置
+
+- `GET /v1/assignments/{id}/runtime` 增加 `reset`：最近一次重置请求的状态、旧/新 generation、失败原因和时间；环境详情页同步显示“最近重置”和清理提示。
+- `e2e-multihost-failures` 的 release 失败用例断言运行视图在清理期间显示 `running`，完成后显示 `succeeded` 与新 generation。
+
 ## 未发布：旧代清理中不允许发起重置
 
 - 当 Assignment 仍有 `suspend_pending`（切换/停止后的旧代清理尚未完成）时，重置请求现在返回 `reset_suspending`，不再创建一个只能等待失败 suspend 的 running 请求；`e2e-multihost-failures` 增加切换失败、切回、重置被拒、清理后重置成功的回归。
