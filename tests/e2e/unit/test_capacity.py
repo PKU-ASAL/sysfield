@@ -1,5 +1,5 @@
 import pytest
-from tests.e2e.test_capacity import collect_ready, sample_summary
+from tests.e2e.support.capacity import collect_ready, sample_summary
 
 
 def test_ready_samples_are_recorded_once_and_failed_assignments_fail():
@@ -30,7 +30,7 @@ def test_missing_or_extra_cohort_is_rejected():
 
 def test_unconfirmed_cleanup_keeps_ledger_and_stops_sampling(monkeypatch):
     from types import SimpleNamespace
-    from tests.e2e import test_capacity as capacity
+    from tests.e2e.cases.private import test_capacity as capacity
     calls = []
     stack = SimpleNamespace(project='sysfield-e2e-owned', capture_diagnostics=lambda: calls.append('diagnostics'),
                             stop=lambda: calls.append('down'))
@@ -43,7 +43,7 @@ def test_unconfirmed_cleanup_keeps_ledger_and_stops_sampling(monkeypatch):
 
 def test_clean_sample_stops_even_when_diagnostics_fail(monkeypatch):
     from types import SimpleNamespace
-    from tests.e2e import test_capacity as capacity
+    from tests.e2e.cases.private import test_capacity as capacity
     calls = []
     def diagnostics():
         raise RuntimeError('diagnostics failed')

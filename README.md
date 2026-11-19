@@ -44,8 +44,8 @@ make health
 
 ## 进一步阅读
 
-[部署与升级](docs/deployment.md) · [比赛运行](docs/campaign.md) · [架构](docs/architecture.md) · [运维](docs/operations.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
+[部署与升级](docs/deployment.md) · [比赛运行](docs/competition.md) · [架构](docs/architecture.md) · [运维](docs/operations.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
 
 仓库以 `apps/match/`、`services/match/` 分隔比赛前端与后端，详细布局见架构指南。文档以所在分支为准；未来能力、历史资料和[许可状态](CONTRIBUTING.md#许可与来源)分别说明，不等同当前实现。
 
-赛题发布顺序、前置题 AND 解锁与赛中统一开放/关闭见[赛题发布与解锁](docs/campaign.md#赛题发布与解锁)。
+赛题发布顺序、前置题 AND 解锁与赛中统一开放/关闭见[赛题发布与解锁](docs/competition.md#赛题发布与解锁)。

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.e2e import test_dsh as suite
+from tests.e2e.cases.single_host import test_dsh as suite
 from tests.e2e.harness.contestants.base import SolveResult
 
 

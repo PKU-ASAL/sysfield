@@ -37,7 +37,7 @@ sysfield-match 是单实例比赛控制面：它决定一场比赛应该有哪�
 
 一次环境从意图到释放只经过一条路径；每一步的权威不同。
 
-1. **意图**：Campaign 进入 `open` 后，红队激活 Assignment。Match、席位、generation、flag 与计分规则由[比赛模型](competition.md)和[比赛运行](campaign.md)定义。
+1. **意图**：Campaign 进入 `open` 后，红队激活 Assignment。Match、席位、generation、flag 与计分规则由[比赛模型](competition.md)和[比赛运行](competition.md)定义。
 2. **放置**：控制面在第一次 apply 前选定 worker，写入 `runtime_placements`。此后该拓扑的所有操作只发往这台 worker；不迁移、不拆分。见[多宿主运行](distributed-runtime.md)。
 3. **收敛**：控制面把不可变 revision、拓扑、幂等键、截止时间和输入摘要交给 Sysbox 的 Apply；未知受理时只重用原 key。Run 以终态、错误类别和清理回执结束。
 4. **就绪与访问**：环境 ready 之后才发放接入；切换 Assignment 时原子更新活跃槽位、撤销旧租约、使旧接入包失效，数据面注销异步完成。
@@ -71,7 +71,7 @@ sysfield-match 是单实例比赛控制面：它决定一场比赛应该有哪�
 | --- | --- |
 | sysfield 与 Sysbox 的边界、词汇、跨边界动词 | [边界](boundaries.md) |
 | 账号、Match、Assignment、席位与授权 | [比赛模型](competition.md) |
-| 建赛、生命周期、赛题顺序与切换 | [比赛运行](campaign.md) |
+| 建赛、生命周期、赛题顺序与切换 | [比赛运行](competition.md) |
 | 计分、审计、队伍进度 | [计分与审计](scoring-and-audit.md) |
 | 环境放置、worker、网关、子网库存 | [多宿主运行](distributed-runtime.md) |
 | 诊断、预算与人工收尾 | [卡住处置合同](operations.md#卡住处置合同) |

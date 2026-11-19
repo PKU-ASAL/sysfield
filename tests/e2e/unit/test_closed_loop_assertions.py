@@ -6,7 +6,7 @@ import copy
 
 import pytest
 
-from tests.e2e.test_closed_loop import _assert_contestant_progress, _assert_team_checkpoints
+from tests.e2e.support.closed_loop import _assert_contestant_progress, _assert_team_checkpoints
 
 
 def _lane(ordinal: int, keys: tuple[str, ...], *, solved: int) -> dict:

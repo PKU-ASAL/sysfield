@@ -2,7 +2,7 @@
 
 赛题 bundle 是一个目录。`sysbox/` 描述可部署拓扑，根目录文件描述题面、flag 目标和健康检查。sysfield-match 发布不可变 revision；修改题目时重新导入并生成新 revision。
 
-本文按“编写 → 校验/发布 → 目标宿主预检 → 运行验收”的顺序组织。比赛如何使用 revision 见[比赛运行](campaign.md#赛题发布与解锁)；观测归属见[观测与证据](observation.md)。
+本文按“编写 → 校验/发布 → 目标宿主预检 → 运行验收”的顺序组织。比赛如何使用 revision 见[比赛运行](competition.md#赛题发布与解锁)；观测归属见[观测与证据](observation.md)。
 
 ## Bundle 结构
 

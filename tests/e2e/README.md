@@ -6,7 +6,7 @@
 
 三类冒烟不要混用：`make e2e-platform-lifecycle` 是单宿主快速预检，不接 dsh、不解题；`make e2e-multihost-lifecycle` 在 2 个 worker 上用 reference 解题，覆盖切换/回切重复提交/重置前后 flag/新代遥测/暂停恢复/运行中归档，是生产组合的快速回归；`E2E_DEPLOY_DRIVER=reference make e2e-multihost-deploy` 是多宿主接线冒烟，仍走完整部署链与蓝队/B 榜，但不是 dsh 验收结论。
 
-先按“跑它需要什么”选层，再按主题选文件。当前套件仍平铺在 `tests/e2e/` 下，下表按环境分类；后续目录重构会把它们收进 `cases/single-host|multihost|private|external/`，文件与命令不变。
+先按“跑它需要什么”选层，再按主题选文件。套件位于 `tests/e2e/cases/{single_host,multihost,private,external}/`；共享 fixture 与 helper 在 `tests/e2e/support/`，套件之间不互相 import。
 
 | 环境 | 需要 | 套件 |
 | --- | --- | --- |
@@ -16,6 +16,8 @@
 | 外部端点 / VM | 预先配置的 live 端点或 VM 后端 | live、Firecracker VM |
 
 ## 单宿主真实数据面
+
+目录：`tests/e2e/cases/single_host/`。
 
 `make e2e-flow` 是核心闭环：管理员建赛 → 邀请激活 → 参考选手经真实 WireGuard 解题 → 计分、错误 flag、历史与清理。其余套件在同一布局上聚焦一类契约。
 
@@ -36,6 +38,8 @@
 
 ## 赛题与解题
 
+目录：`tests/e2e/cases/single_host/`。
+
 | 命令 | 文件 | 场景 |
 | --- | --- | --- |
 | `make e2e-dsh` | `test_dsh.py` | headless dsh 经真实数据面的最小闭环，需要模型凭据 |
@@ -47,6 +51,8 @@
 
 ## 观测与恢复
 
+目录：`tests/e2e/cases/single_host/`。
+
 | 命令 | 文件 | 场景 |
 | --- | --- | --- |
 | `make e2e-observability` | `test_observability.py` | 真实 Tetragon → 拓扑文件/Loki → 鉴权网关与进程指标 |
@@ -54,6 +60,8 @@
 | `make e2e-recovery` | `test_recovery.py` | 用真实备份工具与真实数据库做离线恢复 |
 
 ## 多宿主
+
+目录：`tests/e2e/cases/multihost/`。
 
 前置条件相同：已验证的 `SYSBOX_IMAGE`、`E2E_OBSERVATION_SOURCE_IMAGE`、描述两台 worker 的 `E2E_WORKER_LAB`；KVM 与运维预先准备的管理桥/TAP；不需要 root。详见[多宿主运行](../../docs/distributed-runtime.md)。
 
@@ -68,6 +76,8 @@
 部署级验收的额外前提：`sysfield-dsh-headless:test` 镜像；仓库根存在 `.env.dsh` 时目标自动加载模型凭据；网关模型目录不同时用 `E2E_DSH_MODEL` 指定。部署 lab 的每台 worker 必须能容下同一赛题的最坏装箱：三队三题（1/2/3 vCPU）至少 2 × 6 vCPU，否则第三套环境只能等待。
 
 ## 私有、压力与外部
+
+目录：私有套件在 `tests/e2e/cases/private/`，外部端点/VM 在 `tests/e2e/cases/external/`。
 
 这些套件只在明确归属的隔离宿主上、显式启用并串行运行；默认不进入 CI。
 
@@ -88,7 +98,8 @@ Sysbox 仓的同批事故复现是 `make test-incident-e2e`；本机回收/围�
 
 ```
 tests/e2e/
-  test_*.py            当前平铺的套件（上表）
+  cases/               按环境分组的套件：single_host、multihost、private、external
+  support/             共享 fixture 与 helper；套件不互相 import
   unit/                无容器、无数据库的 harness 协议/断言单测
   harness/             隔离栈、身份、比赛、观测、导出与等待原语
   infrastructure/      worker 提供方式：规格、Firecracker、guest、lab

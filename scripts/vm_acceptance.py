@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-TEST_VM = ROOT / "tests/e2e/test_vm.py"
+TEST_VM = ROOT / "tests/e2e/cases/external/test_vm.py"
 
 
 def read_env_file(path: Path) -> dict[str, str]:

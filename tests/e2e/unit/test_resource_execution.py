@@ -4,7 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.e2e import test_resource_execution as resource
+from tests.e2e.harness.stack import Stack
+from tests.e2e.support import resource_execution as resource
+from tests.e2e.support.resource_execution import assert_same_receipt, journal_sql, validate_run
+from tests.e2e.cases.single_host import test_resource_execution as suite
 
 
 def test_slow_bundle_only_changes_copy_and_contains_bounded_gate(tmp_path):
@@ -33,21 +36,21 @@ def receipt(**updates):
 @pytest.mark.parametrize('field', ['id', 'operation_key', 'external_ref', 'input_digest', 'apply_deadline', 'generation'])
 def test_changed_immutable_identity_fails_instead_of_polling(field):
     with pytest.raises(AssertionError, match='identity changed'):
-        resource.assert_same_receipt(receipt(), receipt(**{field: 'different'}))
+        assert_same_receipt(receipt(), receipt(**{field: 'different'}))
 
 
 def test_transient_journal_status_does_not_change_receipt_identity():
-    resource.assert_same_receipt(receipt(), receipt(status='resupply'))
+    assert_same_receipt(receipt(), receipt(status='resupply'))
 
 
 def test_run_requires_expected_identity_and_explicit_rehydration_flag():
     payload = dict(id='run', topology='cf-owned', operation_key='apply:a:0:1',
                    op='apply', status='running', inputs_required=True)
-    resource.validate_run(payload, receipt(), inputs_required=True)
+    validate_run(payload, receipt(), inputs_required=True)
     with pytest.raises(AssertionError):
-        resource.validate_run({**payload, 'id': 'replacement-run'}, receipt(), inputs_required=True)
+        validate_run({**payload, 'id': 'replacement-run'}, receipt(), inputs_required=True)
     with pytest.raises(AssertionError):
-        resource.validate_run({k: v for k, v in payload.items() if k != 'inputs_required'}, receipt(), inputs_required=True)
+        validate_run({k: v for k, v in payload.items() if k != 'inputs_required'}, receipt(), inputs_required=True)
 
 
 def test_poll_does_not_swallow_failures_or_retry_mutations():
@@ -67,13 +70,13 @@ def test_poll_timeout_uses_injected_clock_without_wall_sleep():
 
 
 def test_journal_query_is_read_only_and_scoped():
-    sql = resource.journal_sql('e2e-owned-123', 'assignment-456')
+    sql = journal_sql('e2e-owned-123', 'assignment-456')
     assert sql.startswith('SELECT ')
     assert "a.campaign_id='e2e-owned-123'" in sql
     assert "o.assignment_id='assignment-456'" in sql
     assert 'inputs' not in sql and 'encrypted_payload' not in sql
     with pytest.raises(ValueError):
-        resource.journal_sql("x'; DELETE FROM assignments; --", 'assignment')
+        journal_sql("x'; DELETE FROM assignments; --", 'assignment')
 
 
 def test_ownership_checks_reject_foreign_services_and_nodes():
@@ -121,9 +124,9 @@ def test_platform_stops_even_when_diagnostics_fail(monkeypatch, tmp_path):
     stack = SimpleNamespace(reconcile_workers=4,
                             start=lambda: 'endpoints', capture_diagnostics=diagnostics,
                             stop=lambda: calls.append('stop'))
-    monkeypatch.setattr(resource.Stack, 'create', lambda _: stack)
+    monkeypatch.setattr(Stack, 'create', lambda _: stack)
     factory = SimpleNamespace(mktemp=lambda _: tmp_path)
-    fixture = resource.platform.__wrapped__(factory)
+    fixture = suite.platform.__wrapped__(factory)
     assert next(fixture) == (stack, 'endpoints')
     with pytest.raises(RuntimeError, match='diagnostics unavailable'):
         next(fixture)
