@@ -49,13 +49,13 @@ def test_unit_suite_selects_only_unit_command() -> None:
 def test_flow_suite_selects_flow_module() -> None:
     result = make_dry_run("SUITE=e2e-flow")
     assert result.returncode == 0, result.stderr
-    assert "tests/e2e/test_flow.py" in result.stdout
+    assert "tests/e2e/cases/single_host/test_flow.py" in result.stdout
 
 
 def test_access_suite_selects_access_module() -> None:
     result = make_dry_run("SUITE=e2e-access")
     assert result.returncode == 0, result.stderr
-    assert "tests/e2e/test_access.py" in result.stdout
+    assert "tests/e2e/cases/single_host/test_access.py" in result.stdout
 
 
 def test_live_suite_selects_live_module() -> None:
@@ -97,7 +97,7 @@ def test_database_compose_function_supplies_state_for_every_command():
 def test_observability_suite_has_an_explicit_entrypoint():
     result=make_dry_run('SUITE=e2e-observability')
     assert result.returncode==0,result.stderr
-    assert 'tests/e2e/test_observability.py' in result.stdout
+    assert 'tests/e2e/cases/single_host/test_observability.py' in result.stdout
 
 
 def test_observability_ci_runs_after_core_e2e_on_the_same_job():
@@ -126,7 +126,7 @@ def test_all_suite_serializes_host_mutating_tests_even_with_parallel_make(tmp_pa
 def test_recovery_suite_has_explicit_entrypoint():
     result=make_dry_run('SUITE=e2e-recovery')
     assert result.returncode==0,result.stderr
-    assert 'tests/e2e/test_recovery.py' in result.stdout
+    assert 'tests/e2e/cases/single_host/test_recovery.py' in result.stdout
 
 
 def test_recovery_ci_is_serial_after_observability():
@@ -154,7 +154,7 @@ def test_resource_execution_suite_configures_workers_without_mode():
 def test_closed_loop_suite_selects_its_module_and_requires_an_image():
     result = make_dry_run('SUITE=e2e-closed-loop', 'SYSBOX_IMAGE=sysbox:verified')
     assert result.returncode == 0, result.stderr
-    assert 'tests/e2e/test_closed_loop.py' in result.stdout
+    assert 'tests/e2e/cases/single_host/test_closed_loop.py' in result.stdout
     assert 'E2E_RECONCILE_WORKERS="4"' in result.stdout
     assert 'SYSBOX_IMAGE' in result.stdout
 
@@ -162,6 +162,6 @@ def test_closed_loop_suite_selects_its_module_and_requires_an_image():
 def test_boundaries_suite_selects_its_module_and_requires_an_image():
     result = make_dry_run('SUITE=e2e-boundaries', 'SYSBOX_IMAGE=sysbox:verified')
     assert result.returncode == 0, result.stderr
-    assert 'tests/e2e/test_boundaries.py' in result.stdout
+    assert 'tests/e2e/cases/single_host/test_boundaries.py' in result.stdout
     assert 'E2E_RECONCILE_WORKERS="4"' in result.stdout
     assert 'SYSBOX_IMAGE' in result.stdout

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.e2e.test_release_lifecycle import assignment_ready, write_scenarios
+from tests.e2e.cases.single_host.test_release_lifecycle import assignment_ready, write_scenarios
 from tests.e2e.harness.campaign import read_scenario_bundle
 
 

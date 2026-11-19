@@ -1,5 +1,5 @@
 import pytest
-from tests.e2e.test_soak import verify_proof, validate_samples
+from tests.e2e.cases.private.test_soak import verify_proof, validate_samples
 
 
 def test_soak_rejects_production_daemon_and_namespace():
@@ -18,7 +18,7 @@ def test_cleanliness_requires_no_unreleased_ownership():
 
 
 def test_target_selection_uses_revision_identity_not_api_order():
-    from tests.e2e.test_soak import select_target, reset_target
+    from tests.e2e.cases.private.test_soak import select_target, reset_target
     revisions={'first':'r1','second':'r2','slow':'rs'}
     rows=[{'assignment_id':'slow','scenario_revision_id':'rs','active':False},
           {'assignment_id':'second','scenario_revision_id':'r2','active':False},

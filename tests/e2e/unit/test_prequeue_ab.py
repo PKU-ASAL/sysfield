@@ -1,5 +1,5 @@
 import pytest
-from tests.e2e.test_prequeue_ab import stats_summary, noise_script
+from tests.e2e.support.prequeue_ab import stats_summary, noise_script
 
 
 def test_stats_are_cumulative_and_no_negative_reset_is_accepted():
@@ -15,7 +15,7 @@ def test_noise_generator_has_fixed_bound_and_marker_validation():
 
 
 def test_unrelated_scan_is_bounded_and_detects_chunk_boundary(tmp_path):
-    from tests.e2e.test_prequeue_ab import unrelated_absent
+    from tests.e2e.support.prequeue_ab import unrelated_absent
     folder=tmp_path/'cf-own';folder.mkdir();path=folder/'events-1.jsonl'
     marker='cfnoise-abcdef'
     path.write_bytes(b'x'*((1<<20)-3)+marker.encode()+b'\n')
@@ -29,7 +29,7 @@ def test_missing_samples_cannot_be_zero_cpu_success():
 
 
 def test_after_treatment_requires_fresh_gate_and_noisy_exclusions():
-    from tests.e2e.test_prequeue_ab import treatment_confirmed
+    from tests.e2e.support.prequeue_ab import treatment_confirmed
     assert treatment_confirmed('before','noisy',[],None)
     assert not treatment_confirmed('after','noisy',[{'available':1,'excluded':1}],0)
     assert not treatment_confirmed('after','noisy',[{'available':1,'excluded':1},{'available':0,'excluded':1}],20)

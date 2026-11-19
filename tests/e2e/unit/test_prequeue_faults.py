@@ -1,5 +1,5 @@
 import json
-from tests.e2e.test_prequeue_faults import exact_probe_event
+from tests.e2e.support.prequeue_faults import exact_probe_event
 
 def test_delayed_shell_arguments_do_not_prove_marker_execution(tmp_path):
     d=tmp_path/'cf-test';d.mkdir();p=d/'events-00000000000000000001.jsonl'

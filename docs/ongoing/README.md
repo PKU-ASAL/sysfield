@@ -8,6 +8,5 @@
 | [A/B 双榜与独立分析模块](ab-leaderboards.md) | PR 2–5 平台实现已提交分支；[计划](ab-implementation-plan.md)保留待验收边界 | 审查 PR 2–5，之后实施独立分析模块 PR 6 | [#43](https://git.pku.edu.cn/oslab/sysfield/pulls/43)、[#44](https://git.pku.edu.cn/oslab/sysfield/pulls/44) |
 | [质量与架构改进](review-remediation.md) | 复核与分批方案完成，代码未实施 | 独立落实 race、静态检查、契约断言与回归测试 | 尚未创建 |
 | [运行架构](runtime-architecture.md) | 事故链的修复、独立 Sysbox、失败重试、状态展示与端到端套件都已合入两边的 `dev`；[实施计划](runtime-implementation.md)列出验证范围与剩余项 | 收拢 Sysbox 用词与诊断脚本；Sysbox 一侧的清点合并与残留缺口；升级演练 | 见实施计划 |
-| [部署级验收](deployment-acceptance.md) | 计划、dsh 逐题驱动与多 worker 部署套件已实现；reference 接线冒烟在 worker lab 上运行 | 用 headless dsh 在 3 道 L1/L2 上跑通一次，验收证据通过清单 | 尚未创建 |
 
 任务开工前记入 [ROADMAP](../ROADMAP.md)。验收完成后更新核心指南，在 [CHANGELOG](../CHANGELOG.md) 记录重要变化，删除该任务及索引行；过程留在 Git 和 PR，不建立 archive。

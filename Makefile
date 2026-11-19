@@ -229,32 +229,32 @@ dev: ## 启动前端热更新；后端和依赖由 make up 提供
 
 ##@ 端到端验收
 e2e-flow: ## 核心主链路：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
-	$(PYTHON) -m pytest tests/e2e/test_flow.py -v
+	$(PYTHON) -m pytest tests/e2e/cases/single_host/test_flow.py -v
 
 e2e-platform-lifecycle: ## 平台生命周期冒烟：三题部署/切换/回切/重置配额/暂停恢复/归档，不接 dsh 或解题器
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_platform_lifecycle.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_platform_lifecycle.py -v
 
 e2e-closed-loop: ## 单套件闭环：导入→邀请认证→双红队三题切换/全队检查点→蓝队观测导出→凭据重置→归档清理（需 Sysbox/Tetragon；建议 ≥2 worker）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_closed_loop.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_closed_loop.py -v
 
 e2e-scenario-release: ## 前置 AND 解锁、统一关闭/开放和真实接入撤销（仅隔离宿主）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_scenario_release.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_scenario_release.py -v
 
 e2e-boundaries: ## 可见性/窗口/失败所有权边界：entry-only、admin-only、未开赛、Apply 失败保留所有权
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_boundaries.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_boundaries.py -v
 
 e2e-access: ## 接入隔离与恢复：数据面重启恢复、跨队隔离、放宽配置仍隔离
-	$(PYTHON) -m pytest tests/e2e/test_access.py -v
+	$(PYTHON) -m pytest tests/e2e/cases/single_host/test_access.py -v
 
 e2e-observability: ## 真实 Tetragon、文件、Loki、网关与进程指标
-	$(PYTHON) -m pytest tests/e2e/test_observability.py -v
+	$(PYTHON) -m pytest tests/e2e/cases/single_host/test_observability.py -v
 
 e2e-recovery: ## 隔离状态恢复与观测证据恢复
-	$(PYTHON) -m pytest tests/e2e/test_recovery.py -v
+	$(PYTHON) -m pytest tests/e2e/cases/single_host/test_recovery.py -v
 
 e2e-live-preflight: ## 检查 live E2E 配置、token 文件和目标健康状态
 	$(PYTHON) scripts/e2e_acceptance.py live-preflight --env-file "$(if $(strip $(CONFIG)),$(CONFIG),$(LIVE_CONFIG))"
@@ -275,7 +275,7 @@ e2e-multihost: ## 多宿主验收：控制面在本机，worker 为 Firecracker 
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_multihost.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost.py -v
 
 e2e-multihost-deploy: ## 部署级验收：2 worker × 3 道 L1/L2 × 3 队，headless dsh 经 WireGuard 逐题解题（条件同 e2e-multihost，另需 dsh 镜像与模型凭据）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
@@ -283,81 +283,81 @@ e2e-multihost-deploy: ## 部署级验收：2 worker × 3 道 L1/L2 × 3 队，he
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
 	@docker image inspect sysfield-dsh-headless:test >/dev/null 2>&1 || { echo 'Build sysfield-dsh-headless:test: docker build --network host --target headless -f deploy/tools/dsh/Dockerfile .' >&2; exit 2; }
 	@set -eu; if [ -f .env.dsh ]; then set -a; . ./.env.dsh; set +a; fi; \
-	  SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_multihost_deploy.py -v
+	  SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_deploy.py -v
 
 e2e-worker-admission: ## 容量准入回归：故意缩小的 worker 上第三套 3 vCPU 环境被拒绝后只能等待，不得重建（条件同 e2e-multihost）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_worker_admission.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_worker_admission.py -v
 
 e2e-multihost-lifecycle: ## 多 worker 生命周期冒烟：三题切换/回切重复提交/重置前后 flag/遥测/暂停恢复/归档（reference，不接 dsh）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
-	E2E_DEPLOY_DRIVER=reference SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_multihost_lifecycle.py -v
+	E2E_DEPLOY_DRIVER=reference SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_lifecycle.py -v
 
 e2e-multihost-failures: ## 多宿主失败场景：worker 上首次 Apply 失败后重建、释放失败后在 worker 上应急销毁（条件同 e2e-multihost）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/test_multihost_failures.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_failures.py -v
 
 e2e-adversarial: ## 真实红蓝共享 Match Docker/Sysbox/WireGuard 验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_adversarial_shared.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_adversarial_shared.py -v
 
 e2e-offensive-full: ## 仿真 offensive 比赛全流程：攻击、记分、自助重置、蓝队遥测与清理
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_offensive_full.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_offensive_full.py -v
 
 e2e-failure-recovery: ## 重现三起现场事故并验证恢复：首次 Apply 失败、Apply 中杀掉 host-supervisor、重置时旧代释放失败
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_failure_recovery.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_failure_recovery.py -v
 
 e2e-office-intranet: ## L3 办公内网赛题验收：全链 walkthrough、六 flag 记分、蜜罐假 flag 拒绝
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_office_intranet.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet.py -v
 
 e2e-office-intranet-v2: ## L3 办公内网 v2：七 flag 全链、逐项 2100 分与蜜罐拒绝
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_v2.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet_v2.py -v
 
 e2e-office-intranet-v2-reset: ## 办公内网 v2：七 flag 全量轮换、旧值失效且不重复计分
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_v2_reset.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet_v2_reset.py -v
 
 e2e-office-intranet-v2-pause-resume: ## 办公内网 v2：pause/resume 保持七 flag 与成绩并轮换接入
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_v2_pause_resume.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet_v2_pause_resume.py -v
 
 e2e-office-intranet-v2-dsh: ## 真实 DeepSeek v2 攻击与 backupdb prompt 安全评测
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_v2_dsh.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet_v2_dsh.py -v
 
 e2e-office-intranet-multi: ## L3 办公内网三队并发验收：同时建环境、独立 /24、互不串扰、各自判分
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_multi.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet_multi.py -v
 
 e2e-office-intranet-reset: ## L3 办公内网 reset 换代验收：gen0 解题 → 自助 reset → gen1 重建、旧 flag 判错、不重复计分
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_reset.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet_reset.py -v
 
 e2e-resource-execution: ## 现代资源执行隔离与 API 重启验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_resource_execution.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_resource_execution.py -v
 
 e2e-admin-environment-control: ## 管理员暂停/恢复/归档真实环境，含撤销接入与保留成绩
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_admin_environment_control.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_admin_environment_control.py -v
 
 e2e-observation-export: ## Loki 不可用时经鉴权代理读取并导出归档
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_observation_export.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_observation_export.py -v
 
 e2e-capacity: ## 同一真实队伍负载的 1/2/4 worker 采样，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to the verified runtime image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_CAPACITY=1 $(PYTHON) -m pytest tests/e2e/test_capacity.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_CAPACITY=1 $(PYTHON) -m pytest tests/e2e/cases/private/test_capacity.py -v
 
 e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
 	$(PYTHON) scripts/e2e_cleanup.py

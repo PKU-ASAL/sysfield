@@ -10,8 +10,7 @@
 | --- | --- | --- |
 | 系统由哪些部分组成？ | [架构](architecture.md) | 模块边界、运行结构与关键不变量 |
 | sysfield 与 Sysbox 的职责怎么分？ | [边界](boundaries.md) | 两个权威、跨边界动词、概念对照与单宿主模型 |
-| 比赛、Match、Assignment 和席位是什么关系？ | [比赛模型](competition.md) | 账号、Match、Assignment、席位与授权 |
-| 一场比赛如何从建赛走到归档？ | [比赛运行](campaign.md) | 生命周期、赛题顺序、解锁与切换 |
+| 比赛、Match、Assignment 和席位是什么关系？ | [比赛模型与运行](competition.md) | 实体、生命周期、账号与权限；管理员流程、赛题发布与关赛 |
 | 分数、审计与队伍进度如何产生？ | [计分与审计](scoring-and-audit.md) | 提交处理、审计、检查点与分页导出 |
 | 赛题 bundle 如何编写和导入？ | [赛题编写](scenarios.md) | bundle、导入、预检与支持范围 |
 
@@ -59,4 +58,4 @@
 - 历史过程从 Git 与 PR 追溯，不维护 archive 或纯跳转页。
 - 修改后运行 `pnpm check:docs`；脚本只验证本地链接与片段，不证明外部网址或线上行为。
 
-新贡献者先读[贡献指南](../CONTRIBUTING.md)和架构；组织者从比赛模型开始；运维人员从部署指南开始。
+新贡献者先读[贡献指南](../CONTRIBUTING.md)和架构；组织者从比赛模型与运行开始；运维人员从部署指南开始。

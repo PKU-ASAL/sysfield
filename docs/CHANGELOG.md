@@ -1,5 +1,10 @@
 # 重要变化
 
+## 未发布：测试与文档目录重构（refactor/test-docs-layout）
+
+- `tests/e2e/` 套件按运行环境移入 `cases/single_host|multihost|private|external/`；共享 fixture/helper 集中到 `support/`，套件不再互相 import；新增布局守卫单测，Makefile、脚本与测试地图同步。
+- `docs/campaign.md` 合并入 `docs/competition.md`（比赛模型与运行），文档从 46 篇减到 45 篇；删除已完成的 `docs/ongoing/deployment-acceptance.md` 及其索引行。归档未受理 apply 的缺口记入 ROADMAP。
+
 ## 未发布：worker 准入拒绝可重试；事故记录与测试地图
 
 - worker 在创建 Run 前因容量或调度条件拒绝 apply 时，适配层不再把所有 409 折叠成 `apply_payload_conflict`。以 `capacity admission rejected:` 开头的拒绝返回可重试错误，apply 保持 `pending`，运行日志记为 `worker_admission_refused`，诊断归入 `waiting_for_worker`；同一 worker、同一 key、同一 payload 按退避重试到资源释放或就绪截止时间。其余 409 仍按 payload 冲突处理。新增 `make e2e-worker-admission` 在故意缩小的 2 × 5 vCPU lab 上固定这一行为；部署 lab 需要 2 × 6 vCPU 才能同时容纳三份 3 vCPU 环境。
@@ -116,7 +121,7 @@
 ## 2026-11-09：比赛平台与公开站拆分
 
 - `2033129a` 拆出公开站并简化比赛平台；公开站和 Benchmark 由独立仓库维护。
-- `14b0eb92` 集成赛题发布控制；具体赛中规则见[比赛运行](campaign.md)。
+- `14b0eb92` 集成赛题发布控制；具体赛中规则见[比赛运行](competition.md)。
 
 ## 2026-11-05 至 11-08：资源执行与恢复
 
