@@ -34,6 +34,19 @@
 - **截止时间由消费者选择、由运行时执行**：sysfield 把 `deadline_at` 放进请求，Sysbox 在执行时强制；不存在两套互相竞争的收敛截止。
 - **未知不重放**：结局未知时只允许 observe / recover / 同 key 重试，不允许新 key 或 force。
 
+### 释放证据
+
+`dispose` 的完成条件只有一个：**宿主能出具与本次释放身份匹配的清理回执，且权威清点为空。**
+
+- 回执必须匹配 Run 身份、排队时间、revision 和租约；后续检查还要求 `unfinished_actions` 为空，以及 `current_recorded` 的 topology UID/state serial 与当前记录一致。
+- 缺失状态、未知回执、活动操作或未结动作都阻止元数据删除。消费端不请求 force，空资源列表本身不证明外部资源不存在。
+- 两类证据不可混用：仍存在的拓扑必须由已确认的 destroy Run、cleanup 回执和空库存证明；目录缺失必须来自受信任 Sysbox 的成功响应，明确报告 `gone`、无 workspace/state、无在途 Run 和 placement。普通查询的 nil、单独的 HTTP 404、字段缺失或身份矛盾都不授权释放；终态提交遇到相反证据必须阻断。
+- 释放意图先写入持久 journal，再观察或调用 provider。空 `external_ref` 只表示本地未记录回执，不证明 provider 从未受理。
+- 释放在 worker 上失败时，该行保留 Run 引用并继续持有拓扑。控制器每轮先向 worker 查询：已释放则进入元数据删除；否则按退避把同一意图交给下一次尝试，新尝试使用新 key，旧行留作历史。重试不设上限，失败 5 次后升级为需要人工排查。
+- 失败的 apply 从不原地重试；被 worker 以内容冲突拒绝的 apply 与失败 apply 同样交给重建、暂停或归档清理。
+
+`archive_cleanup_absent` 表示本次结清依赖目录缺失，`archive_cleanup` 表示使用 provider 确认的释放；两者都不推断环境是否从未创建。
+
 ## 3. 能力清单
 
 **Sysbox 有**：拓扑与不可变 revision、graph/plan、Run 与 action journal、CAS 与租约、执行授权与宿主监督、Provider SPI（Docker/libvirt/Firecracker/network）、资源 UID/generation 与身份 codec、`OwnedInventory`、Destroy 收尾与 GC、fenced GC、拓扑查询。
@@ -52,7 +65,7 @@
 | 环境 | Assignment + generation | topology + generation | 一个拓扑 = 一个环境；generation 是一次运行代，由 sysfield 决定、Sysbox 执行并记录 |
 | 赛题版本 | scenario revision / `RuntimeRevision` | revision（不可变 workspace） | 同一份不可变内容；sysfield 发布到每个 worker |
 | 操作 | runtime operation | Run / action | 一次带幂等键的意图执行 |
-| 放置 | `runtime_placements`：环境 → worker | `placement`：分片 → agent（退役中） | **两层不同概念，不得混用**；sysfield 不消费 Sysbox 的 agent 选择 |
+| 放置 | `runtime_placements`：环境 → worker | topology → 本机 agent 的绑定 | **两层不同概念，不得混用**；sysfield 不消费 Sysbox 的 agent 选择 |
 | 清理 | `assignment_cleanup=complete` + 回执 | destroy Run + empty cleanup receipt | 只有宿主回执能证明释放 |
 | 未知 | unknown 诊断 | error category / unknown effect | 三值之一，不翻译 |
 | 观测 | 授权、查询、导出、归档 | 不持有观测归档；Tetragon 由 worker 栈部署 | 归档是独立权威，Sysbox 只提供宿主原语 |
@@ -92,15 +105,14 @@
 - `error_class`：契约枚举的语义类别（`retryable` / `terminal` / `unknown` / `needs_operator`），消费端只按它决定动作；
 - `error_code`：有长度/字符集限制的**不透明诊断值**，原样持久化与展示，不驱动行为。
 
-时间预算的完整表格见“卡住处置合同”（进行中）；本文只规定归属：执行授权的租约由 Sysbox 承担，apply 截止由 sysfield 选择、Sysbox 执行，清理退避属于 sysfield 的意图层。
+**Run 创建前的准入拒绝不是 Run 失败。** worker 可以因为容量、心跳、调度状态拒绝提交；此时没有 Run、没有效果、也没有 payload 冲突。消费端保持同一个不可变请求并重试，不进入重建或人工处置。只有同一幂等 key 绑定了不同请求，才是 payload 冲突。
+
+时间预算、诊断值与人工动作的完整表格见[卡住处置合同](stuck-handling.md)；本文只规定归属：执行授权的租约由 Sysbox 承担，apply 截止由 sysfield 选择、Sysbox 执行，清理退避属于 sysfield 的意图层。
 
 ## 8. 变更流程
 
 任何跨边界字段、词汇或语义的变更，必须同时更新：本文、`sysbox.v1.yaml` / `sysfield.v1.yaml`、兼容清单 `sysbox-runtime-compat.v1.json`，以及 `tests/architecture/vocabulary_test.go` 与 Sysbox 侧的架构测试。只改一边的 PR 不完整。
 
-## 9. 已知差距（进行中）
+## 9. 边界之外
 
-- 错误码目前仍是 sysfield 的闭合白名单，`convergence_deadline_exceeded` 会被折叠成 `operation_failed`；按第 7 节改为“类别 + 不透明码”。
-- Sysbox 仍在 provider 里硬编码另一产品的 guest 安装布局，并把厂商专用的 `observation_source` 写进通用节点状态；按第 3 节迁出。
-- Sysbox 仍保留未使用的 project/workspace/policy 兼容面与放置决策端点；按第 5 节清理。
-- `sysbox status` 与查询字段（S5）、卡住处置手册、三组未验证语义仍在计划中。
+本文只定义跨边界的当前契约，不记录路线图。控制面多实例 HA、物理机 worker provider、跨 worker 的统一观测查询、错误码之外的新协议，都属于各自指南或 [ROADMAP](ROADMAP.md)；未列入第 2 节动词的行为不能从现有能力推导。

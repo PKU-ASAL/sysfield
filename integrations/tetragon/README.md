@@ -38,7 +38,7 @@ implies capture availability. Keep source archive and ownership metadata on the
 persistent instance data volume. Preserve independent downstream cursor state.
 
 A stopped sensor still means missing capture; only committed archive records are
-durable. See the [observation contract](../../docs/architecture.md#观测归档) for loss counters
+durable. See the [observation contract](../../docs/observation.md) for loss counters
 and attribution limits; source downtime requires separate isolated acceptance.
 
 Storage safety requires `SYSFIELD_OBS_HOST_PATH` (exact host mount point),

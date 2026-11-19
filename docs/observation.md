@@ -12,7 +12,7 @@
 
 赛题移除后，选手不能再读取或导出其环境观测，已签发的观测凭据也会失效。退休记录及观测保留给管理员用于诊断、审计和归档；相同赛题重导入后使用新的 Assignment 与运行身份。
 
-本文负责磁盘准备、健康判断及本地封存/压缩。读取授权与证据契约见[架构](architecture.md#观测归档)，操作与下载见[运维指南](operations.md#观测查询与导出)。
+本文负责磁盘准备、健康判断及本地封存/压缩。读取授权与证据契约见[证据导出](evidence-export.md)，操作与下载见[运维指南](operations.md#观测查询与导出)。
 
 ## 当前边界
 
@@ -66,7 +66,7 @@ make config-check
 make deploy SERVICE=archive-worker
 ```
 
-默认 `make deploy` 只更新 `api gateway web`，不会启动该 worker。此操作使用实例解析器确认 project/数据根，不能创建第二个维护实例。后端或源镜像升级先遵循[发布流程](operations.md#应用入口与发布范围)。
+默认 `make deploy` 只更新 `api gateway web`，不会启动该 worker。此操作使用实例解析器确认 project/数据根，不能创建第二个维护实例。后端或源镜像升级先遵循[发布流程](deployment.md#独立域名与应用入口)。
 
 worker 只读访问 `campaigns`，在 `observation-consumers/archive/<topology>` 写独立压缩数据与索引。先校验源 manifest、seal 和摘要，再登记持久任务；每段以独立 zstd frame 保存，索引绑定逻辑/物理偏移及校验信息。源 JSONL、seal 与 manifest 始终保留。
 

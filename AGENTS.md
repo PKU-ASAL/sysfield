@@ -143,7 +143,7 @@ chunk against the current assignment generation. Bind continuations to the
 committed manifest prefix and segment/byte offset, never caller paths. Only a
 fully received checkpoint confirms a chunk; `complete` covers the whole
 snapshot. Missing/truncated evidence and interrupted streams are errors, not
-successful empty results. See the [observation contract](docs/architecture.md#观测归档).
+successful empty results. See the [observation contract](docs/observation.md).
 
 ## Frontend and contracts
 
