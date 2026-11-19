@@ -10,6 +10,7 @@ import (
 )
 
 var ErrUnavailable = errors.New("activation requires an open campaign and a live assignment")
+var ErrQuarantined = errors.New("activation is blocked while the previous generation is quarantined")
 
 type AssignmentReader interface {
 	GetAssignment(context.Context, string) (campaign.Assignment, error)

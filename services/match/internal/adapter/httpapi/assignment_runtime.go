@@ -61,6 +61,7 @@ type runtimeResetView struct {
 	OldGeneration int       `json:"old_generation"`
 	NewGeneration *int      `json:"new_generation,omitempty"`
 	Failure       string    `json:"failure,omitempty"`
+	AbandonReason string    `json:"abandon_reason,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
@@ -104,7 +105,8 @@ func (s *Server) handleAssignmentRuntime(w http.ResponseWriter, r *http.Request)
 			view.Reset = &runtimeResetView{
 				ID: latest.ID, Status: latest.Status, OldGeneration: latest.OldGeneration,
 				NewGeneration: latest.NewGeneration, Failure: latest.Failure,
-				CreatedAt: latest.CreatedAt, UpdatedAt: latest.UpdatedAt,
+				AbandonReason: latest.AbandonReason,
+				CreatedAt:     latest.CreatedAt, UpdatedAt: latest.UpdatedAt,
 			}
 		}
 	}

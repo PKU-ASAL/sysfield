@@ -27,6 +27,7 @@ var (
 	ErrRunning          = &Rejection{"reset_running", "环境已在重置", ErrConflict}
 	ErrPayloadChanged   = &Rejection{"reset_payload_changed", "重置申请内容与上次提交不一致", ErrConflict}
 	ErrDecided          = &Rejection{"reset_decided", "重置申请已处理，不能再次审批", ErrConflict}
+	ErrNotAbandonable   = &Rejection{"reset_not_abandonable", "只有正在清理旧代的重置可以放弃等待", ErrConflict}
 	ErrReasonRequired   = &Rejection{"reset_reason_required", "请填写重置原因", ErrInvalidRequest}
 	ErrReasonTooLong    = &Rejection{"reset_reason_too_long", "重置原因过长", ErrInvalidRequest}
 )

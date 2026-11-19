@@ -12,11 +12,11 @@ import (
 	"time"
 )
 
-const resetColumns = `id,assignment_id,idempotency_key,status,reason,COALESCE(requester_seat,''),COALESCE(approved_by,''),old_generation,new_generation,COALESCE(failure,''),created_at,updated_at`
+const resetColumns = `id,assignment_id,idempotency_key,status,reason,COALESCE(requester_seat,''),COALESCE(approved_by,''),old_generation,new_generation,COALESCE(failure,''),created_at,updated_at,COALESCE(abandoned_by,''),COALESCE(abandon_reason,''),abandoned_at`
 
 func scanReset(row rowScanner) (reset.Request, error) {
 	var r reset.Request
-	err := row.Scan(&r.ID, &r.AssignmentID, &r.IdempotencyKey, &r.Status, &r.Reason, &r.RequesterSeat, &r.ApprovedBy, &r.OldGeneration, &r.NewGeneration, &r.Failure, &r.CreatedAt, &r.UpdatedAt)
+	err := row.Scan(&r.ID, &r.AssignmentID, &r.IdempotencyKey, &r.Status, &r.Reason, &r.RequesterSeat, &r.ApprovedBy, &r.OldGeneration, &r.NewGeneration, &r.Failure, &r.CreatedAt, &r.UpdatedAt, &r.AbandonedBy, &r.AbandonReason, &r.AbandonedAt)
 	return r, err
 }
 
@@ -177,6 +177,65 @@ func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string
 	}
 	return r, tx.Commit(ctx)
 }
+func (s *AssignmentRepository) Abandon(ctx context.Context, id string, p identity.Principal, reason string) (reset.Request, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return reset.Request{}, reset.ErrReasonRequired
+	}
+	if len(reason) > 2000 {
+		return reset.Request{}, reset.ErrReasonTooLong
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	defer tx.Rollback(ctx)
+	var aid string
+	if err = tx.QueryRow(ctx, `SELECT assignment_id FROM reset_requests WHERE id=$1`, id).Scan(&aid); errors.Is(err, pgx.ErrNoRows) {
+		return reset.Request{}, reset.ErrNotFound
+	} else if err != nil {
+		return reset.Request{}, err
+	}
+	if err = lockAssignmentLifecycle(ctx, tx, aid); err != nil {
+		return reset.Request{}, err
+	}
+	admin, _, _, err := resetActor(ctx, tx, aid, p)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	if !admin {
+		return reset.Request{}, identity.ErrForbidden
+	}
+	r, err := scanReset(tx.QueryRow(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE id=$1 FOR UPDATE`, id))
+	if err != nil {
+		return reset.Request{}, err
+	}
+	if r.Status != "running" {
+		return r, reset.ErrNotAbandonable
+	}
+	if _, err = tx.Exec(ctx, `UPDATE reset_requests SET status='abandoned',abandoned_by=$2,abandoned_at=now(),abandon_reason=$3,updated_at=clock_timestamp() WHERE id=$1`, id, p.SubjectID, reason); err != nil {
+		return reset.Request{}, err
+	}
+	// Quarantine the generation that is still awaiting release proof. A new
+	// generation may be created later, but this row never becomes active again
+	// until its own cleanup produces authoritative evidence.
+	if _, err = tx.Exec(ctx, `INSERT INTO assignment_generations(assignment_id,generation,topology,started_at,quarantined_at,quarantine_reason)
+ SELECT id,generation,topology_name,now(),now(),$2 FROM assignments WHERE id=$1
+ ON CONFLICT(assignment_id,generation) DO UPDATE SET
+  quarantined_at=COALESCE(assignment_generations.quarantined_at,now()),
+  quarantine_reason=COALESCE(assignment_generations.quarantine_reason,EXCLUDED.quarantine_reason)`, aid, reason); err != nil {
+		return reset.Request{}, err
+	}
+	if err = resetEvent(ctx, tx, aid, "reset_abandoned", id); err != nil {
+		return reset.Request{}, err
+	}
+	r, err = scanReset(tx.QueryRow(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE id=$1`, id))
+	if err != nil {
+		return reset.Request{}, err
+	}
+	return r, tx.Commit(ctx)
+}
+
 func (s *AssignmentRepository) Request(ctx context.Context, id string, p identity.Principal) (reset.Request, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

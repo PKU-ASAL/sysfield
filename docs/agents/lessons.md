@@ -51,6 +51,13 @@ pending. Admit reset only when `suspend_pending` is false; otherwise return
 whole team and has no exit path.
 Evidence: reset admission test, `e2e-multihost-failures`.
 
+**Abandon is not release.**
+An administrator may stop waiting for a reset, but the old generation remains
+quarantined with its release intent. Do not clear `suspend_pending`, reuse its
+subnet/flag, or mark it released to unblock a team. Only the worker's evidence
+may settle it.
+Evidence: reset abandon tests, `e2e-multihost-failures`.
+
 **A release is a fact with two proofs.**
 An existing topology needs a confirmed destroy Run, the matching cleanup
 receipt and empty inventory. A missing topology needs a trusted Sysbox `gone`

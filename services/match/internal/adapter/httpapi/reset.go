@@ -66,6 +66,22 @@ func (s *Server) handleApproveReset(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRejectReset(w http.ResponseWriter, r *http.Request) {
 	s.decideReset(w, r, false)
 }
+func (s *Server) handleAbandonReset(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
+		writeError(w, 400, appreset.ErrInvalidRequest)
+		return
+	}
+	result, err := s.resetter.AbandonRequest(r.Context(), authentication.Principal(r.Context()), r.PathValue("request_id"), in.Reason)
+	if err != nil {
+		resetError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, resetResponse(result))
+}
 func (s *Server) decideReset(w http.ResponseWriter, r *http.Request, approve bool) {
 	result, err := s.resetter.DecideRequest(r.Context(), authentication.Principal(r.Context()), r.PathValue("request_id"), approve)
 	if err != nil {

@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
@@ -318,4 +319,54 @@ func TestResetRejectsWhileAssignmentIsSuspending(t *testing.T) {
 	var count int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM reset_requests WHERE assignment_id=$1`, f.AssignmentID).Scan(&count))
 	require.Zero(t, count)
+}
+
+func TestAbandonQuarantinesOldGenerationAndUnblocksOtherAssignments(t *testing.T) {
+	pool, f, admin, red, _ := resetFixture(t, "offensive", 1, 0)
+	ctx := t.Context()
+	s := postgres.NewAssignmentRepository(pool)
+
+	// A second assignment in the same Match/team lets us prove the blocking
+	// scope moved from team-wide to the target assignment.
+	secondRevision := randomID(t, "rev")
+	_, err := pool.Exec(ctx, `INSERT INTO scenarios(revision_id,digest,bundle_ref,published_at) VALUES($1,'digest','bundle',now())`, secondRevision)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal) VALUES($1,$2,'second',1)`, f.CampaignID, secondRevision)
+	require.NoError(t, err)
+	second := randomID(t, "asg")
+	_, err = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active)
+		VALUES($1,$2,$3,$4,$5,'digest',now()+interval '1 hour',false)`, second, f.CampaignID, f.TeamID, secondRevision, randomID(t, "cf"))
+	require.NoError(t, err)
+	matchID := campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID)
+	_, err = pool.Exec(ctx, `INSERT INTO match_environments(match_id,campaign_id,assignment_id,scenario_revision_id,ordinal)
+		VALUES($1,$2,$3,$4,1)`, matchID, f.CampaignID, second, secondRevision)
+	require.NoError(t, err)
+
+	r, err := s.Admit(ctx, f.AssignmentID, "stuck", "cleanup cannot finish", red)
+	require.NoError(t, err)
+	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
+	r, err = s.Request(ctx, r.ID, admin)
+	require.NoError(t, err)
+	require.Equal(t, "running", r.Status)
+
+	abandoned, err := s.Abandon(ctx, r.ID, admin, "operator stops waiting; old topology is stranded")
+	require.NoError(t, err)
+	require.Equal(t, "abandoned", abandoned.Status)
+	require.Equal(t, admin.SubjectID, abandoned.AbandonedBy)
+	require.NotEmpty(t, abandoned.AbandonReason)
+	var quarantined *time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT quarantined_at FROM assignment_generations
+		WHERE assignment_id=$1 AND generation=(SELECT generation FROM assignments WHERE id=$1)`, f.AssignmentID).Scan(&quarantined))
+	require.NotNil(t, quarantined)
+	first, err := s.GetAssignment(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.True(t, first.Assignment.SuspendPending, "abandon must not fake release")
+	require.False(t, first.Assignment.Active)
+
+	// The quarantined target cannot be activated or reset, but the team's other
+	// assignment is no longer blocked by its abandoned request.
+	_, err = s.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, f.AssignmentID, time.Now().Add(time.Hour))
+	require.ErrorIs(t, err, activate.ErrQuarantined)
+	_, err = s.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Hour))
+	require.NoError(t, err)
 }

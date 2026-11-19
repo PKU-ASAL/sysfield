@@ -113,6 +113,8 @@ python3 scripts/runtime_recovery.py \
 | `retrying_cleanup` | 按退避重新提交释放；每轮先问 worker 是否已释放 | 观察；连续失败时准备介入 | `retries`、最近一次错误、清理回执 |
 | `needs_recovery` | 继续重试（不设上限） | 在所属 worker 上检查拓扑；`needs_operator` 类别先解决身份/状态冲突再重试 | `retries ≥ 5` 或 `error_class=needs_operator`；`sysbox status` 的未结动作与最近清理回执 |
 
+正在清理旧代的 reset 可以在管理员确认无法继续等待时放弃：请求变为 `abandoned`，旧 generation 进入隔离，不标记 released，也不阻塞同队其他 Assignment；释放 intent 和后台重试继续。运行视图的 `reset` 字段显示该状态和放弃原因。
+
 `error_class` 是唯一的行为依据：`retryable` 可同身份重试、`terminal` 本次结束、`unknown` 只能观察/恢复、`needs_operator` 自动重放会猜测状态。`error_code` 只用于诊断展示。
 
 ### 人工收尾步骤

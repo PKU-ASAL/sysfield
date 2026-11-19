@@ -29,6 +29,7 @@ func TestResetErrorIncludesSpecificRejectionCode(t *testing.T) {
 		{reset.ErrRunning, reset.ErrConflict, 409},
 		{reset.ErrPayloadChanged, reset.ErrConflict, 409},
 		{reset.ErrDecided, reset.ErrConflict, 409},
+		{reset.ErrNotAbandonable, reset.ErrConflict, 409},
 		{reset.ErrReasonRequired, reset.ErrInvalidRequest, 400},
 		{reset.ErrReasonTooLong, reset.ErrInvalidRequest, 400},
 	} {

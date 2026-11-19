@@ -264,3 +264,91 @@ def test_switch_back_cannot_reset_while_previous_cleanup_is_pending(platform, re
     flow.archive()
     flow.wait_cleanup(timeout=300.0)
     assert cleanup.verify(flow.campaign_id).clean
+
+
+def test_abandoned_reset_quarantines_generation_and_unblocks_other_assignments(platform, request) -> None:
+    stack, endpoints, _ = platform
+    image = stack.lab.config.preload_images[0]
+    fixture = CampaignFixture(
+        campaign_id="mh-abandon-reset",
+        name="Abandon a stranded reset",
+        teams=[Team("team-abandon", "Abandon")],
+        scenarios=[SCENARIO, SECOND_SCENARIO],
+        reset_max=1,
+    )
+    admin = AdminSession().login(endpoints)
+    cleanup = stack.cleanup_assertions()
+    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=ROOT / "campaigns/scenarios",
+                           ready_timeout=900.0, absence_probe=cleanup.verify)
+    request.addfinalizer(flow.best_effort_cleanup)
+    prepared = flow.prepare()
+    team = prepared.teams[0]
+    flow.open()
+    flow.wait_ready()
+    client = team_session(endpoints, team["team_token"])
+    own = list_assignments(endpoints, team["team_token"], client=client)
+    assert [row["ordinal"] for row in own] == [0, 1]
+    first, second = own
+
+    if not first.get("active"):
+        client.post(f"/v1/contestant/assignments/{first['assignment_id']}/activate")
+        wait_ready(client, first["assignment_id"], timeout=900)
+
+    def rows():
+        return {row["assignment_id"]: row for row in
+                admin.get(f"/v1/campaigns/{flow.campaign_id}/assignments")["assignments"]}
+
+    old = rows()[first["assignment_id"]]
+    topology = old["topology_name"]
+    worker_name = stack.placement(topology)
+    guest = stack.lab.guests[worker_name]
+    worker = next(item for item in stack.lab.config.workers if item.name == worker_name)
+    request.addfinalizer(lambda: remove_foreign(guest))
+
+    # Make the reset's old-generation Destroy fail on the worker.
+    foreign(guest, image, f"e2e-abandon-{secrets.token_hex(4)}",
+            "--network", f"sysbox-nat-lab-{topology}-net-lab")
+    reset = client.submit_reset(first["assignment_id"], reason="stranded reset")
+
+    def release_failed():
+        view = generation_view(admin, first["assignment_id"], old["generation"])
+        op = view["operation"] or {}
+        return view if op.get("intent") == "suspend" and op.get("status") == "failed" else None
+
+    failed = wait_until("reset cleanup to fail", release_failed, timeout=420, interval=2)
+    assert failed["diagnosis"] == "retrying_cleanup", failed
+
+    # PR3: the running reset blocks only its own assignment, not the team's
+    # other scenario. Before PR3 this activation was rejected team-wide.
+    client.post(f"/v1/contestant/assignments/{second['assignment_id']}/activate")
+    wait_ready(client, second["assignment_id"], timeout=900)
+
+    abandoned = admin.post(f"/v1/reset-requests/{reset['id']}/abandon",
+                           {"reason": "operator stops waiting for stranded cleanup"})
+    assert abandoned["status"] == "abandoned", abandoned
+    runtime = admin.get(f"/v1/assignments/{first['assignment_id']}/runtime")
+    assert runtime["reset"]["status"] == "abandoned"
+    assert runtime["reset"]["abandon_reason"] == "operator stops waiting for stranded cleanup"
+    stranded = rows()[first["assignment_id"]]
+    assert stranded["active"] is False and stranded["suspend_pending"] is True, stranded
+
+    # The old generation is quarantined: it cannot be activated, and the team
+    # cannot submit another reset until its cleanup is proven.
+    with pytest.raises(APIError) as quarantined:
+        client.post(f"/v1/contestant/assignments/{first['assignment_id']}/activate")
+    assert quarantined.value.status == 409, quarantined.value
+
+    remove_foreign(guest)
+    emergency_destroy(stack, worker, topology)
+    wait_until("quarantined generation release", lambda: not rows()[first["assignment_id"]].get("suspend_pending"),
+               timeout=180, interval=2)
+    wait_ready(client, second["assignment_id"], timeout=900)
+
+    # Cleanup proof clears the quarantine; the old assignment can be used again.
+    client.post(f"/v1/contestant/assignments/{first['assignment_id']}/activate")
+    wait_ready(client, first["assignment_id"], timeout=900)
+    assert rows()[first["assignment_id"]]["generation"] == old["generation"]
+
+    flow.archive()
+    flow.wait_cleanup(timeout=300.0)
+    assert cleanup.verify(flow.campaign_id).clean

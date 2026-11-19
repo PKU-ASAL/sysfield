@@ -2401,6 +2401,44 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
+  /v1/reset-requests/{request_id}/abandon:
+    post:
+      operationId: abandonResetRequest
+      summary: Administrator stops waiting and quarantines the old generation
+      description: >-
+        Only a running reset can be abandoned. The request becomes terminal and no longer blocks
+        other assignments, but the old generation remains quarantined and its release evidence
+        is still required. This is not a successful reset.
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 2000}
+      responses:
+        '200':
+          description: Persisted abandoned request
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetRequest'}
+        '400': {description: Invalid reason}
+        '401': {description: Authentication required}
+        '403': {description: Permission denied}
+        '404': {description: Request not found}
+        '409':
+          description: Request is not in a running state and cannot be abandoned
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
+        '503': {description: Storage unavailable}
   /v1/assignments/{assignment_id}/runtime:
     get:
       operationId: getAssignmentRuntime
@@ -4564,13 +4602,16 @@ components:
         id: {type: string}
         assignment_id: {type: string}
         idempotency_key: {type: string}
-        status: {type: string, enum: [awaiting_approval, pending, running, rebuilding, succeeded, failed, rejected]}
+        status: {type: string, enum: [awaiting_approval, pending, running, rebuilding, succeeded, failed, rejected, abandoned]}
         reason: {type: string}
         requester_seat: {type: string}
         approved_by: {type: string}
         old_generation: {type: integer, minimum: 0}
         new_generation: {type: integer, minimum: 0}
         failure: {type: string, description: User-facing failure summary; stored internal diagnostics are not returned}
+        abandoned_by: {type: string}
+        abandon_reason: {type: string}
+        abandoned_at: {type: string, format: date-time}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
 

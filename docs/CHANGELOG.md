@@ -1,6 +1,12 @@
 # 重要变化
 
 
+## 未发布：放弃等待重置，隔离旧代
+
+- 运行中的 reset 可由管理员放弃等待（`POST /v1/reset-requests/{id}/abandon`）：请求变为 `abandoned`，不再阻塞同队其他 Assignment；旧 generation 进入 quarantine，保留释放 intent，不标记 released，也不复用旧 subnet/flag。
+- `activate` 的 reset 阻塞从整队收窄到目标 Assignment；被 quarantine 的旧代不能激活/重置，worker 证明清理完成后解除隔离。
+- 运行位置显示 abandoned reset、放弃原因和隔离提示；新增 `e2e-multihost-failures` 用例覆盖清理失败、B 题可激活、放弃 A、清理后 A 可再次激活。
+
 ## 未发布：运行位置显示最近一次重置
 
 - `GET /v1/assignments/{id}/runtime` 增加 `reset`：最近一次重置请求的状态、旧/新 generation、失败原因和时间；环境详情页同步显示“最近重置”和清理提示。
