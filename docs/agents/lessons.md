@@ -44,6 +44,13 @@ a present topology or unavailable evidence still blocks. A lone 404 is not
 evidence.
 Evidence: `abandonUnadmittedApply`, reconcile archive tests.
 
+**A pending teardown is not a reset window.**
+A switch-back can make an assignment active while its old suspend is still
+pending. Admit reset only when `suspend_pending` is false; otherwise return
+`reset_suspending`. A running reset that waits on a failed suspend blocks the
+whole team and has no exit path.
+Evidence: reset admission test, `e2e-multihost-failures`.
+
 **A release is a fact with two proofs.**
 An existing topology needs a confirmed destroy Run, the matching cleanup
 receipt and empty inventory. A missing topology needs a trusted Sysbox `gone`

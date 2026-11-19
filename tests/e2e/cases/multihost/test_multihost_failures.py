@@ -18,12 +18,19 @@ import secrets
 import time
 import urllib.request
 
+import pytest
+
+from tests.e2e.harness.api import APIError
+from tests.e2e.harness.assignments import wait_ready
 from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.campaign import CampaignFixture, CompetitionFlow, Team
 from tests.e2e.harness.multihost import SYSBOX_PORT
+from tests.e2e.harness.package import list_assignments
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.multihost import ROOT, SCENARIO, platform  # noqa: F401 - the lab fixture
+
+SECOND_SCENARIO = "test-L2-struts2-records"
 
 FOREIGN_LABEL = "sysfield.e2e.foreign"
 
@@ -154,3 +161,99 @@ def test_failures_on_workers_are_recovered_through_the_worker_that_holds_them(pl
     assert result.clean, result.residual()
     for guest in guests.values():
         assert guest.text("docker network ls --filter name=sysbox- -q | wc -l") == "0"
+
+
+def test_switch_back_cannot_reset_while_previous_cleanup_is_pending(platform, request) -> None:
+    stack, endpoints, _ = platform
+    image = stack.lab.config.preload_images[0]
+    fixture = CampaignFixture(
+        campaign_id="mh-suspend-gate",
+        name="Switch back during pending teardown",
+        teams=[Team("team-switch", "Switch")],
+        scenarios=[SCENARIO, SECOND_SCENARIO],
+        reset_max=1,
+    )
+    admin = AdminSession().login(endpoints)
+    cleanup = stack.cleanup_assertions()
+    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=ROOT / "campaigns/scenarios",
+                           ready_timeout=900.0, absence_probe=cleanup.verify)
+    request.addfinalizer(flow.best_effort_cleanup)
+    prepared = flow.prepare()
+    team = prepared.teams[0]
+    flow.open()
+    flow.wait_ready()
+    client = team_session(endpoints, team["team_token"])
+    own = list_assignments(endpoints, team["team_token"], client=client)
+    assert [row["ordinal"] for row in own] == [0, 1]
+    first, second = own
+
+    if not first.get("active"):
+        client.post(f"/v1/contestant/assignments/{first['assignment_id']}/activate")
+        wait_ready(client, first["assignment_id"], timeout=900)
+    def rows():
+        return {row["assignment_id"]: row for row in
+                admin.get(f"/v1/campaigns/{flow.campaign_id}/assignments")["assignments"]}
+
+    old = rows()[first["assignment_id"]]
+    topology = old["topology_name"]
+    worker_name = stack.placement(topology)
+    guest = stack.lab.guests[worker_name]
+    worker = next(item for item in stack.lab.config.workers if item.name == worker_name)
+    request.addfinalizer(lambda: remove_foreign(guest))
+
+    # A foreign endpoint keeps the old NAT network alive, so the switch's
+    # suspend/Destroy fails after the node is gone.
+    foreign(guest, image, f"e2e-switch-{secrets.token_hex(4)}",
+            "--network", f"sysbox-nat-lab-{topology}-net-lab")
+    client.post(f"/v1/contestant/assignments/{second['assignment_id']}/activate")
+    wait_ready(client, second["assignment_id"], timeout=900)
+
+    def suspend_failed():
+        row = rows()[first["assignment_id"]]
+        view = generation_view(admin, first["assignment_id"], old["generation"])
+        op = view["operation"] or {}
+        return view if row.get("suspend_pending") and not row.get("active") \
+            and op.get("intent") == "suspend" and op.get("status") == "failed" else None
+
+    failed = wait_until("switch teardown to fail", suspend_failed, timeout=420, interval=2)
+    assert failed["diagnosis"] == "retrying_cleanup", failed
+
+    # Switch back while the old teardown is still failing. Activation is
+    # intentionally queued, but reset must not be admitted into a request that
+    # can only wait on the failed suspend.
+    client.post(f"/v1/contestant/assignments/{first['assignment_id']}/activate")
+
+    def reactivated():
+        row = rows()[first["assignment_id"]]
+        return row if row.get("active") and row.get("suspend_pending") else None
+
+    wait_until("switch back retains pending teardown", reactivated, timeout=60, interval=1)
+    with pytest.raises(APIError) as denied:
+        client.submit_reset(first["assignment_id"], reason="reset while old teardown is pending")
+    assert denied.value.status == 409, denied.value
+    assert "reset_suspending" in denied.value.body or "正在停止" in denied.value.body, denied.value.body
+
+    # Once the operator removes the obstacle and destroys the stranded
+    # topology on its worker, the controller settles the old suspend from the
+    # receipt and reset can proceed normally.
+    remove_foreign(guest)
+    emergency_destroy(stack, worker, topology)
+    try:
+        wait_until("old suspend settles", lambda: not rows()[first["assignment_id"]].get("suspend_pending"),
+                   timeout=120, interval=2)
+    except AssertionError:
+        print(json.dumps({
+            "assignment": rows()[first["assignment_id"]],
+            "runtime": generation_view(admin, first["assignment_id"], old["generation"]),
+        }, ensure_ascii=False, indent=2))
+        raise
+    wait_ready(client, first["assignment_id"], timeout=900)
+    reset = client.submit_reset(first["assignment_id"], reason="after cleanup")
+    assert client.wait_reset(reset, timeout=900)["status"] == "succeeded"
+    current = rows()[first["assignment_id"]]
+    assert current["generation"] == old["generation"] + 1
+    assert current["outcome"] == "ready"
+
+    flow.archive()
+    flow.wait_cleanup(timeout=300.0)
+    assert cleanup.verify(flow.campaign_id).clean

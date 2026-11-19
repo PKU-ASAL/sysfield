@@ -50,6 +50,8 @@ draft → committed → open → closed → archived
 
 重置是持久请求：执行前撤销旧接入，完成资源暂停后切换 generation，直到新环境 ready 才成功。Offensive 红席请求可按额度自动受理；Adversarial 参与席位的请求需要管理员审批。当前 generation 的 flag 才能提交；重置不消除已得分数，同一 objective 跨 generation 只奖励一次。
 
+环境仍在停止或清理（`suspend_pending=true`）时，重置请求会被拒绝（`reset_suspending`），不会创建一个只能等待失败 suspend 的请求。切换回尚未完成清理的环境也会保留这一状态；应先按运维流程清理旧代，再重置。
+
 队伍登录 token 只用于换取可撤销的浏览器会话。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。浏览器写请求使用 HttpOnly 会话、Origin 与 CSRF 校验。
 
 ## 赛题成员关系与历史
