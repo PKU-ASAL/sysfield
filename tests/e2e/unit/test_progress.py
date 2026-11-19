@@ -11,6 +11,7 @@ from tests.e2e.harness.api import APIClient, Response
 from tests.e2e.harness.progress import (
     all_team_progress,
     assignment_progress,
+    red_lanes_by_team,
     team_progress,
     team_progress_csv,
 )
@@ -79,6 +80,23 @@ def test_csv_returns_the_bounded_page_body() -> None:
     body = team_progress_csv(APIClient("http://e2e", transport), "campaign")
     assert body.startswith("team_id,team_name")
     assert "format=csv" in transport.requests[0][1]
+
+
+def test_red_lanes_are_the_teams_own_problems_only() -> None:
+    # An observer team's page also carries the observed red match (role
+    # "observer"); a blue seat's page carries the paired match with role
+    # "blue". Counting either as the team's own lanes makes a three-scenario
+    # team look like it has six.
+    page = {"teams": [
+        {"id": "team-a", "matches": [
+            {"role": "red", "lanes": [{"assignment_id": "own-1"}, {"assignment_id": "own-2"}]},
+            {"role": "observer", "lanes": [{"assignment_id": "observed-1"}]},
+        ]},
+        {"id": "team-b", "matches": [
+            {"role": "blue", "lanes": [{"assignment_id": "paired-1"}]},
+        ]},
+    ]}
+    assert red_lanes_by_team(page) == {"team-a": [{"assignment_id": "own-1"}, {"assignment_id": "own-2"}]}
 
 
 def test_csv_failure_is_an_error_not_an_empty_result() -> None:

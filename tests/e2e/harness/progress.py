@@ -68,6 +68,23 @@ def team_progress_csv(client: APIClient, campaign_id: str) -> str:
     return response.body.decode("utf-8")
 
 
+def red_lanes_by_team(page: dict) -> dict[str, list[dict]]:
+    """Project one team-progress page to each team's own red lanes.
+
+    An observer team's page also lists the observed red match (role
+    ``observer``), and a blue seat's page lists its paired match as ``blue``.
+    Those lanes belong to another team's progress; counting them would make a
+    three-scenario team appear to have six assignments.
+    """
+    lanes: dict[str, list[dict]] = {}
+    for team in page.get("teams", []):
+        for match in team.get("matches", []):
+            if match.get("role") != "red":
+                continue
+            lanes.setdefault(team["id"], []).extend(match.get("lanes", []))
+    return lanes
+
+
 def assignment_progress(client: APIClient, assignment_id: str) -> dict:
     """Return the red seat's ordinal checkpoints for one Assignment."""
     return client.get(

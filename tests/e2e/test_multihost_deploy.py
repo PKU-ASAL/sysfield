@@ -39,6 +39,7 @@ from tests.e2e.harness.multihost import GUEST_DATA, INVENTORY_PORT, MultiHostSta
 from tests.e2e.harness.netns import NetworkNamespace
 from tests.e2e.harness.observability import gateway_events
 from tests.e2e.harness.package import list_assignments, prepare_package
+from tests.e2e.harness.progress import red_lanes_by_team
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.harness.wgconf import rewrite_endpoint
@@ -264,14 +265,7 @@ def solve_teams(driver: str, prepared, endpoints, workspace: Path, diagnostics: 
     with ThreadPoolExecutor(max_workers=len(contexts)) as pool:
         return dict(zip(contexts, pool.map(solve, contexts)))
 def lanes_by_team(admin, campaign_id: str) -> dict[str, list[dict]]:
-    page = admin.get(f"/v1/campaigns/{campaign_id}/team-progress?limit=50")
-    lanes: dict[str, list[dict]] = {}
-    for team in page.get("teams", []):
-        for match in team.get("matches", []):
-            if match.get("role") == "blue":
-                continue
-            lanes.setdefault(team["id"], []).extend(match.get("lanes", []))
-    return lanes
+    return red_lanes_by_team(admin.get(f"/v1/campaigns/{campaign_id}/team-progress?limit=50"))
 
 
 def placement_entries(admin, campaign_id: str) -> dict[str, dict]:

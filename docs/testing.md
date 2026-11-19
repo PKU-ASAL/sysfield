@@ -28,7 +28,7 @@
 
 ## 套件选择
 
-套件映射与参数以 [Makefile](../Makefile)、[测试目录](../tests/e2e/) 和 [.gitea/workflows](../.gitea/workflows/) 为准，避免另维护一份用例数量清单。PR 工作流串行运行核心流程、接入、观测与恢复；其余套件是否启用须核对当前配置。跳过、取消或未调度不算通过。
+分层、套件分类与真实环境冲突目录见[真实环境冲突与测试目录](e2e-conflicts.md)。套件映射与参数以 [Makefile](../Makefile)、[测试目录](../tests/e2e/) 和 [.gitea/workflows](../.gitea/workflows/) 为准，避免另维护一份用例数量清单。PR 工作流串行运行核心流程、接入、观测与恢复；其余套件是否启用须核对当前配置。跳过、取消或未调度不算通过。
 
 多宿主验收是 `make e2e-multihost`：控制面运行在本机，执行宿主是 Firecracker guest，按[多宿主运行](distributed-runtime.md#worker-宿主)的运维步骤加入，然后在 worker 上跑完一场比赛（放置、接入、flag 与 A/B 榜、观测、重置、归档与清理），并要求证据通过验收清单。它需要 KVM、运维预先创建的管理桥与 TAP、worker 内核和 rootfs 制品（见 [worker guest 制品](../deploy/test/worker-vm/README.md)），以及描述这些内容的私有文件 `E2E_WORKER_LAB`（示例见 `tests/e2e/env/worker-lab.example.json`）；不需要 root。guest 没有 KVM，只能运行 Docker 赛题。每次运行在 lab 的 `run_root` 下留下 `evidence.json`，记录每个 worker 实际通过的检查。`run_root` 存放 guest 的磁盘文件，应放在不与其他负载争用的盘上：该盘繁忙时 worker 的 Sysbox 会停顿到执行授权过期，环境启动被取消（运行前可看 `/proc/pressure/io`）。
 
@@ -38,6 +38,8 @@
 部署级验收是 `make e2e-multihost-deploy`（`tests/e2e/test_multihost_deploy.py`）：条件与 `e2e-multihost` 相同，另需构建 `sysfield-dsh-headless:test` 并提供 `DEEPSEEK_API_KEY`/`LLM_API_KEY`（仓库根存在 `.env.dsh` 时目标会自动加载；`make e2e-dsh CONFIG=.env.dsh` 也可用同一文件）。网关的模型目录与 dsh 内置默认不同时用 `E2E_DSH_MODEL` 指定模型（例如校内网关用 `deepseek-v4-pro`）。两 worker、三支队伍、三道 L1/L2 赛题；每队用 headless dsh 经真实 WireGuard 数据面按顺序解题并切换，蓝队以 observer 环导出被观察环境的归档并校验与 worker 归档前缀一致，A 榜与 B 榜（环境默认扣减 + objective 覆盖）及归档清理都要通过。`E2E_DEPLOY_DRIVER=reference` 只用于无模型凭据时的接线冒烟，不是验收结果；证据写在 lab 的 `run_root/deployment-evidence.json`。
 
 事故重现是 `make e2e-failure-recovery`（`tests/e2e/test_failure_recovery.py`）：在隔离栈上制造曾经让真实环境停摆的三种故障——首次 Apply 在网络建好后失败、Apply 进行中 host-supervisor 进程被杀、重置时旧代释放在 worker 上失败一次——并要求环境重新就绪、旧代在宿主上无残留、运行视图给出诊断。它只用本套件自己创建并打标的 Docker 对象制造障碍，需要 root（接入数据面），单机单 Sysbox。Sysbox 一侧同一批事故的重现是其仓库的 `make test-incident-e2e`。
+
+容量准入回归是 `make e2e-worker-admission`（`tests/e2e/test_worker_admission.py`）：从 `E2E_WORKER_LAB` 派生一个故意缩小到每台 5 vCPU 的 lab（`E2E_ADMISSION_VCPU` 可覆盖），三队三题推进到 3 vCPU 的第三题。第三套环境必然被 worker 在创建 Run 前拒绝；断言 apply 保持 `pending`、错误码 `worker_admission_refused`、诊断 `waiting_for_worker`，没有 `rebuild`、generation 仍为 0，而放得下的两套环境保持就绪。它不归档比赛：第三题按设计一直等待，fixture 销毁整个临时栈，不触碰运行之外的资源。
 
 ### 多宿主测试布局
 
