@@ -5,6 +5,7 @@ import json
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import time
 import sys
@@ -295,10 +296,32 @@ class Stack:
         subprocess.run(['mount', '--bind', str(source), str(target)], check=True, capture_output=True, text=True)
         self.observation_mounted = True
 
+    def _check_mounted_configs(self) -> None:
+        """Mounted configs must be readable by their container users.
+
+        A checkout under umask 077 leaves deploy/config at 0600; Loki,
+        Prometheus and Grafana then crash-loop, and the failure only shows up
+        much later as an online-observation 502. Fail before compose starts.
+        """
+        root = ROOT / "deploy" / "config"
+        unreadable = []
+        for path in root.rglob("*"):
+            mode = stat.S_IMODE(path.stat().st_mode)
+            needed = 0o001 if path.is_dir() else 0o004
+            if mode & needed == 0:
+                unreadable.append(path)
+        if unreadable:
+            raise RuntimeError(
+                "deploy/config is not readable by container users (checkout umask?); "
+                "run `chmod -R a+rX deploy/config`. First unreadable path: "
+                f"{unreadable[0]}"
+            )
+
     def start(self) -> Endpoints:
         if not os.environ.get("SYSBOX_IMAGE"):
             raise ValueError("E2E requires an explicit verified SYSBOX_IMAGE for API and agent")
         check_wireguard_prerequisites()
+        self._check_mounted_configs()
         if 'observe' in self.profiles and not Path('/sys/kernel/btf/vmlinux').is_file():
             raise RuntimeError('e2e-observability requires host kernel BTF at /sys/kernel/btf/vmlinux')
         if subprocess.run(["ip", "link", "show", "cfwg0"], capture_output=True).returncode == 0:

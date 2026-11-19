@@ -36,7 +36,7 @@ def test_timeout_reports_the_description_and_last_error():
     def unavailable():
         raise APIError(503, "starting")
 
-    with pytest.raises(AssertionError, match="x: timed out \\(APIError\\)"):
+    with pytest.raises(AssertionError, match="x: timed out \\(HTTP 503: starting\\)"):
         wait_until("x", unavailable, timeout=0, sleep=lambda _: None)
 
 

@@ -269,6 +269,7 @@ def test_signed_host_setup_precedes_stack_start(tmp_path, monkeypatch):
     monkeypatch.setenv('SYSBOX_IMAGE', 'sysbox:verified-fixture')
     monkeypatch.setattr(stack_module, 'check_wireguard_prerequisites', lambda: None)
     monkeypatch.setattr(stack, '_ensure_dsh_network', lambda: None)
+    monkeypatch.setattr(stack, '_check_mounted_configs', lambda: None)
     calls = []
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
