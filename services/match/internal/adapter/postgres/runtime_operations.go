@@ -161,7 +161,7 @@ func (r *AssignmentRepository) ResolveAbsentRelease(ctx context.Context, op reco
 
 func (r *AssignmentRepository) RecordRetry(ctx context.Context, op reconcile.RuntimeOperation, code string) error {
 	switch code {
-	case "provider_pending", "request_interrupted", "placement_unavailable", "step_pending_unconfirmed", "step_submitted_unconfirmed", "step_running_unconfirmed", "step_destroyed_unconfirmed", "step_deleting_unconfirmed":
+	case "provider_pending", "request_interrupted", "placement_unavailable", "worker_admission_refused", "step_pending_unconfirmed", "step_submitted_unconfirmed", "step_running_unconfirmed", "step_destroyed_unconfirmed", "step_deleting_unconfirmed":
 	default:
 		return fmt.Errorf("invalid retry code")
 	}

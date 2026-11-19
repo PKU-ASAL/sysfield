@@ -42,6 +42,31 @@ func TestObserveApplyRequiresApplyKindAndReportsHydration(t *testing.T) {
 	}
 }
 
+// A worker that refuses admission (for example for capacity) created nothing
+// and can accept the same immutable request later. It is not a payload
+// conflict, which means the key is already bound to a different request.
+func TestSubmitApplyDistinguishesAdmissionRefusalFromPayloadConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want error
+	}{
+		{"capacity", `{"error":"capacity admission rejected: worker-b:capacity_cpu_insufficient"}`, reconcile.ErrApplyAdmissionRefused},
+		{"payload", `{"error":"idempotency key was already used for a different request"}`, reconcile.ErrApplyPayloadConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := protocolClient(t, func(*http.Request) (*http.Response, error) {
+				return protocolResponse(http.StatusConflict, tc.body), nil
+			})
+			_, err := c.SubmitApply(context.Background(), reconcile.ApplyRequest{Topology: "cf-a", OperationKey: "apply:a:0:1", Revision: "sha256:abcd", Deadline: time.Now()})
+			require.ErrorIs(t, err, tc.want)
+			if tc.want == reconcile.ErrApplyAdmissionRefused {
+				require.NotErrorIs(t, err, reconcile.ErrApplyPayloadConflict)
+			}
+		})
+	}
+}
+
 func TestSubmitApplyRejectsUnconfirmedResponses(t *testing.T) {
 	for _, tc := range []struct {
 		status int

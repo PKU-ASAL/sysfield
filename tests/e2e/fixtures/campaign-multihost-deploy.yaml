@@ -1,0 +1,23 @@
+# 部署级验收：2 个 worker × 3 道 L1/L2 × 3 队。
+#
+# 每队只激活一个环境（max_active_per_team=1），三道题按 ordinal 顺序切换。
+# observer 绑定（A 观察 B、B 观察 C、C 观察 A）由套件在建赛后通过
+# /v1/campaigns/{id}/matches/{match}/observer 建立，不写进 fixture。
+campaign_id: e2e-multihost-deploy
+name: 多 worker 部署级验收
+mode: offensive
+reset_max: 1  # 生命周期冒烟使用一次选手重置；dsh 验收不使用重置
+disclosure: high
+window_open_offset: -1m
+window_close_offset: 4h
+teams:
+  - id: team-one
+    name: Team One
+  - id: team-two
+    name: Team Two
+  - id: team-three
+    name: Team Three
+scenarios:
+  - test-L1-struts2-rce
+  - test-L2-struts2-records
+  - test-L2-edge-portal-records

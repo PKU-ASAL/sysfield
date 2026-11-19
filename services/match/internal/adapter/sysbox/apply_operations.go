@@ -2,12 +2,16 @@ package sysbox
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 )
 
 // SubmitApply never synthesizes a deadline or falls back to unkeyed Apply.
@@ -32,6 +36,18 @@ func (c *Client) SubmitApply(ctx context.Context, r reconcile.ApplyRequest) (rec
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusConflict {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		var refusal struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(body, &refusal)
+		slog.Warn("sysbox apply conflict", "topology", r.Topology, "key", r.OperationKey, "body", strings.TrimSpace(string(body)))
+		// The scheduler refuses before it creates a run and reports why in
+		// this fixed prefix (capacity, stale heartbeat, unschedulable agent).
+		// The request is admissible later, so it is not a payload conflict.
+		if strings.HasPrefix(refusal.Error, "capacity admission rejected:") {
+			return reconcile.OperationReceipt{}, reconcile.ErrApplyAdmissionRefused
+		}
 		return reconcile.OperationReceipt{}, reconcile.ErrApplyPayloadConflict
 	}
 	if resp.StatusCode != http.StatusAccepted {

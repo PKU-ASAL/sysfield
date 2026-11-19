@@ -31,6 +31,7 @@ import pytest
 from tests.e2e.harness.api import APIClient, HTTPTransport, cookie_opener
 from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.campaign import CampaignFixture, CompetitionFlow, Team
+from tests.e2e.harness.evidence import Evidence
 from tests.e2e.harness.export import export_snapshot
 from tests.e2e.harness.multihost import GATEWAY_CONTROL_PORT, GUEST_DATA, INVENTORY_PORT, MultiHostStack
 from tests.e2e.harness.netns import NetworkNamespace
@@ -50,30 +51,6 @@ B_DEDUCTION_BASIS_POINTS = 2500
 SCENARIO = "test-L1-struts2-rce"  # one Docker node, one vCPU, HTTP on 8080
 SCENARIO_VCPU = 1
 WRITE_PRESSURE_MIB = 1024
-
-
-class Evidence:
-    """What each worker and the platform were actually seen to do in this run."""
-
-    def __init__(self, run_id: str):
-        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-        # A commit only identifies what ran if nothing on top of it was modified.
-        self.data = {"run_id": run_id, "commit": commit, "tree_clean": not dirty, "workers": {}, "checks": {}}
-
-    def worker(self, name: str, **identity) -> dict:
-        record = self.data["workers"].setdefault(name, {"name": name, "checks": {}})
-        record.update(identity)
-        return record["checks"]
-
-    def passed(self, check: str) -> None:
-        self.data["checks"][check] = "passed"
-
-    def document(self) -> dict:
-        return dict(self.data, workers=list(self.data["workers"].values()))
-
-    def write(self, path: Path) -> None:
-        path.write_text(json.dumps(self.document(), indent=2))
 
 
 @pytest.fixture(scope="module")

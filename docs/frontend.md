@@ -2,6 +2,8 @@
 
 本仓库只维护 `apps/match`，使用 React/Vite/TypeScript，挂载于 `/`。公开网站、项目页和 Benchmark 已迁至独立的 `sysevolve-project-page` 仓库。
 
+本文只说明比赛前端如何组织、维护和验证；系统边界见[架构](architecture.md)，部署入口见[应用部署](deployment.md#独立域名与应用入口)。
+
 ## 目录与依赖
 
 `src/app` 负责路由、身份门禁与布局；`src/features` 负责业务页面与请求。继续使用 cookie/CSRF 客户端和 `useResource` 身份边界，区分加载、空结果与失败状态。

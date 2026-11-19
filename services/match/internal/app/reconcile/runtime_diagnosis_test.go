@@ -16,6 +16,7 @@ func TestRuntimeDiagnosisSeparatesWaitingFromNeedingAnOperator(t *testing.T) {
 		{"release confirming", RuntimeOperation{Intent: RuntimeIntentArchive, Status: RuntimeStatusDestroyed, ExternalRef: "op-1"}, RuntimeInProgress},
 		{"not sent yet", RuntimeOperation{Intent: RuntimeIntentApply, Status: RuntimeStatusPending}, RuntimeInProgress},
 		{"no worker available", RuntimeOperation{Intent: RuntimeIntentApply, Status: RuntimeStatusPending, LastError: "placement_unavailable"}, RuntimeWaitingForWorker},
+		{"worker refused admission", RuntimeOperation{Intent: RuntimeIntentApply, Status: RuntimeStatusPending, LastError: "worker_admission_refused"}, RuntimeWaitingForWorker},
 		// A release that failed on its worker is checked and submitted again.
 		{"release failed on the worker", RuntimeOperation{Intent: RuntimeIntentSuspend, Status: RuntimeStatusFailed, ExternalRef: "op-1", LastError: "lease_expired"}, RuntimeRetryingCleanup},
 		{"release failed before any run", RuntimeOperation{Intent: RuntimeIntentSuspend, Status: RuntimeStatusFailed}, RuntimeRetryingCleanup},

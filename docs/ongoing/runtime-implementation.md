@@ -30,7 +30,7 @@
 | Sysbox | Destroy 处置未结 Reset 与不可能仍在运行的 Adopt；删除始终使用状态记录的代次 | #122 |
 | Sysbox | 补测提交时授权拒绝；provider 子进程随 Run 取消，失败清理使用独立有界 context | #123 |
 
-升级步骤与前提见[运维](../operations.md#升级到独立-sysbox-与失败收尾迁移-037038)。
+升级步骤与前提见[运维](../deployment.md#升级到独立-sysbox-与失败收尾迁移-037038)。
 
 ## 2. 验证到什么程度
 

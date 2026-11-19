@@ -1,90 +1,80 @@
-# 架构设计
+# 架构
 
-本仓库维护比赛平台 sysfield-match；公开站与 benchmark 已迁至独立的 sysevolve-project-page 仓库。sysfield-match 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
+sysfield-match 是单实例比赛控制面：它决定一场比赛应该有哪些环境、谁可以访问、成绩和证据归谁；宿主上的 Sysbox 回答环境现在是什么状态，并执行对宿主资源的改动。公开网站与 Benchmark 在独立的 `sysevolve-project-page` 仓库维护，不属于本仓库。
 
-正式协议见 [sysfield-match OpenAPI](../services/match/api/sysfield.v1.yaml) 和 [Sysbox 契约](../services/match/api/sysbox.v1.yaml)。
+本文只定义**系统由哪些部分组成、各部分的权威和边界、一次环境经过哪些阶段**。业务规则、运维步骤和协议字段由各自指南负责，见文末映射。
 
-## 模块边界
+## 1. 状态所有权
 
-- `apps/match/src/app`：比赛 UI 路由、认证门禁和布局，挂载于 `/`。
-- `apps/match/src/features`：业务页面与请求。
-- `services/match/internal/core`：纯业务决策。
-- `services/match/internal/app`：用例编排和端口定义。
-- `services/match/internal/adapter`：HTTP、PostgreSQL 和外部协议实现。
-- `services/match/cmd`：配置和依赖装配。
-- `services/match/api`、`services/match/migrations`：API 契约与追加式数据库迁移。
+系统里没有“全局真相”，只有四类各自权威的状态：
 
-根 Go 模块保存赛题构建输入与测试辅助；`go.work` 将其与比赛服务模块连接。测试后端须进入 `services/match` 或使用 Makefile，根目录 `go test ./...` 不覆盖比赛服务模块。
+| 状态 | 权威 | 生命周期 | 消费者不能做什么 |
+| --- | --- | --- | --- |
+| 比赛意图与资格 | PostgreSQL（sysfield-match） | 账号、Campaign/Match/Assignment、席位、flag、成绩、重置、观测授权 | 不直接操作宿主资源 |
+| 宿主效果 | 每台 worker 的 Sysbox | 拓扑、Run/action journal、执行授权、清理回执 | 不从缓存、单次 404 或推测判断“宿主上有什么” |
+| 访问路径 | WireGuard 接入面（worker） | 租约、地址、接入包 | 不在撤销确认前复用地址 |
+| 观测证据 | Tetragon 与已提交归档 | 事件身份、manifest、consumer cursor、导出 checkpoint | 不用在线查询替代规范归档，不伪造已提交前缀 |
 
-比赛前端挂载于 `/`，根路径直接提供比赛入口；认证、API、观测代理仍与比赛浏览器同源。公开网站和 Benchmark 独立构建部署，不读取比赛会话或私有数据。比赛 UI 与基础主题直接在 `apps/match/src/components/ui` 和 `apps/match/src/styles/tokens.css` 维护，独立于公开站。见[应用部署](deployment.md#独立域名与应用入口)与[前端指南](frontend.md)。
+跨边界的唯一契约见[边界](boundaries.md)。控制面的数据库事务保证比赛状态、事件和资源簿记一起提交；Sysbox 的持久 journal 保证效果有据可查。两者都不假装另一方的状态。
 
-兼容 CLI、环境变量和持久身份不随品牌变化，统一见[命名与兼容性](deployment.md#命名与迁移)。
+## 2. 组件与模块边界
 
-PostgreSQL 是比赛状态和持久资源操作的事实来源。生命周期状态、事件和资源簿记在同一事务中提交；CAS 失败不追加事件。
+| 位置 | 职责 | 不承担 |
+| --- | --- | --- |
+| `apps/match/src/app` | 路由、认证门禁、布局 | 业务规则 |
+| `apps/match/src/features` | 业务页面与请求 | 跨 feature 的私有请求副本 |
+| `apps/match/src/components/ui`、`styles/tokens.css` | 比赛主题与本地 UI 原语 | 公开站样式 |
+| `services/match/internal/core` | 纯业务决策，无 I/O | 数据库、HTTP、driver |
+| `services/match/internal/app` | 用例编排与窄端口 | 适配器与数据库驱动导入 |
+| `services/match/internal/adapter` | HTTP、PostgreSQL、Sysbox/观测/接入协议 | 业务策略 |
+| `services/match/cmd` | 配置与依赖装配 | 业务规则 |
+| `services/match/api`、`migrations` | OpenAPI 与追加式 SQL | 未写入契约的行为 |
+| 根 Go 模块、`go.work` | 赛题构建输入与测试辅助 | 比赛服务逻辑 |
 
-账号、报名和席位规则统一见[比赛模型](competition.md#账号与报名)。
+前端直接部署在独立域名根路径；认证、API 与观测代理同源。公开站与 Benchmark 不读取比赛会话或私有数据。见[应用部署](deployment.md#独立域名与应用入口)与[前端](frontend.md)。
 
-## 比赛与授权
+## 3. 一次环境的生命周期
 
-Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adversarial Match 属于固定红蓝配对。固定席位只属于 Match，环境归属把每个 Assignment 连接到 Match。
+一次环境从意图到释放只经过一条路径；每一步的权威不同。
 
-红席获得攻击接入并提交当前 generation 的 flag。蓝席和 Offensive 观察者只能读取、查询和导出授权环境的观测。每次观测查询、导出、凭证认证和计分提交都重新检查当前 Match、Assignment、席位和 generation。
+1. **意图**：Campaign 进入 `open` 后，红队激活 Assignment。Match、席位、generation、flag 与计分规则由[比赛模型](competition.md)和[比赛运行](campaign.md)定义。
+2. **放置**：控制面在第一次 apply 前选定 worker，写入 `runtime_placements`。此后该拓扑的所有操作只发往这台 worker；不迁移、不拆分。见[多宿主运行](distributed-runtime.md)。
+3. **收敛**：控制面把不可变 revision、拓扑、幂等键、截止时间和输入摘要交给 Sysbox 的 Apply；未知受理时只重用原 key。Run 以终态、错误类别和清理回执结束。
+4. **就绪与访问**：环境 ready 之后才发放接入；切换 Assignment 时原子更新活跃槽位、撤销旧租约、使旧接入包失效，数据面注销异步完成。
+5. **证据**：Tetragon 是规范归档的唯一 writer；蓝队和观察者按当前 Assignment/generation 授权读取与导出。见[观测与证据](observation.md)。
+6. **释放**：销毁、暂停、重置与归档先写持久 journal，再由 Sysbox 执行。只有“Run 完成 + 权威库存为空”证明释放；失败按意图层重试，诊断见[卡住处置合同](operations.md#卡住处置合同)。
 
-创建和重置会原子写入 generation、flag 实例和生命周期事件。重置先撤销旧接入并完成资源暂停，再提交新 generation；成功条件是新环境 ready。成绩跨 generation 保留，同一 objective 只奖励一次。
+## 4. 部署拓扑与规模
 
-队伍登录 token 只用于换取可撤销浏览器 session。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。浏览器写请求使用 HttpOnly session、Origin 和 CSRF 校验。
+- 控制面只有一个实例；worker 数量只改变并行度，不改变协议。
+- 每台 worker 运行一套完整、独立的 Sysbox（API、agent、host-supervisor、状态库），不与别的 worker 共享数据库、签名密钥或注册。
+- 扩展靠控制面登记更多 worker；同一 Match 的不同 Assignment 可以落在不同 worker 上。一个环境只属于一个 worker。
+- 明确不支持：一个 Sysbox 跨多台宿主、环境跨 worker 拆分或迁移、一个 API 管理多个 agent、控制面多实例 HA。
 
-赛题版本不可变；比赛清单变更、退休和重导入通过持久事务与 journal 执行，不能重用旧运行身份或凭据。主线的全局目录删除仍拒绝任何比赛引用，不能把比赛内退休等同全局删除。具体规则见[赛题变更与历史](competition.md#赛题变更与历史)。
+## 5. 跨边界契约
 
-## 环境执行
+- **Sysbox 能力准入**：控制面启动前检查 durable Apply、keyed Destroy、claim replay、清理回执和错误类别协议；先升级 Sysbox，再升级消费者。结构化清单在 `services/match/api/sysbox-runtime-compat.v1.json`，Go 契约测试与只读升级预检共同消费。
+- **错误类别**：已创建的 Run 失败时给出 `error_class`（行为依据）与有界 `error_code`（诊断）。Run 创建前的准入拒绝不产生 Run，属于可重试的调度条件，不是 payload 冲突。
+- **未知不重放**：结局未知时只允许 observe / recover / 同 key 重试；不允许新 key 或 force。释放只认宿主回执。
+- **变更流程**：任何跨边界字段、词汇或语义变化，同时更新[边界](boundaries.md)、OpenAPI、兼容清单与两侧架构测试。
 
-Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要、幂等 key 和 deadline；未知受理时重用原 key 和 payload。只有运行完成且权威库存为空时才释放资源所有权。
+## 6. 非目标
 
-Run 失败时同时给出 `error_class`（`retryable`/`terminal`/`unknown`/`needs_operator`）与有界 `error_code`：控制面持久化两者，只按类别决定动作，错误码原样保存用于诊断；旧 worker 没有类别字段时按契约表回退。
-控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。接受 `sysbox-runtime-v1`，兼容既有 `sysfield-runtime-v1`/`cyberfield-runtime-v1`；协议名称不会代替必需能力检查。同时要求 `cleanup_receipt_protocol=1` 和 `run_error_protocol=1`；必须先升级 Sysbox，再升级此消费者。必需能力与协议以 `services/match/api/sysbox-runtime-compat.v1.json` 为结构化、版本化清单，Go 准入契约测试与只读升级预检共同消费它，避免脚本、Go 常量与文档各自维护。
+- 不提供公开网站、Benchmark 或社区内容。
+- 不把比赛规则、账号、计分或审批放进 Sysbox。
+- 不维护第二套与协议竞争的收敛截止、journal 或状态缓存。
+- 不承诺跨版本兼容旧产品入口；兼容只用于读取既有持久状态，见[命名与迁移](deployment.md#命名与迁移)。
 
-发布前的只读升级预检复用实例解析和既有 journal 诊断，不建立第二套 journal，只执行只读 SQL 与 GET。它分别记录当前端点实际能力和目标版本随发布提供的能力声明，不能用旧端点结果证明目标能力；报告绑定实例、目标声明和观测快照，目标证据缺失或不完整时为 `unknown`，只有全部必需检查通过才是 `compatible`。预检不替代启动准入，也不是长期升级许可。
+## 7. 文档权威
 
-新版部署将执行交给独立 host-supervisor；非 root agent 只持通信凭据、session 和公钥，不持数据库凭据、provider socket 或签名私钥。API、host-supervisor、agent 使用同一镜像。首次初始化见[部署指南](deployment.md#新版-sysbox-首次初始化)。初始化检查只读，写入在同一实例锁内重新检查并原子发布，完成标记最后发布；注册 intent 与 enrollment 文件用于区分“尚未注册”和“可能已受理”，无法证明身份一致时阻断而不是重新注册。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
-
-切换 Assignment 时，事务会更新活跃槽位、撤销旧 lease 并使旧接入包失效。数据面注销通过持久队列重试，确认前不复用地址。
-
-## 观测归档
-
-Tetragon 是规范归档的唯一 writer，消费者只读已提交前缀；每个导出 chunk 重新授权。完整协议、授权与存储要求见[观测与存储](observation.md)。多宿主部署时归档留在产生它的 worker，控制面 `gateway` 在完成授权后经 `internal/adapter/observationlink` 联合读取各 worker 的只读服务，见[跨 worker 观测](distributed-runtime.md#跨-worker-观测)。
-
-## 数据库迁移
-
-迁移文件按编号追加并固定 SHA-256 校验和。当前 Match schema 以聚合 Match、Match 席位、环境归属和 Offensive 观察授权为核心；新实例从完整迁移链初始化。
-
-## 场景可见性
-
-场景 revision 必须显式声明 `contestant_view=full|entry-only` 与 `contestant_observation=assignment|admin-only`。发布用例在外部 I/O 前验证策略；运行时从可信 revision 读取并拒绝无效策略。网络可见性与观测资格独立，观测资格始终以当前 Match、Assignment 和 generation 为基础。`admin-only` 进一步收窄权限，覆盖观测 API、gateway 续传及 Grafana 租户访问。具体字段见[赛题编写指南](scenarios.md)。
-
-## 账号注册与资格
-
-浏览器会话记录认证方式；OIDC 验证 issuer、签名、audience、nonce/PKCE 及受信任身份。普通密码采用 Argon2id，注册邀请码只保存摘要，核销与审批原子提交。凭据不按姓名或邮箱自动合并，暂停账号不能被再次登录自动批准。
-
-账号状态、注册/比赛码区分与报名事务见[比赛模型](competition.md#账号与报名)；API 字段和状态码以正式契约为准。
-
-### 观测存储安全门槛
-
-Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[观测存储](observation.md#观测磁盘安全门槛)。
-
-### 资源回收证据
-
-Destroy 的 `done` 只有携带匹配 Run 身份、排队时间、revision 和租约的 cleanup 回执才进入回收完成阶段。
-后续检查必须提供空的 `unfinished_actions`，以及与当前 topology UID/state serial 一致的 `current_recorded` 清理回执。
-缺失状态、未知回执、活动操作和未完成动作都会阻止元数据删除；消费者不请求 force 删除。
-元数据删除仍由 Sysbox 在服务端重新核验归属与最新操作，空资源列表本身不是外部资源不存在的证明。
-失败记录保留稳定错误分类，不保存原始 provider 错误到生命周期 journal；错误码不授权释放，也不触发新 key 的自动重试。
-
-释放证据分两类：仍存在的拓扑必须由已确认的 destroy run、cleanup 回执和空库存证明；目录缺失必须来自受信任 Sysbox
-的成功响应，匹配所请求的 topology，并明确报告 `gone`、无 workspace/state、在途 Run 和 placement。
-普通查询的 nil、单独的 HTTP 404、字段缺失或身份矛盾不授权释放。缺失判据依赖实例配置正确和 Sysbox 持久状态完整，
-不等于控制面独立扫描了宿主。终态提交遇到相反证据必须阻断。
-
-释放意图先写入 `assignment_runtime_operations`，再观察或调用 provider；provider 不可达时意图保留并在后续轮次重试。
-确认无需新 Destroy 仍须完成本次业务意图，尤其暂停要保留 reset 所要求的精确 generation/revision 记录。
-空 `external_ref` 只表示本地未记录回执，不证明 provider 从未受理。释放在 worker 上执行失败时，该行保留 Run 引用与错误分类并继续持有拓扑。控制器每轮向 worker 查询：拓扑已带当前清理回执释放时，直接进入元数据删除；否则在退避（30 秒起，加倍，最长 10 分钟）之后把这一行交给同一意图的下一次尝试，新的一行使用新的 operation key，旧行留作历史。重试不设上限，失败 5 次后诊断升级为需要人工排查。失败的 apply 从不原地重试；被 worker 以内容冲突拒绝的 apply 与失败的 apply 同样处理，由重建、暂停或归档接手清理。
-`archive_cleanup_absent` 表示本次结清依赖目录缺失，`archive_cleanup` 表示使用 provider 确认的释放；两者不推断环境是否从未创建。
+| 主题 | 唯一权威 |
+| --- | --- |
+| sysfield 与 Sysbox 的边界、词汇、跨边界动词 | [边界](boundaries.md) |
+| 账号、Match、Assignment、席位与授权 | [比赛模型](competition.md) |
+| 建赛、生命周期、赛题顺序与切换 | [比赛运行](campaign.md) |
+| 计分、审计、队伍进度 | [计分与审计](scoring-and-audit.md) |
+| 环境放置、worker、网关、子网库存 | [多宿主运行](distributed-runtime.md) |
+| 诊断、预算与人工收尾 | [卡住处置合同](operations.md#卡住处置合同) |
+| 观测、归档、导出 | [观测与证据](observation.md) |
+| 部署、升级与命名迁移 | [部署与配置](deployment.md) |
+| 验证分层、套件与事故回归 | [测试与验收](testing.md)、[E2E 测试地图](../tests/e2e/README.md)、[事故记录](incidents/README.md) |

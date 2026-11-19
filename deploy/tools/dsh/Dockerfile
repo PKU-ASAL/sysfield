@@ -21,6 +21,10 @@ NODE
 
 ENV DSH_HOME=/dsh-home
 WORKDIR /workspace
+COPY deploy/tools/dsh/patch-endpoint.mjs /tmp/patch-endpoint.mjs
+RUN node /tmp/patch-endpoint.mjs \
+        /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js \
+    && rm /tmp/patch-endpoint.mjs
 COPY deploy/tools/dsh/skills /opt/sysfield-skills
 
 FROM base AS web

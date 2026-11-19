@@ -30,7 +30,7 @@ const DIAGNOSIS: Record<
   waiting_for_worker: {
     label: "等待 worker",
     variant: "warn",
-    hint: "没有可接收环境的 worker；检查 worker 清单与可达性",
+    hint: "没有可接收环境的 worker，或已选 worker 拒绝接纳（资源已满）；检查 worker 清单、可达性与剩余容量",
   },
   awaiting_cleanup: {
     label: "等待清理",

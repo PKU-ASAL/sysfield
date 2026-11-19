@@ -1,4 +1,4 @@
-# 观测与存储
+# 观测与证据
 
 ## 观测归档
 
@@ -12,7 +12,7 @@
 
 赛题移除后，选手不能再读取或导出其环境观测，已签发的观测凭据也会失效。退休记录及观测保留给管理员用于诊断、审计和归档；相同赛题重导入后使用新的 Assignment 与运行身份。
 
-本文负责磁盘准备、健康判断及本地封存/压缩。读取授权与证据契约见[架构](architecture.md#观测归档)，操作与下载见[运维指南](operations.md#观测查询与导出)。
+本文负责观测授权、磁盘准备、健康判断、本地封存/压缩，以及日志与取证导出；操作与下载见[运维指南](operations.md#观测查询与导出)。
 
 ## 当前边界
 
@@ -66,7 +66,7 @@ make config-check
 make deploy SERVICE=archive-worker
 ```
 
-默认 `make deploy` 只更新 `api gateway web`，不会启动该 worker。此操作使用实例解析器确认 project/数据根，不能创建第二个维护实例。后端或源镜像升级先遵循[发布流程](operations.md#应用入口与发布范围)。
+默认 `make deploy` 只更新 `api gateway web`，不会启动该 worker。此操作使用实例解析器确认 project/数据根，不能创建第二个维护实例。后端或源镜像升级先遵循[发布流程](deployment.md#独立域名与应用入口)。
 
 worker 只读访问 `campaigns`，在 `observation-consumers/archive/<topology>` 写独立压缩数据与索引。先校验源 manifest、seal 和摘要，再登记持久任务；每段以独立 zstd frame 保存，索引绑定逻辑/物理偏移及校验信息。源 JSONL、seal 与 manifest 始终保留。
 
@@ -83,6 +83,285 @@ worker 只读访问 `campaigns`，在 `observation-consumers/archive/<topology>`
 - 规范 manifest 仍限定 committed prefix；导出授权、事件 ID、逻辑 offset 和 checkpoint 均不改变。
 - ZIP 从有效压缩表示重建时仍保留原 JSONL 条目名及摘要。Loki 还依赖源文件元数据；启用压缩读取不授权删除源。
 - 不能为验证重置生产 cursor。性能与恢复演练使用隔离副本和一次性数据库。
+
+## 证据导出
+
+仅向已授权管理员和观察者提供所属实例、比赛与 Assignment 的证据。导出不补回未记录的历史，不修改赛题、启用新审计或重置消费者游标。授权与完整性规则见上文，操作与下载见[运维指南](operations.md#观测查询与导出)。
+
+### 选择工具
+
+| 用途 | 入口 | 范围 |
+| --- | --- | --- |
+| L3 持续增量采集 | `scripts/export_l3_app_logs.py` | 应用日志与 SafeLine 表快照，不含 canonical、下载样本或二进制 TTY |
+| L3 环境快照 | `scripts/export_l3_forensics.py`、`scripts/verify_l3_forensics.py` | 已审核 `L3-manufacturing-prod-v2` 1.0.20，当前 generation，44 节点 |
+| L5 环境快照 | `scripts/export_l5_forensics.py`、`scripts/verify_l5_forensics.py` | 已审核 `L5-port-customs-v2` 1.0.3，当前 generation，27 节点 |
+| canonical 导出 | `scripts/observation_export.py` | 已授权 Assignment 的已提交前缀，供快照工具调用 |
+
+版本或拓扑改变后重新核验覆盖范围；导入新 revision 不会自动升级旧环境。工具使用 Python 3 标准库；宿主采集需要实际 Docker 宿主权限。快照还需要蓝席或授权观察者的 `observations:export` credential，管理员密码和队伍登录 token 不能替代。
+
+### 快照采集与验证
+
+在归属明确的目标宿主、仓库根目录执行。以下为 L3；L5 同时替换导出器和 verifier 的文件名。先设置实际 Assignment、数据库容器、gateway 与私有凭据文件路径；输出目录必须尚不存在。
+
+```sh
+umask 077
+python3 scripts/export_l3_forensics.py \
+  --assignment ASSIGNMENT_ID --output /private/evidence/NEW_DIRECTORY \
+  --platform-db DATABASE_CONTAINER \
+  --gateway-url http://127.0.0.1:39882 \
+  --observation-token-file /private/observation-export.token
+python3 scripts/verify_l3_forensics.py /private/evidence/NEW_DIRECTORY
+```
+
+只有采集和 verifier 都成功后才分发证据。token 文件须是非符号链接的普通文件，权限 0600；不要把原文放进参数、日志或证据包。gateway 默认端口为 39882，控制 API 39880 不是规范导出入口。数据库容器名必须显式核对，不能依赖旧实例默认值。
+
+- 正常退出 0；缺失、超限、API/数据库失败、容器或 generation 变化、checkpoint 不完整返回 2。保留失败 manifest，修复后用新目录重跑。
+- 默认单文件/命令上限 256 MiB，总量 8 GiB；`--max-file-bytes`、`--max-total-bytes` 可调整，超限不静默截断。
+- `--skip-observations` 仅用于明确的应用限定导出，manifest 记录缺口，不能作为完整证据验收。
+- L5 蜜罐分页默认及最大 `--page-size` 为 100；默认最多 100000 会话、每会话 1000000 命令。改变限制不能跳过分页与一致性验证。
+- 在重置、归档清理或删除容器前采集。内存会话、轮转日志和采集前丢失的数据无法恢复。
+
+`manifest.json` 记录来源、相对路径、大小、SHA-256、时间、表行数及缺口；原始文件按字节保留，表记录为 gzip JSONL。归属通过平台 Match/Assignment 与完整 Docker 身份交叉核验，结尾复查 generation 和容器清单，不根据 IP、日志 node_id 或队伍名猜测。
+
+文件、数据库事务和 canonical 不是全局原子快照。H2、辅助 DB、TDB 热副本不等于可恢复备份。`collection_ok=true` 仅证明配置范围内仍保留的证据采集成功，canonical 的 `complete=true` 仅证明指定已提交前缀完整，不证明传感器从未丢事件。
+
+### L3 覆盖范围
+
+| 类别 / 节点 | 保留内容 |
+|---|---|
+| 所有 44 个节点 | 完整容器 ID、镜像 ID、采集时间、文件元数据；Docker stdout/stderr；`/tmp/service-*.log*`；`/var/log` 下普通文件和现存轮转；stdout/stderr 实际落点；Docker 文件变更清单；网络命名空间地址/连接快照；已有 shell/数据库客户端 history |
+| tengine | JSON 访问流水、正常请求及早期 403、Nginx 错误；额外 `/usr/local/nginx/logs` 启动错误；TCD/辅助服务日志 |
+| sl-pg | SafeLine basic/detail 语义与规则攻击明细、事件/审计/同步日志、策略记录；单个 REPEATABLE READ / READ ONLY 快照、逐表 count 核对；站点与日志配置摘要 |
+| sl-detect / sl-luigi / sl-mgt / sl-fvm / sl-chaos | 运行/检测诊断日志；辅助状态 DB 文件与元数据 journal（单独标注 live-state，不冒充攻击事件或一致性备份） |
+| portal / supplier / oa / wiki / ticket / fileserver | Nginx / Apache / Flask 访问与错误日志；服务经 exec 启动时日志可能在 `service-main.log` 或 aux，而不是 Docker logs |
+| honeypot-office | Cowrie 事件 JSONL、轮转、SSH TTY 录像、已保留下载样本；样本只复制、不执行 |
+| honeypot-dev / honeypot-core / honeypot-dmz | OpenCanary 事件、轮转及 DMZ Nginx 访问/运行日志 |
+| gogs | 访问/服务/hooks 日志；SQLite action、issue、comment、hook_task、release 等审计/业务记录；脱敏用户/仓库身份；Git commit、ref、reflog 元数据 |
+| nexus | `/nexus-data/log` 下运行、request/audit、JVM/karaf 日志及仍保留的轮转 |
+| jenkins / ci-build / ci-release | 构建 console、build.xml、变更/轮询信息；构建结果与报告；制品 publish-history、release-decisions、元数据及验证/受理记录 |
+| app1 / app2 | 应用运行日志；app1 发布执行日志、checks-guard 与发布状态/历史 |
+| bastion / backup / audit-export | 堡垒机受管 SSH 命令审计、相关服务/系统日志与已存在的 history |
+| clamav-dmz | clamd/freshclam 日志及 `/var/lib/ws-fmon/events.jsonl` 汇聚事件 |
+| langflow | 服务日志、alembic 日志；SQLite trace/span、job、message、transaction、authz_audit_log、flow_version 等保留记录 |
+| metabase / sso | 服务与 H2 trace 日志；嵌入式 H2 MVStore 原始状态副本，**不是事务一致性备份**。实际 Metabase 使用 H2，不能把 `db-metabase` 当作其业务数据库 |
+| db-core / db-old / db-office / db-portal | 数据库运行日志、general/slow 表中已有记录、实际审计配置；服务器报告大小以内的原始 binlog 完整事件前缀 |
+| db-metabase | PostgreSQL 服务日志与实际 statement logging 配置 |
+| ovpn / gw_edge / gw_core | OpenVPN 连接状态/运行日志；FRR 运行诊断及现存 logbuf（不是完整 PCAP） |
+| edge-panel / news-static / legacy-404 / monitor-demo / kkfileview | 已有服务日志；edge-panel Git reflog；kkFileView/LibreOffice 临时运行日志 |
+| 平台当前 Assignment / 比赛 | 生命周期、重置、VPN lease、计分/提交审计、队伍身份事件；不导出无关比赛、平台账号或 credential 表 |
+| 官方 canonical | Tetragon 已提交的进程/网络/文件相关观测事件；固定 manifest prefix、连续 cursor、逐 chunk 校验，直到 `complete=true` |
+
+原始文件保持字节不变；压缩表为 JSONL，SQLite binary 字段以 base64 保留。数据库密码表/API token 表不作为业务日志导出。文件不存在、空表、符号链接等状态明确记录。
+
+#### L3 审计盲区
+
+1. 4 台 MySQL 当前 `general_log=OFF`、`slow_query_log=OFF`，但 binlog 开启。binlog 可保留写入变化，**不能重建 SELECT 历史**；默认 PostgreSQL statement audit 也不是完整 SQL 审计。
+2. 此版本 OpenCanary 的普通 Error/404 handler 不写请求事件；实际 `/index.html` 登录页请求会写事件。该版本的历史验证区分了这两种情况，不能用“HTTP 404 返回了”代替“蜜罐告警已生成”。
+3. ClamAV scan gateway 的 `log_message` 被禁用；`/EVENT` 汇聚可记录，`/SCAN` 不自动生成逐请求访问日志。
+4. 部分 Go HTTP handler 没有统一 access middleware；Samba 默认日志不等于 full_audit。现有服务日志/业务记录/规范观测互补，不能承诺完整 L7 请求体、SMB 文件操作或所有操作系统调用。
+5. 轮转后已被删除、先前未启用的日志、传感器停机/丢失和未提交记录无法补回。`canonical complete=true` 只证明拿到了对应 committed prefix 的全部记录。
+6. 文件、每个数据库事务和 canonical 不是同一个全局原子时刻。H2/辅助 DB/TDB 文件是热拷贝取证材料，不应作为已验证可恢复的数据库备份。
+7. history、初始化 binlog 和部分系统日志可能是镜像内的赛题 fixture；应结合时间、完整容器身份、日志内容和 canonical 一起判断，不直接当作选手行为。
+
+若要求上述未记录行为今后也必须可追溯，应另行发布日志增强 revision，评估性能、敏感字段脱敏和留存策略；仅改导出器不会补出不存在的历史日志。
+
+### L5 覆盖范围
+
+| 节点/类别 | 导出内容 |
+|---|---|
+| 全部 27 节点 | 完整容器/镜像 ID、启动时间、restart count、日志驱动、Docker stdout/stderr、文件变更清单；进程名称/UID/stdout/stderr 落点、网络连接/地址；已保留 `/var/log`、轮转文件、临时服务日志和指定客户端 history；无 shell 节点也枚举 |
+| tengine | 80 HTTP JSON 访问、Nginx 错误、TCD/辅助日志；8080 stream 连接元数据；`/usr/local/nginx/logs` |
+| sl-pg | SafeLine basic/detail、事件/审计/同步等日志表，逐表 count 核验；站点/记录/策略状态摘要；单个只读 REPEATABLE READ 事务 |
+| sl-detect / sl-luigi / sl-mgt / sl-fvm / sl-chaos | 检测/转发/管理服务日志、检测器诊断；存在的辅助状态 DB、metadata journal（标记热状态副本，不冒充一致性备份） |
+| ah-prod | 全部保留的会话索引、完整 detail、全部 commands 分页（含 output、timestamp、llm_generated 等原字段）、events、topology、dashboard；Docker 认证/服务事件；每会话派生 `replay.cast` 和离线 `replay.html`；若本地存在原始日志/录像路径也复制 |
+| portal | Apache access/error、启动/应用服务日志、已有 history |
+| wiki / mail / settlement | HTTP 请求、业务/执行器输出，含 settlement 8080 业务服务与 9999 执行器的同进程输出 |
+| iam / oa / dms | 原生进程保留的 Docker 服务/业务事件；现有文件日志；不是所有 handler 都实现统一 HTTP access middleware |
+| bastion / opsdesk | 堡垒服务中的证书/授权/SSH 执行审计及 OpenSSH 连接/认证日志；现存 history。不是完整 root shell 审计 |
+| jobsrv | Docker 调度业务事件、`/api/v1/console` 保留的内存调度/执行信息 |
+| confcenter | Nacos 运行/访问/配置诊断日志、保留轮转、Derby journal |
+| monitor | Grafana 服务日志；SQLite annotation、dashboard_version、alert_rule_version、query_history、login_attempt；脱敏 user/dashboard 身份字段；单个只读事务，缺表明确标记 |
+| portal-db / coredb / legacy-db | 数据库运行日志、实际审计配置、已有 general/slow 记录；服务器报告大小范围内原始 binlog 完整事件前缀 |
+| fileshare | Samba 服务/客户端日志，选定连接/锁/租约 TDB 状态（不包括凭据 TDB），不等同 full_audit |
+| ovpn-gw / gw_edge / gw_core | VPN 连接/服务日志与状态、FRR 诊断和保留 logbuf，不是 PCAP |
+| 平台 | 仅当前 Assignment/比赛/相关队伍的生命周期、lease、提交/计分/身份审计；不导出无关比赛及 credential 表 |
+| canonical | 官方已提交观测前缀；固定 snapshot、连续 cursor、逐 chunk 校验到 `complete=true`；不读写底层 WAL、不修改共享消费者进度 |
+
+文件不存在、空表、跳过的非普通文件均有清单状态。原始文件按字节保留；表记录使用 gzip JSONL。API 回包、清单与回放通过 SHA-256 关联。文件、数据库和 canonical 的采集时间分别记录，不宣称同一个全局原子快照。
+
+#### L5 会话回放
+
+当前固定 AlterHive 镜像仅保留内存会话、命令/输出、事件与拓扑，**没有原始 PTY 按键/终端尺寸/字节流录像接口或录像文件**。同一源 IP 反复 SSH 可能复用一个 session ID，不能把连接数当作会话数。
+
+导出器执行：全量会话分页 → 每会话全部命令分页与完整 detail/events/topology → 再读所有分页和 detail → 对比 ID、总数、内容摘要和 dashboard 总量。发生并发变化即报错，不输出虚假的 `complete=true`。高并发环境可在受控短暂安静时段重试；本工具不会替用户停服务或冻结会话。
+
+每个会话生成：
+
+- `replay.cast`：asciicast v2 格式，按保留命令/输出与秒级时间戳重建；同秒事件使用显式派生次序。
+- `replay.html`：独立离线回放页；内容是文本，转义 JSON `<>&`，不执行采集到的 HTML/脚本，也不加载外部资源。
+
+两者均明确标识 **derived-command-output-replay-not-raw-pty**。这满足“回放保留会话”的用途，但**不能称为原始终端录像**。如果赛事强制要求原始按键级录像，需要另行增强 AlterHive 服务并重建其镜像/发布新 revision；历史原始录像无法恢复。本次不改蜜罐交互、策略或赛题攻击路径。
+
+L5 1.0.3 增加部分业务服务 stdout/stderr 与 Tengine stream 连接元数据；需要发布新 revision 并新部署。连接元数据不是 HTTP payload；SQL binlog 不是 SELECT 历史，SSH INFO 日志不是命令录像，Samba 常规日志不是 full_audit。容器内只读采集依赖受审核的读取实现与限定权限，不代表目标受到内核只读挂载保护。升级镜像或拓扑后需重新审核采集边界。
+
+### L3 增量采集
+
+前台持续运行，按 Ctrl+C 停止：
+
+```sh
+python3 scripts/export_l3_app_logs.py
+```
+
+默认每轮采集结束后等待 30 秒，自动发现新队伍、新容器和 generation；
+每 300 秒读取一次每队 SafeLine 数据库的一致性快照。
+关闭后执行相同命令会从原目录的检查点继续，不需要重新导出历史记录。
+
+指定目录和比赛：
+
+```sh
+python3 scripts/export_l3_app_logs.py \
+  --output work/l3-observation-exports \
+  --campaign CAMPAIGN_ID \
+  --interval 30
+```
+
+只执行一轮：
+
+```sh
+python3 scripts/export_l3_app_logs.py --once
+```
+
+首次存在较多历史记录时可增加每文件每轮的批数，快速补齐：
+
+```sh
+python3 scripts/export_l3_app_logs.py \
+  --once --chunks-per-file 64
+```
+
+`--once` 返回 0 表示本轮无错误、警告或待导出字节；返回 2 表示仍有积压、
+未完成行或异常，检查 `status.json` 后重试，不要删除状态重新开始。
+
+如果需要离开 SSH 后继续运行：
+
+```sh
+umask 077
+nohup python3 scripts/export_l3_app_logs.py \
+  > work/l3-export-collector.log 2>&1 < /dev/null &
+echo "collector PID=$!"
+```
+
+停止后台任务前用 `ps -p <PID> -o pid,args` 确认仍是这个采集进程，再执行
+`kill -TERM <PID>`；不要对过期 PID 直接发送信号。
+脚本会在正在进行的有限时长读取完成后退出。没有安装 systemd 或开机自启动。
+同一输出目录有独占锁，不能同时启动两个采集器。
+
+#### 输出与恢复
+
+默认输出目录：
+
+`work/l3-observation-exports`
+
+```text
+l3-observation-exports/
+├── status.json                  最近一轮状态、错误、警告和 pending_bytes
+├── issues.jsonl                 有异常时追加保存，正常时可能不存在
+├── .state.json                  断点与队伍目录映射，不要手工修改或删除
+├── .collector.lock              输出目录独占锁
+├── team-a/
+│   ├── team.json                队伍身份和目录映射
+│   ├── tengine.access.jsonl     WAF 请求流水，逐条带队伍归属
+│   ├── cowrie.jsonl             SSH 蜜罐事件
+│   ├── opencanary.jsonl         dev/core HTTP 蜜罐事件
+│   ├── nginx.dmz.mixed.jsonl    DMZ 诱饵访问与运行信息
+│   ├── component.diagnostic.jsonl
+│   └── <campaign>/<assignment>/g0/<node>/<完整 container_id>/
+│       ├── identity.json
+│       ├── file-<文件身份摘要>-e0/chunks/<起始字节偏移>/
+│       │   ├── records.log      原始日志字节，不修改
+│       │   └── metadata.json    来源、队伍、偏移、时间和 SHA-256
+│       └── database/           仅 sl-pg
+│           ├── latest.json
+│           └── <内容 SHA-256>.jsonl.gz
+└── team-f/
+    └── ...
+```
+
+文件只在有对应数据时出现。正常队伍使用原队伍名，中文保留；危险路径字符被替换。
+重名/清洗后重名的队伍追加身份摘要后缀，不混合数据；队伍改名后保留原目录位置，
+当前名字写入 `team.json` 和新事件。
+
+顶层 JSONL 是方便分析的派生视图，每条包含：
+
+- `attribution`：队伍名和 ID、比赛、Match、Assignment、generation、topology、节点、完整容器 ID；
+- `source`：来源类型；
+- `record`：原生 JSON 对象，或文本日志的 `message`；
+- `event_id`、`raw_ref`、`source_offset`：去重/关联原始证据的位置；
+- `captured_at`：采集时间。事件自身的时间保留在 `record` 中。
+
+例如，用 Python 查看最近采集的队伍 WAF 状态码，不输出请求正文：
+
+```sh
+python3 - <<'PY'
+import json
+from pathlib import Path
+p = Path('work/l3-observation-exports/team-a/tengine.access.jsonl')
+with p.open() as f:
+    for line in f:
+        event = json.loads(line)
+        print(event['attribution']['team_name'], event['record'].get('time'),
+              event['record'].get('status'))
+PY
+```
+
+#### 范围与归属
+
+- Tengine：`/var/log/nginx/field-access.jsonl*` 和组件运行日志。
+- Cowrie、OpenCanary：`/var/lib/honeypot/hits.jsonl*`，包括保留的日期/数字轮转文件。
+- DMZ Nginx：`/tmp/service-main.log`，不是仅依赖 `docker logs`。
+- sl-detect、sl-luigi、sl-mgt：`/tmp/service-main.log`、aux 日志。
+- sl-pg：四张 `mgt_*detect_log_basic/detail` 表以及六张事件/审计辅助表。
+  每次用 REPEATABLE READ / READ ONLY 事务读取并核对表计数；内容未变化不重复保存 gzip。
+  这是数据库全表快照，不是数据库 CDC，默认不导出用户、认证令牌和配置表。
+
+归属来自平台数据库与 Docker labels 的交叉匹配：
+`container → topology → assignment_generations → Match red seat → campaign_teams`。
+不根据日志里的 IP 或 `node_id` 猜队伍。日志属于某队环境，不等于证明某个人实施了攻击；
+健康检查、启动消息和管理操作也会记入，应在分析阶段区分。
+
+#### 增量与异常
+
+文件按容器 ID、设备/inode、截断代次跟踪，只提交完整换行记录。
+轮转改名不重复导出同一个 inode，检测到截断/重写会保留旧数据并开启新代次，记录可能有缺口的警告。
+原始日志分块先落盘、校验并原子提交，再推进检查点；崩溃后可以恢复已提交分块。
+顶层派生 JSONL 也有已提交长度，重启只撤回未确认的派生尾部，不删除原始证据。
+
+默认每文件每轮最多读取 4 个 1 MiB 块，避免一次采集拖垮宿主；
+`pending_bytes` 大于 0 时继续运行即可追赶。文件正在写入的末尾半行也可能计入待处理字节。
+最大单行需要小于 `--chunk-bytes`（上限 16 MiB），超限不跳过数据，会报错并保留游标。
+
+默认剩余空间低于 1 GiB 时停止推进采集，不删除旧数据。
+请结合 `status.json`、`issues.jsonl` 和进程状态监控，不要只看进程存在。
+退出后应同时保留整个输出目录，特别是 `.state.json`、原始分块及派生视图。
+
+#### 增量采集限制
+
+这是周期性导出，不是容器销毁前的强制同步屏障：两次采集间已经轮转删除或随容器销毁的数据
+不能恢复。初次运行之前已丢失的日志也不能恢复；停止的容器不在本脚本实时扫描范围内。
+若要求重置/销毁绝不丢日志，需要另接入环境清理前的 flush/ack 流程或宿主持久挂载。
+
+当前不采集 Cowrie 下载文件或二进制 tty 录像，不采集 Tetragon 规范归档，也不自动接入平台观测 UI。
+旧 revision 未开启 Tengine access log 时会明确报告文件缺失，不会自动改比赛配置。
+
+原始日志和数据库明细可能包含 URI 参数、用户名、口令尝试和请求头等敏感内容。
+目录/文件使用私有权限；对外共享请另做脱敏副本。原始文件只当数据处理，不执行其中内容。
+
+命令从仓库根执行。默认平台数据库容器名为 `COMPOSE_PROJECT_NAME` + `-postgres-1`（未设置时回退 `sysfield-postgres-1`；新实例示例 `sysfield-match-postgres-1`）；其他实例请显式使用 `--platform-db CONTAINER_NAME`，不要让新平台的采集器连接旧实例。
+
+### 保密与交付
+
+导出目录使用 0700、文件使用 0600。证据可能包含请求、认证信息、命令、下载样本和赛题材料，只交给授权人员，不公开上传或执行捕获内容；共享需要另做脱敏副本，保留原件。归属说明不等于个人行为定性，初始化 fixture、健康检查和管理员操作需分开分析。
+
+传输前记录证据包 SHA-256；传输后核验并在新私有目录解压，再运行对应 verifier。L5 的回放是派生命令/输出回放，不是原始 PTY 录像。真实环境验收需核验日志、分页、并发变化拒绝、回放和 canonical；单元测试不能替代冷启动验收。
 
 ## 备份与未来工作
 

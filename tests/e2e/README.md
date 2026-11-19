@@ -1,8 +1,109 @@
-# E2E 测试目录
+# E2E 测试地图
 
-运行前阅读[测试与验收](../../docs/testing.md)，确认隔离宿主、实例身份与镜像版本。单元和浏览器预览不能替代真实数据面验收。
+本页是真实数据面套件的唯一清单：每个套件验证什么、需要什么条件、从哪个命令进入。验证分层与安全约束见[测试与验收](../../docs/testing.md)；生产事故与回归对照见[事故记录](../../docs/incidents/README.md)。
 
-- `unit/`：无需真实数据面的编排单元测试。
-- `harness/`：隔离栈、身份、比赛与观测测试辅助。
-- `compose.override.yaml`、`env/`：测试专用部署配置。
-- `test_*.py`：套件实现；可用入口以根 Makefile 为准。
+## 选择套件
+
+三类冒烟不要混用：`make e2e-platform-lifecycle` 是单宿主快速预检，不接 dsh、不解题；`make e2e-multihost-lifecycle` 在 2 个 worker 上用 reference 解题，覆盖切换/回切重复提交/重置前后 flag/新代遥测/暂停恢复/运行中归档，是生产组合的快速回归；`E2E_DEPLOY_DRIVER=reference make e2e-multihost-deploy` 是多宿主接线冒烟，仍走完整部署链与蓝队/B 榜，但不是 dsh 验收结论。
+
+先按“跑它需要什么”选层，再按主题选文件。当前套件仍平铺在 `tests/e2e/` 下，下表按环境分类；后续目录重构会把它们收进 `cases/single-host|multihost|private|external/`，文件与命令不变。
+
+| 环境 | 需要 | 套件 |
+| --- | --- | --- |
+| 单宿主真实数据面 | Docker、Sysbox、WireGuard；部分需要 root；单机一套 Sysbox | 核心流程、边界、接入、赛题、观测、恢复、资源执行 |
+| 多宿主 | KVM、运维准备的管理桥/TAP、worker 内核与 rootfs；恰好两个 Firecracker guest；不需要 root | 多宿主验收、部署级验收、容量准入回归、worker 故障恢复 |
+| 私有 daemon | 独占隔离宿主、显式启用、串行 | 容量采样、soak、采集压力、prequeue、告警 |
+| 外部端点 / VM | 预先配置的 live 端点或 VM 后端 | live、Firecracker VM |
+
+## 单宿主真实数据面
+
+`make e2e-flow` 是核心闭环：管理员建赛 → 邀请激活 → 参考选手经真实 WireGuard 解题 → 计分、错误 flag、历史与清理。其余套件在同一布局上聚焦一类契约。
+
+| 命令 | 文件 | 场景 |
+| --- | --- | --- |
+| `make e2e-flow` | `test_flow.py` | 核心比赛流程、排行榜、错误 flag、归档清理 |
+| `make e2e-platform-lifecycle` | `test_platform_lifecycle.py` | 无 solver 的平台生命周期冒烟：三题部署、顺序切换、回切、重置与配额、暂停/恢复、运行中归档 |
+| `make e2e-closed-loop` | `test_closed_loop.py` | 唯一一次跨全部层的确定性闭环：导入 → 认证 → 切题 → 检查点 → 观测导出 → 归档 |
+| `make e2e-boundaries` | `test_boundaries.py` | 未开赛/过窗、entry-only、admin-only、Apply 失败的资源所有权 |
+| `make e2e-access` | `test_access.py` | 数据面重启恢复、跨队隔离、撤销后的租约不复活 |
+| `make e2e-scenario-release` | `test_scenario_release.py` | 赛题前置条件、统一关闭/开放、真实接入撤销 |
+| `make e2e-release-lifecycle` | `test_release_lifecycle.py` | 释放/重置生命周期，仅用测试自有 Alpine 容器 |
+| `make e2e-admin-environment-control` | `test_admin_environment_control.py` | 管理员暂停/恢复/归档，撤销接入、保留成绩与兄弟环境 |
+| `make e2e-resource-execution` | `test_resource_execution.py` | 资源隔离与同一回执的 API 重启恢复 |
+| `make e2e-adversarial` | `test_adversarial_shared.py` | 真实红蓝共享 Match：席位、flag、蓝队只读 |
+| `make e2e-offensive-full` | `test_offensive_full.py` | offensive 全流程：攻击、计分、自助重置、蓝队遥测、清理 |
+| `make e2e-failure-recovery` | `test_failure_recovery.py` | 三起现场事故：首次 Apply 失败、Apply 中杀 host-supervisor、重置时旧代释放失败 |
+
+## 赛题与解题
+
+| 命令 | 文件 | 场景 |
+| --- | --- | --- |
+| `make e2e-dsh` | `test_dsh.py` | headless dsh 经真实数据面的最小闭环，需要模型凭据 |
+| `make e2e-office-intranet` / `-v2` | `test_office_intranet*.py` | L3 办公内网六/七 flag 全链、蜜罐假 flag 拒绝 |
+| `make e2e-office-intranet-reset` / `-v2-reset` | `test_office_intranet*_reset.py` | 重置换代：旧 flag 失效、不重复计分、旧代释放 |
+| `make e2e-office-intranet-v2-pause-resume` | `test_office_intranet_v2_pause_resume.py` | 暂停/恢复保留 flag 与成绩、轮换接入 |
+| `make e2e-office-intranet-multi` | `test_office_intranet_multi.py` | 三队并发各自拓扑、独立 /24、互不串扰 |
+| `make e2e-office-intranet-v2-dsh` | `test_office_intranet_v2_dsh.py` | 真实模型攻击与 prompt 安全评测 |
+
+## 观测与恢复
+
+| 命令 | 文件 | 场景 |
+| --- | --- | --- |
+| `make e2e-observability` | `test_observability.py` | 真实 Tetragon → 拓扑文件/Loki → 鉴权网关与进程指标 |
+| `make e2e-observation-export` | `test_observation_export.py` | Loki 不可用时经鉴权代理读取并导出归档 |
+| `make e2e-recovery` | `test_recovery.py` | 用真实备份工具与真实数据库做离线恢复 |
+
+## 多宿主
+
+前置条件相同：已验证的 `SYSBOX_IMAGE`、`E2E_OBSERVATION_SOURCE_IMAGE`、描述两台 worker 的 `E2E_WORKER_LAB`；KVM 与运维预先准备的管理桥/TAP；不需要 root。详见[多宿主运行](../../docs/distributed-runtime.md)。
+
+| 命令 | 文件 | 场景 |
+| --- | --- | --- |
+| `make e2e-multihost` | `test_multihost.py` | 控制面在宿主、两台 Firecracker worker 各一套 Sysbox；完整比赛、放置、接入、观测、重置、归档清理 |
+| `make e2e-multihost-lifecycle` | `test_multihost_lifecycle.py` | 2 worker × 3 题 × 3 队，reference 解题：顺序切换、回切后重复提交、重置前后 flag 轮换、新代遥测导出/在线读取、暂停恢复、运行中归档 |
+| `make e2e-multihost-failures` | `test_multihost_failures.py` | worker 上首次 Apply 失败后重建并在原 worker 释放；释放反复失败时在 worker 上应急 Destroy 后自行推进 |
+| `make e2e-multihost-deploy` | `test_multihost_deploy.py` | 2 worker × 3 题 × 3 队，headless dsh 逐题解题与切换，蓝队 observer 环导出，A/B 榜，归档清理。另需 `sysfield-dsh-headless:test` 与模型凭据；`E2E_DEPLOY_DRIVER=reference` 只做接线冒烟 |
+| `make e2e-worker-admission` | `test_worker_admission.py` | 从 `E2E_WORKER_LAB` 派生故意缩小到每台 5 vCPU 的 lab（`E2E_ADMISSION_VCPU` 可覆盖）：第三套 3 vCPU 环境被拒绝后，控制面等待/重试而不是重建 |
+
+部署级验收的额外前提：`sysfield-dsh-headless:test` 镜像；仓库根存在 `.env.dsh` 时目标自动加载模型凭据；网关模型目录不同时用 `E2E_DSH_MODEL` 指定。部署 lab 的每台 worker 必须能容下同一赛题的最坏装箱：三队三题（1/2/3 vCPU）至少 2 × 6 vCPU，否则第三套环境只能等待。
+
+## 私有、压力与外部
+
+这些套件只在明确归属的隔离宿主上、显式启用并串行运行；默认不进入 CI。
+
+| 入口 | 文件 | 条件 |
+| --- | --- | --- |
+| `E2E_CAPACITY=1 make e2e-capacity` | `test_capacity.py` | 1/2/4 worker 固定队列的启动与清理样本，不是 SLO |
+| private daemon | `test_soak.py` | 10 队 30 分钟生命周期 soak |
+| private daemon | `test_capture_pressure.py` | 采集压力，独立于业务 soak |
+| private daemon | `test_prequeue_ab.py`、`test_prequeue_faults.py`、`test_prequeue_filter.py` | 事件前置过滤的 A/B 证据与故障 |
+| private daemon | `test_observation_alerts.py` | 真实故障/恢复与告警时长 |
+| private daemon | `test_agent_crash.py` | 杀掉已租约的 agent 进程，验证安全过期与清理 |
+| `make e2e-vm` | `test_vm.py` | Firecracker VM 后端，显式 VM 配置 |
+| `make e2e-live` | `test_live.py` | 预先配置的真实端点，只使用 `E2E_TOKEN_FILE`，不创建或清理资源 |
+
+Sysbox 仓的同批事故复现是 `make test-incident-e2e`；本机回收/围栏验收在可丢弃宿主上运行，结果记录在[变更记录](../../docs/CHANGELOG.md)。
+
+## 目录职责
+
+```
+tests/e2e/
+  test_*.py            当前平铺的套件（上表）
+  unit/                无容器、无数据库的 harness 协议/断言单测
+  harness/             隔离栈、身份、比赛、观测、导出与等待原语
+  infrastructure/      worker 提供方式：规格、Firecracker、guest、lab
+  suites/              验收断言与多 worker 入口
+  fixtures/            比赛定义 YAML
+  env/                 测试静态参数与示例
+  compose*.yaml        测试专用 Compose 差异
+```
+
+`harness/` 只放可复用的协议与编排，不放某个套件的私有 fixture；套件之间不互相 import。共享 fixture 在目录重构时抽到 `support/`。
+
+## 新增一个套件
+
+1. 按上表选择环境；文件名表达主题，不按日期或事故命名。
+2. 只操作本套件创建并带标签的资源；不继承生产状态，不按全局前缀清理。
+3. 在 Makefile 加 target，在本页加一行；真实数据面套件串行运行。
+4. 如果它来自真实事故，在[事故记录](../../docs/incidents/README.md)加一条并互链。
+5. 断言控制面状态（apply 状态、诊断、generation、错误码），不要只断言 HTTP 状态码；区分“等待/重试”和“失败”。

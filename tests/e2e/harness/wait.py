@@ -41,7 +41,12 @@ def wait_until(
             if result:
                 return result
         except retry_errors as error:
-            last = type(error).__name__  # never include credential-bearing bodies
+            # Server error bodies name the failing dependency (for example
+            # "ingest: Loki unavailable"); never include request credentials.
+            if isinstance(error, APIError):
+                last = f"HTTP {error.status}: {error.body[:200]}"
+            else:
+                last = type(error).__name__
         remaining = deadline - clock()
         if remaining <= 0:
             raise AssertionError(f"{description}: timed out ({last})")
