@@ -31,7 +31,7 @@
 | --- | --- | --- | --- |
 | `settled` | 无 | 无 | 终态 Run 或已被新意图接管 |
 | `in_progress` | 下一轮继续观察 | 无 | 最近一次运行观察 |
-| `waiting_for_worker` | 每轮重试放置，不发送请求 | 检查 worker 清单、`capacity`、`cordoned` 与可达性 | 错误码 `placement_unavailable` |
+| `waiting_for_worker` | 每轮重试放置或接纳，尚未创建 Run | 检查 worker 清单、`capacity`、`cordoned`、可达性，以及 worker 的 CPU/内存是否已满 | 错误码 `placement_unavailable` 或 `worker_admission_refused` |
 | `awaiting_cleanup` | 不再原地重试 Apply；等待重建、重置或归档接手清理 | 决定重建 / 重置 / 归档；必要时在所属 worker 上排查 | 失败 Run 的 `error_class` 与 `error_code`；宿主 `sysbox status <topology>` |
 | `retrying_cleanup` | 按退避重新提交释放；每轮先问 worker 是否已释放 | 观察；连续失败时准备介入 | `retries`、最近一次错误、清理回执 |
 | `needs_recovery` | 继续重试（不设上限） | 在所属 worker 上检查拓扑；`needs_operator` 类别先解决身份/状态冲突再重试 | `retries ≥ 5` 或 `error_class=needs_operator`；`sysbox status` 的未结动作与最近清理回执 |

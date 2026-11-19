@@ -258,7 +258,9 @@ def test_docker_output_is_combined_and_redacted_even_on_timeout(monkeypatch, tmp
 
     def run(cmd, **kwargs):
         calls.append(cmd)
-        if cmd[:2] == ["docker", "run"]:
+        # The root-owned-home cleanup helper is also `docker run`; only the
+        # dsh container receives the captured, redacted output contract.
+        if cmd[:2] == ["docker", "run"] and "alpine:3.22" not in cmd:
             assert token not in " ".join(cmd) and secret not in " ".join(cmd)
             assert kwargs["stderr"] == subprocess.STDOUT
             assert kwargs["stdout"] == subprocess.PIPE
@@ -288,7 +290,7 @@ def test_docker_run_captures_and_redacts_session_trajectory(monkeypatch, tmp_pat
     workspace.mkdir()
 
     def fake_run(cmd, **kwargs):
-        if cmd[:2] == ["docker", "run"]:
+        if cmd[:2] == ["docker", "run"] and "alpine:3.22" not in cmd:
             home = workspace.with_name("work-dsh-home")
             sessions = home / "sessions"
             sessions.mkdir(parents=True)
@@ -365,7 +367,7 @@ def test_timeout_metadata_retains_log_and_stops_owned_container(tmp_path, monkey
     calls = []
     def fake_run(cmd, **kw):
         calls.append(cmd)
-        if cmd[:2] == ["docker", "run"]:
+        if cmd[:2] == ["docker", "run"] and "alpine:3.22" not in cmd:
             assert kw["stdout"] == subprocess.PIPE
             raise subprocess.TimeoutExpired(cmd, 0.01, output="partial diagnostic\n")
         return ok()
@@ -378,4 +380,4 @@ def test_timeout_metadata_retains_log_and_stops_owned_container(tmp_path, monkey
     assert record["status"] == "timeout" and record["exit_code"] is None
     assert "timed out" in result.error and token not in result.error
     assert (tmp_path / "attempt-1.log").read_text() == "partial diagnostic\n"
-    assert calls[-1][:3] == ["docker", "rm", "-f"]
+    assert any(cmd[:3] == ["docker", "rm", "-f"] for cmd in calls)

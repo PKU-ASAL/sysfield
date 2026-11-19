@@ -112,6 +112,36 @@ func TestApplyRehydratesRestartWithoutNewReceipt(t *testing.T) {
 	}
 }
 
+// A worker's admission refusal leaves the apply pending: nothing ran there,
+// so the same key is submitted again once the worker can take it. Treating it
+// as a payload conflict would send the assignment to rebuild with no real
+// defect to fix.
+func TestApplyAdmissionRefusalRetriesTheSameRequest(t *testing.T) {
+	inputs := map[string]string{"flag": "sensitive"}
+	s := &retryCodes{applyMemoryStore: applyMemoryStore{memoryRuntimeOperationStore{op: pendingApply(inputs)}}}
+	runtime := &refusingApply{}
+	e := NewApplyOperationExecutor(s, runtime, func(context.Context, RuntimeOperation) (map[string]string, error) { return inputs, nil })
+	if err := e.Step(context.Background(), "op"); err != nil {
+		t.Fatal(err)
+	}
+	if s.op.Status != RuntimeStatusPending || len(runtime.requests) != 1 {
+		t.Fatalf("status %s, requests %d", s.op.Status, len(runtime.requests))
+	}
+	if len(s.codes) != 1 || s.codes[0] != "worker_admission_refused" {
+		t.Fatalf("retry codes %v", s.codes)
+	}
+}
+
+type refusingApply struct{ requests []ApplyRequest }
+
+func (p *refusingApply) SubmitApply(_ context.Context, r ApplyRequest) (OperationReceipt, error) {
+	p.requests = append(p.requests, r)
+	return OperationReceipt{}, ErrApplyAdmissionRefused
+}
+func (p *refusingApply) ObserveApply(context.Context, string, string, string) (OperationObservation, error) {
+	return OperationObservation{}, errors.New("refused apply must not be observed")
+}
+
 type conflictingApply struct{ applyProbe }
 
 func (p *conflictingApply) SubmitApply(context.Context, ApplyRequest) (OperationReceipt, error) {

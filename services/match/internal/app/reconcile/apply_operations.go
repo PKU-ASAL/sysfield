@@ -13,6 +13,13 @@ import (
 
 var ErrApplyPayloadConflict = errors.New("immutable apply payload conflict")
 
+// ErrApplyAdmissionRefused reports a worker that would not admit the run now
+// (for example because its resources are fully committed). The worker created
+// nothing before refusing, so the same key and payload may be submitted again
+// once it can take the work; this is never an operator-visible defect by
+// itself.
+var ErrApplyAdmissionRefused = errors.New("worker refused admission")
+
 // Placer records which execution host a topology runs on. It is idempotent:
 // once a topology is placed, every later call returns the same worker. With no
 // eligible host it returns placement.ErrNoEligibleWorker and nothing is sent.
@@ -106,6 +113,13 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 			}
 		}
 		receipt, err := e.runtime.SubmitApply(ctx, ApplyRequest{Topology: op.Topology, OperationKey: op.OperationKey, Revision: op.Revision, Deadline: op.Deadline, Inputs: inputs})
+		if errors.Is(err, ErrApplyAdmissionRefused) {
+			// Nothing was created on the worker, so the immutable request is
+			// retried unchanged. Capacity may free up (an earlier generation
+			// is still being released) and the readiness deadline still
+			// bounds the wait.
+			return e.store.RecordRetry(ctx, op, "worker_admission_refused")
+		}
 		if errors.Is(err, ErrApplyPayloadConflict) {
 			return e.store.Transition(ctx, op, RuntimeStatusBlocked, op.ExternalRef, "apply_payload_conflict", "")
 		}

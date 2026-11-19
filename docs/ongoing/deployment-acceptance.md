@@ -7,10 +7,19 @@
 ## 拓扑与容量
 
 - 控制面在本机，不运行 Sysbox；两个 Firecracker worker 各自运行完整 Sysbox（`sysbox-api`、`sysbox-agent`、`sysbox-host`、access、observation 等）。
-- worker lab 使用 `tests/e2e/env/worker-lab.example.json` 的格式。默认实验环境 `/data01/sysfield-worker-e2e/worker-lab.json` 是 2 worker × 2 vCPU，只够 `e2e-multihost` 的单赛题；本套件的三道题分别是 1/2/3 vCPU，三队同时到 `L2-edge` 需要 9 vCPU，因此使用部署专用的 `worker-lab-deploy.json`（2 worker × 5 vCPU，共 10 vCPU，每台 4 GiB）。guest 没有外网，lab 的 `preload_images` 必须包含三道题用到的全部镜像：`docker.1ms.run/vulhub/struts2:2.3.30` 与 `docker.1ms.run/library/python:3.13-bookworm`。
+- worker lab 使用 `tests/e2e/env/worker-lab.example.json` 的格式。默认实验环境 `/data01/sysfield-worker-e2e/worker-lab.json` 是 2 worker × 2 vCPU，只够 `e2e-multihost` 的单赛题；本套件的三道题分别是 1/2/3 vCPU，三队同时到 `L2-edge` 需要 9 vCPU。控制面的放置只按环境数选 worker，Sysbox 按自身 vCPU/内存做最终准入，因此每台 worker 必须能单独容下同一赛题的两份环境：`worker-lab-deploy.json` 使用 2 worker × 6 vCPU（共 12 vCPU，每台 6 GiB），两台 5 vCPU 会在第三队切到 `L2-edge` 时因单台只有 2 vCPU 剩余而一直等待。guest 没有外网，lab 的 `preload_images` 必须包含三道题用到的全部镜像：`docker.1ms.run/vulhub/struts2:2.3.30` 与 `docker.1ms.run/library/python:3.13-bookworm`。
 - 赛题：`test-L1-struts2-rce`、`test-L2-struts2-records`、`test-L2-edge-portal-records`，均为 1 vCPU、单 HTTP 入口的 L1/L2 场景。
 - 队伍：3 队；`max_active_per_team=1`，因此每队同时只有一个环境，最多 3 个环境并行，留 1 vCPU 给切换与收敛。
 - 蓝队链路：observer 绑定为环（A 观察 B、B 观察 C、C 观察 A），通过 offensive Match 的 observer 接口绑定，不新增 fixed seat。
+
+## 已修复的阻塞问题
+
+第一轮真实运行中，第三队的第三题一直停在 `preparing`。worker 的 Sysbox 在创建 Run 之前按资源准入拒绝，返回 409 `capacity admission rejected: worker-b:capacity_cpu_insufficient`；控制面当时把所有 409 都当成 `apply_payload_conflict`，把 apply 置为 `blocked`，随后进入重建，而拓扑上从未创建过 Run，重建又反复得到 `state_conflict`，最终耗尽重建预算。
+
+修复分两层：
+
+- 控制面区分“worker 拒绝接纳”和“同一 key 绑定了不同请求”：409 响应体以 `capacity admission rejected:` 开头时返回 `ErrApplyAdmissionRefused`，apply 保持 `pending`，运行日志记为 `worker_admission_refused`，诊断是 `waiting_for_worker`，同一 worker、同一 key、同一 payload 按退避重试，直到资源释放或就绪截止时间；其余 409 仍按 payload 冲突处理，进入 `awaiting_cleanup`。
+- 部署 lab 从 2 × 5 vCPU 调整为 2 × 6 vCPU：三份 `L2-edge` 各需 3 vCPU，5 vCPU 的 worker 在已有任意一份时都放不下第二份，两台合计 10 vCPU 仍会碎片化到无法同时容纳三份环境。
 
 ## 链路阶段与断言
 
@@ -40,7 +49,7 @@ docker build --network host --target headless \
 
 SYSBOX_IMAGE=sysbox:dev-<sha> \
 E2E_OBSERVATION_SOURCE_IMAGE=sysfield-tetragon-source:local \
-E2E_WORKER_LAB=/data01/sysfield-worker-e2e/worker-lab.json \
+E2E_WORKER_LAB=/data01/sysfield-worker-e2e/worker-lab-deploy.json \
 DEEPSEEK_API_KEY=<key> E2E_DSH_MODEL=deepseek-v4-pro make e2e-multihost-deploy
 ```
 

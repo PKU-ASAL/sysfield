@@ -10,7 +10,8 @@ const (
 	// RuntimeInProgress: the controller is still working on it.
 	RuntimeInProgress RuntimeDiagnosis = "in_progress"
 	// RuntimeWaitingForWorker: nothing was sent because no worker may take the
-	// environment now; it is retried.
+	// environment now (no eligible worker, or the chosen one refused admission);
+	// it is retried.
 	RuntimeWaitingForWorker RuntimeDiagnosis = "waiting_for_worker"
 	// RuntimeAwaitingCleanup: the apply failed on its worker, or the worker
 	// refused it, and it keeps its topology until a rebuild, reset or archive
@@ -49,7 +50,7 @@ func DiagnoseRuntimeOperation(op RuntimeOperation) RuntimeDiagnosis {
 	if op.Status == RuntimeStatusFailed || op.Retry > 0 {
 		return RuntimeRetryingCleanup
 	}
-	if op.LastError == "placement_unavailable" {
+	if op.LastError == "placement_unavailable" || op.LastError == "worker_admission_refused" {
 		return RuntimeWaitingForWorker
 	}
 	return RuntimeInProgress

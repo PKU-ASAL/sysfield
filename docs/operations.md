@@ -179,7 +179,7 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 | 诊断 | 含义 | 处置 |
 | --- | --- | --- |
 | `in_progress` | 控制器仍在推进 | 等待 |
-| `waiting_for_worker` | 没有可接收环境的 worker，尚未发出任何请求 | 检查 worker 清单、`cordoned`、`capacity` 和 worker 是否可达 |
+| `waiting_for_worker` | 没有可接收环境的 worker（`placement_unavailable`），或选定的 worker 拒绝接纳（`worker_admission_refused`）；尚未创建 Run | 检查 worker 清单、`cordoned`、`capacity`、worker 是否可达，以及该 worker 的 CPU/内存是否被同时运行的环境占满 |
 | `awaiting_cleanup` | apply 在 worker 上失败，或被 worker 以内容冲突拒绝；拓扑保留到重建、reset 或归档接手清理 | 通常无需处置：未过期限且有重建预算时控制器自动换代重建；否则由管理员重置或归档该环境 |
 | `retrying_cleanup` | 释放（暂停、重建清理、归档）在 worker 上执行失败。控制器每轮向该 worker 查询拓扑是否已释放，并按 30 秒起、逐次加倍、最长 10 分钟的间隔重新提交 | 等待；`retries` 是已经失败的次数 |
 | `needs_recovery` | 同一释放已失败 5 次或更多。控制器仍按 10 分钟间隔继续重试 | 到所列 worker 上按拓扑名和 Run ID 排查。在 worker 上用该宿主的 Sysbox 把拓扑 Destroy 掉之后，控制器会在下一轮发现它已释放并自行推进，不需要修改数据库 |
