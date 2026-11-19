@@ -40,6 +40,7 @@
 - `docs/ongoing/` 从 8 篇收束为 1 篇：只保留运行架构收尾与平台功能/质量收尾两项未验收工作；已完成的分析、A/B、身份与凭据分支文档删除，过程留在 Git 和 PR。
 - 新增 `docs/guide/three-server-deployment.md`：1 台控制平面 + 2 台 Sysbox worker 的镜像准备、worker 初始化、控制面登记、赛题预检/导入、建赛开赛、蓝队/B 榜与日常检查。
 - `docs/README`、`CONTRIBUTING` 与 `AGENTS.md` 接入 `guide/`，并把 `docs/` 子目录说明修正为 `guide/`、`agents/`、`ongoing/`、`incidents/` 四个。
+- 三机指南补充 worker 的静态登记（没有主动加入或发现流程，worker 名必须等于 `SYSBOX_AGENT_ID`）与观测启用步骤；纯控制面改用 `PROFILES=`，不再启动本机 Tetragon。
 
 ## 未发布：蓝队扣分链路进入真实闭环回归
 
