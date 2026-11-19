@@ -174,6 +174,19 @@ def test_worker_admission_refusal_waits_without_rebuilding(platform) -> None:
     assert all(final_rows[assignment_id]["generation"] == 0 for assignment_id in third.values())
 
     evidence.passed("worker_admission_refused")
+
+    # Archive while one environment was never admitted. Its pending apply must
+    # be abandoned on trusted catalog absence, not retried forever; the two live
+    # environments are released and both workers finish empty.
+    flow.archive()
+    flow.wait_cleanup(timeout=600.0)
+    assert admin.get(f"/v1/campaigns/{flow.campaign_id}")["state"] == "archived"
+    cleanup = stack.cleanup_assertions().verify(flow.campaign_id)
+    assert cleanup.clean, cleanup.residual()
+    abandoned = rows_for(flow.campaign_id)[refused_id]
+    assert abandoned.get("outcome") in ("failed", "destroyed"), abandoned
+    evidence.passed("archive_after_refusal")
+
     (stack.stack.artifact_dir / "worker-admission.json").write_text(
         json.dumps({"refused_assignment": refused_id, "runtime": view,
                     "assignments": {key: final_rows[key] for key in third.values()}}, indent=2) + "\n")

@@ -71,7 +71,7 @@
 | `make e2e-multihost-lifecycle` | `test_multihost_lifecycle.py` | 2 worker × 3 题 × 3 队，reference 解题：顺序切换、回切后重复提交、重置前后 flag 轮换、新代遥测导出/在线读取、暂停恢复、运行中归档 |
 | `make e2e-multihost-failures` | `test_multihost_failures.py` | worker 上首次 Apply 失败后重建并在原 worker 释放；释放反复失败时在 worker 上应急 Destroy 后自行推进 |
 | `make e2e-multihost-deploy` | `test_multihost_deploy.py` | 2 worker × 3 题 × 3 队，headless dsh 逐题解题与切换，蓝队 observer 环导出，A/B 榜，归档清理。另需 `sysfield-dsh-headless:test` 与模型凭据；`E2E_DEPLOY_DRIVER=reference` 只做接线冒烟 |
-| `make e2e-worker-admission` | `test_worker_admission.py` | 从 `E2E_WORKER_LAB` 派生故意缩小到每台 5 vCPU 的 lab（`E2E_ADMISSION_VCPU` 可覆盖）：第三套 3 vCPU 环境被拒绝后，控制面等待/重试而不是重建 |
+| `make e2e-worker-admission` | `test_worker_admission.py` | 从 `E2E_WORKER_LAB` 派生故意缩小到每台 5 vCPU 的 lab（`E2E_ADMISSION_VCPU` 可覆盖）：第三套 3 vCPU 环境被拒绝后，控制面等待/重试而不是重建；随后归档并清理未受理环境 |
 
 部署级验收的额外前提：`sysfield-dsh-headless:test` 镜像；仓库根存在 `.env.dsh` 时目标自动加载模型凭据；网关模型目录不同时用 `E2E_DSH_MODEL` 指定。部署 lab 的每台 worker 必须能容下同一赛题的最坏装箱：三队三题（1/2/3 vCPU）至少 2 × 6 vCPU，否则第三套环境只能等待。
 

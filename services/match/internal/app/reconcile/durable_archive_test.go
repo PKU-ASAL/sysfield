@@ -5,6 +5,7 @@ import (
 	"errors"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"testing"
+	"time"
 )
 
 type archiveOps struct {
@@ -72,6 +73,26 @@ func (s *archiveOps) ResolveAbsentRelease(_ context.Context, op RuntimeOperation
 	return nil
 }
 func (s *archiveOps) RecordRetry(context.Context, RuntimeOperation, string) error { return nil }
+func (s *archiveOps) EnsureApply(ctx context.Context, id string, g int, name string, rev int64, revision, digest string, deadline time.Time) (RuntimeOperation, error) {
+	return s.Ensure(ctx, id, g, RuntimeIntentApply, name, rev)
+}
+
+func (s *archiveOps) FindByOperationKey(_ context.Context, key string) (*RuntimeOperation, error) {
+	if op, ok := s.ops[key]; ok {
+		return &op, nil
+	}
+	return nil, nil
+}
+
+func (s *archiveOps) HandoffFailedApply(ctx context.Context, op RuntimeOperation, intent RuntimeOperationIntent, revision int64) (RuntimeOperation, error) {
+	if op.Status != RuntimeStatusApplyFailed && op.Status != RuntimeStatusBlocked {
+		return op, errors.New("unconfirmed handoff")
+	}
+	op.Status = RuntimeStatusHandedOff
+	s.ops[op.ID] = op
+	return s.Ensure(ctx, op.AssignmentID, op.Generation, intent, op.Topology, revision)
+}
+
 func TestArchiveFinishesOldSuspendBeforeCreatingArchiveIntent(t *testing.T) {
 	a := campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", ScenarioRevisionID: "r", Generation: 1, IntentRevision: 9}
 	name, _ := campaign.DeriveTopologyName("c", "t", "r", 0)
@@ -215,5 +236,50 @@ func TestSuspendJournalsIntentBeforeObservingProvider(t *testing.T) {
 		if op.Status != RuntimeStatusPending {
 			t.Fatalf("intent must stay pending under provider outage, got %s", op.Status)
 		}
+	}
+}
+
+// An apply that was never admitted has no Run to observe. Archive may abandon it
+// only after the worker's trusted catalog confirms the topology is absent.
+func TestArchiveAbandonsUnadmittedApplyAfterCatalogAbsence(t *testing.T) {
+	a := campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", ScenarioRevisionID: "r", Generation: 0, IntentRevision: 7}
+	name, _ := a.TopologyForGeneration(0)
+	op := RuntimeOperation{ID: "apply:a:0:7", AssignmentID: "a", Generation: 0, Topology: name,
+		Intent: RuntimeIntentApply, Status: RuntimeStatusPending, OperationKey: "apply:a:0:7",
+		IntentRevision: 7, Version: 1}
+	journal := &archiveOps{ops: map[string]RuntimeOperation{op.ID: op}}
+	runtime := &runtimeProbeRecovery{}
+	terminal := &terminalReleaseStore{}
+	l := (&Loop{observer: absentTopology{}}).WithRuntimeOperations(journal, runtime, &cleanupRecovery{})
+	l.applyStore = journal
+	if err := l.archiveDurable(context.Background(), &executor{store: terminal, clock: ClockFunc(time.Now)}, AssignmentRecord{Assignment: a, CampaignState: campaign.StateArchived}); err != nil {
+		t.Fatal(err)
+	}
+	if journal.ops[op.ID].Status != RuntimeStatusHandedOff {
+		t.Fatalf("apply status=%s, want handed_off", journal.ops[op.ID].Status)
+	}
+	archiveKey := RuntimeOperationKey(a.ID, 0, RuntimeIntentArchive, a.IntentRevision)
+	if got := journal.ops[archiveKey]; got.Status != RuntimeStatusSucceeded {
+		t.Fatalf("archive status=%s, want succeeded without a Destroy", got.Status)
+	}
+	if len(runtime.keys) != 0 {
+		t.Fatalf("archive submitted a Destroy for an absent topology: %v", runtime.keys)
+	}
+}
+
+func TestArchiveDoesNotAbandonUnadmittedApplyWhileTopologyIsPresent(t *testing.T) {
+	a := campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", ScenarioRevisionID: "r", Generation: 0, IntentRevision: 7}
+	name, _ := a.TopologyForGeneration(0)
+	op := RuntimeOperation{ID: "apply:a:0:7", AssignmentID: "a", Generation: 0, Topology: name,
+		Intent: RuntimeIntentApply, Status: RuntimeStatusPending, OperationKey: "apply:a:0:7",
+		IntentRevision: 7, Version: 1}
+	store := &archiveOps{ops: map[string]RuntimeOperation{op.ID: op}}
+	l := (&Loop{observer: releaseEvidenceObserver{present: map[string]bool{name: true}}}).WithRuntimeOperations(store, &runtimeProbeRecovery{}, &cleanupRecovery{})
+	l.applyStore = store
+	if err := l.archiveDurable(context.Background(), nil, AssignmentRecord{Assignment: a}); !errors.Is(err, ErrApplyAdmissionUnconfirmed) {
+		t.Fatalf("err=%v, want ErrApplyAdmissionUnconfirmed", err)
+	}
+	if store.ops[op.ID].Status != RuntimeStatusPending {
+		t.Fatalf("apply status=%s, want pending", store.ops[op.ID].Status)
 	}
 }
