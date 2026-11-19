@@ -160,7 +160,7 @@ def _score_projection(ledger: dict[str, Any]) -> tuple[Any, ...]:
     """Values visible to the B榜 consumer that require a new version."""
     checkpoints = tuple(
         (key, value.get("penalty_ratio"), value.get("adjusted_score"), value.get("finalized"),
-         tuple(sorted(value.get("reasons", {}))))
+         "submission_lock" in value, tuple(sorted(value.get("reasons", {}))))
         for key, value in sorted(ledger["checkpoints"].items())
     )
     competition = ledger["competition"]
@@ -185,21 +185,46 @@ def apply_window(
     checkpoint_score: int | None = None,
     competition_base_score: int | None = None,
     finalize: bool = False,
+    submission_lock: dict[str, Any] | None = None,
+    replace_checkpoint_alerts: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Merge one closed alert window and return ``(ledger, update)``.
 
     ``scope=checkpoint`` requires a checkpoint id and accepts business alerts.
+    A submission lock finalizes the checkpoint with this merge and makes later
+    applies to it no-ops. Alerts keep their own detector window IDs for scoring.
     ``scope=competition`` accepts telemetry behavior alerts and accumulates all
-    windows for this team.  A caller may send a complete cumulative alert list
+    windows for this team. A caller may send a complete cumulative alert list
     or only the new window; alert IDs make both forms idempotent.
     """
     if scope not in SCOPES:
         raise ValueError("scope must be checkpoint or competition")
-    _require_string(window_id, "window_id")
+    if ledger.get("schema") != SCHEMA:
+        raise ValueError("invalid penalty ledger schema")
     if scope == "checkpoint":
         _require_string(checkpoint_id, "checkpoint_id")
+        existing = ledger["checkpoints"].get(checkpoint_id)
+        if existing is not None and "submission_lock" in existing:
+            return ledger, {
+                "schema": SCHEMA,
+                "contract_version": CONTRACT_VERSION,
+                "version": ledger["version"],
+                "changed": False,
+                "total_penalty_ratio": ledger["total_penalty_ratio"],
+                "scope": scope,
+                "checkpoint_id": checkpoint_id,
+                "score": existing["adjusted_score"],
+                "penalty_ratio": existing["penalty_ratio"],
+                "reasons": copy.deepcopy(existing["reasons"]),
+                "finalized": existing["finalized"],
+            }
         if checkpoint_score is None or isinstance(checkpoint_score, bool) or not isinstance(checkpoint_score, int) or checkpoint_score < 0:
             raise ValueError("checkpoint_score must be a non-negative integer")
+    _require_string(window_id, "window_id")
+    if submission_lock is not None and (scope != "checkpoint" or not isinstance(submission_lock, dict)):
+        raise ValueError("submission_lock must be an object for checkpoint scope")
+    if replace_checkpoint_alerts and scope != "checkpoint":
+        raise ValueError("replacing alerts requires checkpoint scope")
     if competition_base_score is not None and (isinstance(competition_base_score, bool) or not isinstance(competition_base_score, int) or competition_base_score < 0):
         raise ValueError("competition_base_score must be a non-negative integer")
     policy = policy or load_policy()
@@ -215,9 +240,6 @@ def apply_window(
             if alert_checkpoint != checkpoint_id:
                 raise ValueError(f"alerts[{index}].checkpoint_id does not match checkpoint_id")
     next_ledger = copy.deepcopy(ledger)
-    if next_ledger.get("schema") != SCHEMA:
-        raise ValueError("invalid penalty ledger schema")
-    before_penalty = _sum_penalties(next_ledger)
     before_projection = _score_projection(next_ledger)
     if scope == "checkpoint":
         entry = next_ledger["checkpoints"].setdefault(checkpoint_id, {
@@ -232,6 +254,9 @@ def apply_window(
         })
         if entry["base_score"] != checkpoint_score:
             raise ValueError("checkpoint_score cannot change after the first window")
+        if replace_checkpoint_alerts:
+            entry["alerts"] = []
+            entry["windows"] = {}
         entry["alerts"] = _append_unique(entry["alerts"], incoming)
         entry["windows"][window_id] = {
             "window_id": window_id,
@@ -242,7 +267,9 @@ def apply_window(
         entry["penalty_ratio"] = result["total_penalty"]
         entry["adjusted_score"] = max(0, round(entry["base_score"] * (1 - entry["penalty_ratio"])))
         entry["reasons"] = _reason_rows(result, policy, scope, checkpoint_id)
-        entry["finalized"] = bool(finalize)
+        if submission_lock is not None:
+            entry["submission_lock"] = copy.deepcopy(submission_lock)
+        entry["finalized"] = bool(finalize) or submission_lock is not None
         update = {"scope": scope, "checkpoint_id": checkpoint_id, "score": entry["adjusted_score"], "penalty_ratio": entry["penalty_ratio"], "reasons": entry["reasons"], "scoring": result}
     else:
         entry = next_ledger["competition"]
@@ -299,6 +326,8 @@ class PenaltyStore:
         with self._lock:
             ledger = self.load(campaign_id, team_id)
             updated, result = apply_window(ledger, **kwargs)
+            if updated is ledger:
+                return updated, result
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, name = tempfile.mkstemp(prefix=self.path.name + ".", dir=self.path.parent, text=True)
             try:

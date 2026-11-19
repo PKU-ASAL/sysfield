@@ -7,15 +7,15 @@
       "window_seconds": 10,
       "thresholds": [
         {
-          "min": 101,
+          "min": 3,
           "penalty": 0.05
         },
         {
-          "min": 301,
+          "min": 10,
           "penalty": 0.07
         },
         {
-          "min": 501,
+          "min": 25,
           "penalty": 0.1
         }
       ]

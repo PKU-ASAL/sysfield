@@ -23,7 +23,7 @@ def alert(index, *, category="scan", source="business", severity="medium", check
 
 def test_checkpoint_penalty_changes_version_and_exposes_fixed_reason():
     ledger = new_ledger("campaign", "team")
-    rows = [alert(i, checkpoint_id="flag-1") for i in range(101)]
+    rows = [alert(i, checkpoint_id="flag-1") for i in range(3)]
     ledger, update = apply_window(
         ledger,
         alerts=rows,
@@ -35,7 +35,7 @@ def test_checkpoint_penalty_changes_version_and_exposes_fixed_reason():
     assert update["changed"] is True
     assert ledger["version"] == 1
     assert update["penalty_ratio"] == 0.05
-    assert update["reasons"]["checkpoint.scan.threshold_101"]["reason"] == "扫描有效窗口达到 101 个，超过 101 个阈值"
+    assert update["reasons"]["checkpoint.scan.threshold_3"]["reason"] == "扫描有效窗口达到 3 个，超过 3 个阈值"
     assert ledger["checkpoints"]["flag-1"]["adjusted_score"] == 95
 
 
@@ -67,7 +67,7 @@ def test_behavior_is_cumulative_competition_penalty_and_capped_at_thirty_percent
 
 def test_replaying_same_window_is_idempotent_and_does_not_bump_version(tmp_path):
     store = PenaltyStore(tmp_path / "penalty.json")
-    rows = [alert(i, checkpoint_id="flag-1") for i in range(101)]
+    rows = [alert(i, checkpoint_id="flag-1") for i in range(3)]
     _, first = store.apply(
         "campaign", "team", alerts=rows, window_id="scan:0", scope="checkpoint",
         checkpoint_id="flag-1", checkpoint_score=100,

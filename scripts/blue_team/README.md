@@ -23,6 +23,8 @@ python -m scripts.blue_team.penalty_contract \
 
 `penalty_worker` 是定时调度入口。它每隔 30 秒读取输入，运行两个规则模块，默认等待 60 秒结算延迟后再按 `window_id` 把已关闭窗口写入账本；重复读取同一归档不会重复扣分。每个业务告警必须带自己的 `checkpoint_id`，多 flag 输入要提供分数映射，避免把一个文件里的多个 flag 误归到同一题：
 
+采集器脚本定时导出标准化 JSONL，使用 `--business-log` 读取。蜜罐交互和显式告警格式见契约文档。
+
 现有历史业务日志若没有 Flag 字段，worker 不会自动猜测归属，而是把告警写到 `ledger.unattributed.jsonl` 隔离文件，等待题目适配映射后再评测。
 
 ```bash

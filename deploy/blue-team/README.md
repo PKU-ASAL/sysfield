@@ -6,7 +6,7 @@
 - `blue-penalty-ledger`：只读提供版本化账本给平台轮询；
 - `blue-platform-publisher`：轮询账本并提交 B 榜扣分指令。
 
-没有 `checkpoint_id/flag_id/flag_key/objective_key` 的业务告警不会被猜测归到某个 Flag，worker 会写入同一状态卷中的 `ledger.unattributed.jsonl`，供赛题适配器补充映射后重跑。
+配置 Flag 提交快照后，worker 用首次成功提交切分业务日志，逐区间独立检测，首次读到提交时关闭归因窗口并暂计业务分，到达 `BLUE_SETTLE_DELAY` 后结算并锁定该 Flag。未关闭尾部的无标签告警只写入 `ledger.unattributed.jsonl`。未配置快照时，worker 使用原有的显式检查点归因。
 
 ## 按蓝队部署
 
@@ -23,6 +23,24 @@ docker compose -p campaign-01-blue-a --env-file /private/blue-a.env \
 ```
 
 同一队的后续 Compose 命令使用相同的 `-p` 和 env 文件。默认卷为 `<project>_blue-penalty-state` 和 `<project>_blue-penalty-exports`，分别保存账本及进度状态和导出缓存。保留各项目的私有默认网络，使 `blue-penalty-ledger` 服务名只解析到本队账本。需要接入共享平台网络时，把 worker 和 publisher 额外接入该网络。
+
+## 按提交归因
+
+在平台运维侧定期导出完整快照。`--team-id` 使用该环境的提交队伍 ID，`--opened-at` 使用该环境代次实际开放的时间。
+
+```bash
+python3 -m scripts.blue_team.flag_submission_snapshot \
+  --platform-url "$SYSFIELD_PLATFORM_URL" --session-cookie \
+  --campaign-id "$CAMPAIGN_ID" --team-id "$SUBMITTING_TEAM_ID" \
+  --assignment-id "$ASSIGNMENT_ID" --generation "$GENERATION" \
+  --opened-at "$ENVIRONMENT_OPENED_AT" --output /private/submissions/flag-submissions.json
+```
+
+仅在导出进程中设置 `SYSFIELD_ADMIN_TOKEN`。在蓝队 Compose 环境文件中设置 `BLUE_SUBMISSION_STATE_DIR=/private/submissions`、`BLUE_SUBMISSION_STATE=/data/submissions/flag-submissions.json`，并在提交队伍与账本队伍不同时设置 `BLUE_SUBMISSION_TEAM_ID`。目录应专用于该队快照，且 worker 进程需有读取权限。快照的 assignment、generation 应与观测导出 URL 一致。worker 每轮读取快照并拉取观测，再锁定本轮已有提交。锁定后到达的历史日志不会计入已锁定的业务扣分。
+
+## 接入采集器脚本导出
+
+让采集器脚本定时生成每队专用的标准化 JSONL，并在发布完整文件时原子替换。设置 `BLUE_BUSINESS_EXPORT_DIR` 挂载导出目录，再把 `BLUE_BUSINESS_LOG` 设为容器内的文件路径，如 `/data/business/honeypot.jsonl`。文件格式见下方契约。导出间隔和传输延迟应小于 Flag 锁定前的结算宽限期；开始评测前先发布首份文件。
 
 ## 迁移已有数据
 

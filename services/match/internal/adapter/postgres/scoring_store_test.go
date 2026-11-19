@@ -65,6 +65,9 @@ func TestFixedScoringConcurrentAndImmutable(t *testing.T) {
 		require.Equal(t, 100, r.AwardedScore)
 	}
 	require.Equal(t, 1, correct)
+	var submittedAt, awardedAt time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT s.occurred_at, a.awarded_at FROM flag_submissions s JOIN score_awards a ON a.assignment_id=s.assignment_id AND a.objective_key=s.objective_key WHERE s.assignment_id=$1 AND s.result='correct'`, cid+"0").Scan(&submittedAt, &awardedAt))
+	require.True(t, submittedAt.Equal(awardedAt))
 	r, err := service.Submit(ctx, identity.Principal{Kind: identity.Team, SubjectID: "1", CampaignID: cid, TeamID: "1"}, cid+"1", cid+"1")
 	require.NoError(t, err)
 	require.Equal(t, 100, r.AwardedScore)

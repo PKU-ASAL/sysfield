@@ -126,7 +126,30 @@ class ExportCache:
         digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
         return self.output_dir / f"observation-export-{digest}.jsonl"
 
-    def pull_once(self, urls: list[str]) -> list[Path]:
+    def pull_complete(self, urls: list[str]) -> list[Path]:
+        """Drain a fresh snapshot before a caller makes an irreversible settlement."""
+        remaining = list(urls)
+        seen_cursors: set[tuple[str, str]] = set()
+        outputs: dict[str, Path] = {}
+        restart = True
+        while remaining:
+            outputs.update(zip(remaining, self.pull_once(remaining, restart=restart), strict=True))
+            restart = False
+            state = self._load()["sources"]
+            next_urls = []
+            for url in remaining:
+                source = state[url.strip()]
+                if source["complete"]:
+                    continue
+                cursor = source["cursor"]
+                if not cursor or (url, cursor) in seen_cursors:
+                    raise ExportError("observation snapshot did not complete or advance")
+                seen_cursors.add((url, cursor))
+                next_urls.append(url)
+            remaining = next_urls
+        return [outputs[url] for url in urls]
+
+    def pull_once(self, urls: list[str], *, restart: bool = False) -> list[Path]:
         if not urls:
             return []
         state = self._load()
@@ -145,7 +168,7 @@ class ExportCache:
                         event_id = _event_id(line)
                         if event_id:
                             seen.add(event_id)
-            frames = self.transport.get(key, entry.get("cursor"))
+            frames = self.transport.get(key, None if restart else entry.get("cursor"))
             next_cursor: str | None = None
             complete = False
             with output.open("a", encoding="utf-8") as stream:

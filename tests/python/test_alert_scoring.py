@@ -13,7 +13,7 @@ def alert(index, source="business", category="scan", severity="medium", dedup_ke
 
 def test_scan_thresholds_follow_teacher_policy():
     policy = load_policy()
-    for count, expected in ((100, 0.0), (101, 0.05), (301, 0.07), (501, 0.10)):
+    for count, expected in ((2, 0.0), (3, 0.05), (10, 0.07), (25, 0.10)):
         result = score_alerts([alert(i) for i in range(count)], policy)
         row = next(item for item in result["penalties"] if item["category"] == "scan")
         assert row["penalty"] == expected
@@ -51,7 +51,7 @@ def test_red_session_correlation_is_audit_only():
 
 
 def test_multiple_categories_add_but_global_cap_applies():
-    rows = ([alert(i, category="scan") for i in range(501)]
+    rows = ([alert(i, category="scan") for i in range(25)]
             + [alert(1000 + i, category="honeypot") for i in range(5)]
             + [alert(2000 + i, "telemetry", "behavior", "critical") for i in range(20)])
     result = score_alerts(rows)

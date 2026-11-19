@@ -46,7 +46,7 @@
 
 把所有内部窗口直接改成 30 秒并不只是改一个数字：
 
-- 扫描有效窗口数量大约会减少，当前 101/301/501 的扫描阈值会变得更难触发；
+- 扫描有效窗口数量大约会减少，当前 3/10/25 的扫描阈值会变得更难触发；
 - fan-out 会把原本需要在 10 秒内完成的快速行为，改成 30 秒内累计，慢速扫描更容易被合并进来，误报和漏报口径都会变化；
 - 蜜罐是结构化事件，主要靠 `event_id/request_id` 去重，强行按 30 秒合并可能改变“一个蜜罐事件扣一次”的语义；
 - 旧比赛的告警数量和扣分结果无法直接与新窗口规则比较。
@@ -58,14 +58,14 @@
 一次正常轮询按以下顺序完成：
 
 1. `penalty_worker` 每 30 秒读取本地归档，或请求 `/v1/assignments/{assignment_id}/observations/export`。导出接口的分页游标只用于未完成的响应；完整归档按 `event_id` 重放去重。
-2. 规则模块分别生成业务告警和主机行为告警。业务告警从事件自身的 `checkpoint_id/flag_id/flag_key/objective_key` 取题目归属；缺少归属时不会猜 flag。
-3. 评分器按内部检测窗聚合，账本只接收已经关闭的窗口。扫描仍可用 10 秒检测窗，POC 30 秒，蜜罐 60 秒，统一每 30 秒结算一次。
+2. 配置提交快照时，worker 按同一提交队伍、assignment、generation 的首次成功提交切分业务事件。按原始发生时间，环境开放至第一次提交及后续每两次提交之间使用左开右闭区间。显式检查点标签优先，但已锁定检查点不接受追加告警。未提交检查点的显式事件可按检测窗口暂计。
+3. 每个区间独立聚合，扫描检测窗为 10 秒，POC 为 30 秒，蜜罐为 60 秒。首次读到成功提交时，worker 立即关闭归因窗口并暂计该 Flag 的业务扣分。提交后经过 `--settle-delay`（默认 60 秒），worker 从首页拉取并读完一份新的观测快照，再结算并持久化锁定。宽限期内允许补计提交前发生的迟到日志，锁定后保留已结算结果。未关闭尾部的无标签事件仅供审计。主机行为告警按原有全局窗口结算。
 4. 账本在有效比例发生变化时递增 `version`，同时保存告警、窗口、固定原因和证据引用。
 5. 发布器轮询 `GET /v1/blue/penalty?version=N`，同时刷新本队的目标上下文。新版本、新增或替换的目标以及未完成的目标可触发 `/v1/scoring-adjustments` 提交。`202` 确认接收，平台后台约每 3 秒刷新一批 B 榜目标。实际结果从 B 榜 snapshot 的 `accepted_version/applied_version/status` 判断。
 
 日志导出、规则计算和平台轮测使用不同的计时边界：日志拉取和规则计算在蓝队评测链路内完成，平台只以账本版本为边界消费结果。一次规则运行超时只会延迟该版本，不能产生半个窗口或重复扣分。
 
-对 `/home/hjh/oslab/logs.zip` 及其现有 normalized JSONL 样本的字段审计显示：7 个 normalized 文件共 46,156 条记录，业务/HTTP 与蜜罐相关记录有 `event_id`、`request_id`、`source_file`、容器/节点等身份，但没有发现 `checkpoint_id`、`flag_id`、`flag_key` 或 `objective_key`。因此这些历史日志目前只能用于规则回放和审计，不能直接作为某个 Flag 的正式扣分输入；worker 会将无归属告警隔离到 `ledger.unattributed.jsonl`。正式比赛必须在导出适配层补充 Flag 映射，或按每题单独生成日志源后再启用 checkpoint 计分。
+业务导出缺少显式 Flag 标签时，worker 用对应代次的提交快照归因。缺少可用提交窗口的无标签告警写入 `ledger.unattributed.jsonl`。
 
 ## 一、B 榜的分数模型
 
@@ -76,7 +76,7 @@
 | `checkpoint` | `business/scan`、`business/poc`、`business/honeypot` | 一个明确的目标 Flag | 窗口结束后更新该 Flag；Flag 检查结束时冻结 |
 | `competition` | `telemetry/behavior` | 队伍在整场比赛中的累计行为 | 每个窗口累计；作用于环境内所有 Flag，与各 Flag 的业务扣分按乘法叠加（见下文） |
 
-这里的 `checkpoint` 就是业务分析对应的目标 Flag，不是对整个环境的模糊扣分。业务告警必须带 `checkpoint_id`（也可以由上游的 `flag_id`、`flag_key` 转换得到），才能写入该 Flag 的账本。行为遥测通常只能确定“某队伍在整场比赛中发生了行为”，不能可靠地确定属于哪一道题，因此统一放入 `competition`。
+`checkpoint` 对应具体目标 Flag。写入账本时，`checkpoint_id` 来自原始事件的显式标签或成功提交时间窗。主机行为遥测统一放入 `competition`。
 
 ### 检查点分数
 
@@ -164,11 +164,11 @@ final_ratio      = 1 - (1 - business_ratio) * (1 - behavior_ratio)
 ```mermaid
 flowchart LR
     A[业务 JSON/JSONL/gzip 日志] --> B[时间与字段归一化]
-    B --> C[排除平台验证流量]
+    B --> C[校验事件时间]
     C --> D{规则分类}
     D -->|路径 fan-out| E[10 秒扫描窗口]
     D -->|注入/命令执行模式| F[30 秒 POC 窗口]
-    D -->|结构化蜜罐事件| G[60 秒蜜罐窗口]
+    D -->|显式蜜罐事件 / 采集器导出的交互| G[蜜罐事件 / 交互段]
     E --> H[business alerts]
     F --> H
     G --> H
@@ -185,7 +185,7 @@ flowchart LR
     -> 生成 1 条 business/scan 告警
 ```
 
-`/search?id=1` 和 `/search?id=2` 是同一个 path，不会因为 query 不同而重复计数。平台验证流量（`cf_observe_validation`、`CyberField-Logging-Validation`）在分类前排除。
+`/search?id=1` 和 `/search?id=2` 是同一个 path，不会因为 query 不同而重复计数。当前观测输入缺少可信的验证流量标记，因此验证请求也按同一规则分类。
 
 ### 2. POC 告警
 
@@ -200,9 +200,13 @@ POC 按来源、检查点和 30 秒窗口聚合。当前固定识别的高信号
 
 ### 3. 蜜罐告警
 
-蜜罐必须由上游结构化字段显式标识，例如 `alert_type=honeypot` 或 `category=honeypot`。优先使用 `event_id`、`request_id` 或稳定日志引用作为事件身份。
+采集器脚本定时发布标准化 JSONL，worker 从 `--business-log` 读取。每条交互保留带时区的发生时间、稳定 `event_id`、`campaign_id`、`assignment_id` 和 `generation`。`honeypot` 对象包含 `node` 和 `source_ip`，可提供 `user` 和 `depth`。以下为合成示例。
 
-普通服务日志、初始化日志或包含字符串“honeypot”的文本不会自动变成蜜罐告警。相同事件在 previous/current 两次采集中会合并，不同事件即使发生在同一个 60 秒窗口也保持独立身份。
+```json
+{"time":"2026-11-15T00:00:01Z","event_id":"event-1","campaign_id":"campaign-01","assignment_id":"assignment-01","generation":2,"honeypot":{"node":"decoy","source_ip":"192.0.2.10","depth":"touch"}}
+```
+
+规则先排除本机健康检查和配置中的应用账号，再按节点、来源和 Flag 区间聚合。同一来源空闲超过 900 秒开启一段，每段计一条告警。显式 `alert_type=honeypot` 或 `category=honeypot` 的上游告警继续逐事件计数。一个来源选择其中一种表示，避免重复扣分。赛前以采集器实际导出文件核对字段和延迟。
 
 ## 四、主机遥测行为流程
 
@@ -273,7 +277,7 @@ cat /flag1 | nc attacker.example 4444
 
 | 类别 | 0 扣分区间 | 第一档 | 第二档 | 第三档 | 类别上限 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 扫描 | 0–100 | 101–300：5% | 301–500：7% | 501+：10% | 10% |
+| 扫描 | 0–2 | 3–9：5% | 10–24：7% | 25+：10% | 10% |
 | POC | 0–2 | 3–7：3% | 8–14：7% | 15+：10% | 10% |
 | 蜜罐 | 0 | 1–2：10% | 3–4：25% | 5+：50% | 50% |
 
@@ -314,15 +318,15 @@ cat /flag1 | nc attacker.example 4444
 
 ```json
 {
-  "checkpoint.scan.threshold_101": {
-    "code": "checkpoint.scan.threshold_101",
+  "checkpoint.scan.threshold_3": {
+    "code": "checkpoint.scan.threshold_3",
     "scope": "checkpoint",
     "category": "scan",
     "checkpoint_id": "flag-01",
     "penalty_ratio": 0.05,
-    "effective_count": 205,
-    "threshold": 101,
-    "reason": "扫描有效窗口达到 205 个，超过 101 个阈值"
+    "effective_count": 6,
+    "threshold": 3,
+    "reason": "扫描有效窗口达到 6 个，达到 3 个阈值"
   },
   "competition.behavior.threshold_10": {
     "code": "competition.behavior.threshold_10",
@@ -338,6 +342,26 @@ cat /flag1 | nc attacker.example 4444
 
 一个窗口可以触发多个类别，所以 `reasons` 必须是 map。`effective_count` 是阈值计分数量；`occurrence_count`、`evidence_refs` 和 `windows` 保存原始证据及其来源。
 
+### 梯度取值、基分换算与叠加
+
+阈值表里每一档是"有效计数达到该档下限后取该档比例"，同一类别只取**最高命中一档**，不是逐档累加。例如扫描有效窗口达到 25，比例就是最高的 10%，不是 5% + 7% + 10% 或其它累加；蜜罐命中 4 次取 25%，而不是 10% + 25%。业务三类（scan/poc/honeypot）之间才相加，随后受 `global_cap=60%` 约束；行为单独在 `competition` 累计，与业务按乘法叠加（见第一节分数模型），不并入同一个 60% 求和。
+
+平台只认**基分（basis points，1 bp = 0.01%）**，小数比例要换算成整数 bp：
+
+```text
+deduction_basis_points = round(penalty_ratio × 10000)
+```
+
+对应关系：5% → 500 bp、7% → 700 bp、10% → 1000 bp、25% → 2500 bp、30% → 3000 bp、50% → 5000 bp、60% → 6000 bp。
+
+业务与行为的乘法叠加先用 bp 计算再回到 bp，避免浮点误差：
+
+```text
+final_bp = 10000 - round_half_up((10000 - business_bp) × (10000 - behavior_bp) / 10000)
+```
+
+business=500 bp（5%）、behavior=500 bp（5%）时 `final_bp = 10000 - round(9500×9500/10000) = 10000 - 9025 = 975`，对应 9.75%。发布器对带 `objective_key` 的检查点提交这个合并后的 `final_bp`，对环境默认提交 `behavior_bp`——因为 B 榜对带 objective 的指令是"替换环境默认"，不是叠加。
+
 ## 六、从事件到 B 榜的完整流程
 
 ```mermaid
@@ -350,7 +374,7 @@ sequenceDiagram
 
     S->>R: 写入业务日志或 events.jsonl
     R->>W: 输出标准 alerts
-    W->>W: 校验固定窗口、排除验证流量、dedup
+    W->>W: 校验固定窗口并去重
     W->>L: POST /v1/blue/penalty/windows
     L->>L: 重算累计比例、reason map、adjusted score
     L-->>P: GET /v1/blue/penalty?version=N
@@ -465,6 +489,8 @@ POST /v1/blue/penalty/windows
 Content-Type: application/json
 ```
 
+校验失败统一返回 `400`，`detail` 为具体原因；`category` 必须等于 `behavior` 且 `source` 必须等于 `telemetry` 才归入 `competition`，否则归入 `checkpoint`（此时只接受 `scan/poc/honeypot` 三类业务告警）。
+
 检查点请求示例。这里的 `checkpoint_id=flag-01` 表示业务告警只影响目标 Flag `flag-01`：
 
 ```json
@@ -526,8 +552,10 @@ Content-Type: application/json
 ### 2. 轮询统一扣分账本版本（不是只轮询遥测）
 
 ```http
-GET /v1/blue/penalty?version=12
+GET /v1/blue/penalty[?version=N]
 ```
+
+账本不存在时（状态文件尚未创建）返回空账本 `version=0`；缺省 `version` 参数时 `changed` 恒为 `true`。`version=N` 时 `changed` 由 `N != 当前版本` 决定，与请求体无关——它只反映"账本是否产生过任何一次可见变化"，不是增量，也不区分具体是哪个 scope 变了。
 
 返回：
 
@@ -580,7 +608,77 @@ GET /v1/campaigns/{campaign_id}/b-score/targets?after=...&limit=50
 
 发布器只把固定档位码写入指令的 `reason`，实际计数、解释文本和证据保留在账本。计数在同档内增长不会改变指令。升级前若平台已接收含计数的旧格式理由，重放同一版本时可能得到 `409`。保留账本和发布状态，核对平台审计中的已接收指令及 B 榜 `applied_version`。不得为消除冲突而清空状态或手工提高账本版本。账本产生后续真实版本时，发布器使用新格式发布。
 
-### 3. 独立导出
+### 3. 平台扣分指令（POST /v1/scoring-adjustments）
+
+这是唯一直接改变 B 榜数字的接口，蓝队账本自己的三条 `/v1/blue/penalty` 接口都不直接触碰 B 榜。发布器把账本比例换算成 bp 后按目标提交。
+
+```http
+POST /v1/scoring-adjustments
+Authorization: Bearer <campaign-bound scoring:adjustment:write token>
+Content-Type: application/json
+```
+
+请求体（平台 `additionalProperties: false`，未知字段返回 400）：
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `request_id` | 是 | 发布器级幂等键，`blue-ledger-` + sha256 前 48 位。内容为 `campaign\0team\0scope\0binding\0assignment\0revision\0generation\0version` 用 `\0` 连接后的摘要 |
+| `assignment_id` | 是 | 计分环境（assignment）身份，≤128 字符 |
+| `scenario_revision_id` | 是 | 环境对应 revision，≤256 字符 |
+| `generation` | 是 | 非负整数，重置/替换后递增 |
+| `version` | 是 | 账本版本，≥1 |
+| `deduction_basis_points` | 是 | 0–10000 的整数，比例×10000 |
+| `objective_key` | 否 | 指向单个 objective 时填，≤128 字符；缺省则设置**环境默认**比例 |
+| `use_environment_default` | 否 | 仅 objective 请求有意义：`true` 且 bp=0 表示恢复环境默认；当前发布器不发送它（见下） |
+| `reason` | 否 | ≤500 字符；发布器只写固定档位码，多个码用 `; ` 连接 |
+
+检查点（objective）请求——发布器已把行为比例乘进 `deduction_basis_points`：
+
+```json
+{
+  "request_id": "blue-ledger-9c3f2a1b…",
+  "assignment_id": "assignment-red-team-a-01",
+  "scenario_revision_id": "sha256:scenario-revision",
+  "generation": 0,
+  "objective_key": "flag-01",
+  "version": 13,
+  "deduction_basis_points": 975,
+  "reason": "checkpoint.scan.threshold_3; competition.behavior.threshold_10"
+}
+```
+
+环境默认请求——缺省 `objective_key`，`deduction_basis_points` 只含行为比例：
+
+```json
+{
+  "request_id": "blue-ledger-8b1a…",
+  "assignment_id": "assignment-red-team-a-01",
+  "scenario_revision_id": "sha256:scenario-revision",
+  "generation": 0,
+  "version": 13,
+  "deduction_basis_points": 500
+}
+```
+
+业务比例为 0 的检查点也照常提交（bp 可能只有行为那部分），不会因存在 objective 指令而免于行为扣分。发布器当前不发送 `use_environment_default`：对 objective 一律提交合并后的最终比例，对环境默认缺省 `objective_key` 提交行为比例，无需"恢复默认"这一路径。
+
+平台返回 `202` 回执（逐条保存到发布状态）：
+
+```json
+{
+  "request_id": "blue-ledger-9c3f2a1b…",
+  "request_version": 13,
+  "accepted_version": 13,
+  "applied_version": 13
+}
+```
+
+- `request_version` = 本次指令版本；`accepted_version` = 平台当前已接收版本；`applied_version` = 后台投影已应用版本，可能落后。平台后台每约 3 秒处理一批。
+- 相同 `request_id` + 相同载荷重复提交幂等，直接返回已有回执；同 ID 异载荷、旧版本、同版本异载荷返回 `409`。
+- 状态码：`202` 已接收、`400` 参数错误、`401` 凭据无效、`403` 发布者/比赛/蓝席不匹配、`409` 目标上下文或版本冲突、`429` 限流（带 `Retry-After`）、`503` 存储临时失败。
+- 发布器要求 `response.request_id == payload.request_id`、`request_version == version`、`accepted_version ≥ version`，否则视为无效回执。
+
+### 4. 独立导出
 
 ```http
 GET /v1/blue/penalty/export
@@ -617,7 +715,7 @@ python -m scripts.blue_team.penalty_worker \
   --interval 30
 ```
 
-如果来源是平台观测导出，把 `--business-log/--telemetry-event` 换成 `--export-url`、`--export-state` 和 `--export-output-dir`。worker 每次读取或拉取归档、重新运行两个确定性检测器，默认等待 60 秒结算延迟后再按 `window_id` 提交结果。这个延迟覆盖最长的 60 秒蜜罐窗口，避免窗口仍可能追加日志时先产生临时扣分。因为告警 ID 稳定、账本按 ID 去重，进程重启或重复读取不会重复扣分。比赛结束时用同一账本提交一次 `finalize=true`，记录最终结算。默认模式已在赛中发布行为扣分。使用 `--final-only` 时，发布器等待最终结算后才发布。
+如果来源是平台观测导出，把 `--business-log/--telemetry-event` 换成 `--export-url`、`--export-state` 和 `--export-output-dir`。worker 每次读取或拉取归档、重新运行两个确定性检测器，默认等待 60 秒结算延迟后再按 `window_id` 提交结果。这个延迟覆盖最长的 60 秒蜜罐窗口，避免窗口仍可能追加日志时先产生临时扣分。因为告警 ID 稳定、账本按 ID 去重，进程重启或重复读取不会重复扣分。比赛结束时用同一账本提交一次 `finalize=true`，使行为调整分进入 B 榜。
 
 如果平台已经有实时告警服务，也可以跳过 worker，直接调用窗口提交接口；两种方式产生相同的账本格式和版本语义。
 
