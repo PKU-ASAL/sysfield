@@ -3,11 +3,14 @@ package sysbox
 import (
 	"context"
 	"fmt"
-	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 )
 
 // SubmitApply never synthesizes a deadline or falls back to unkeyed Apply.
@@ -32,6 +35,8 @@ func (c *Client) SubmitApply(ctx context.Context, r reconcile.ApplyRequest) (rec
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusConflict {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		slog.Warn("sysbox apply conflict", "topology", r.Topology, "key", r.OperationKey, "body", strings.TrimSpace(string(body)))
 		return reconcile.OperationReceipt{}, reconcile.ErrApplyPayloadConflict
 	}
 	if resp.StatusCode != http.StatusAccepted {

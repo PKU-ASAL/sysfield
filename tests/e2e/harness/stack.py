@@ -30,7 +30,7 @@ PLATFORM_DIAGNOSTIC_SQL = (
     "SELECT id, team_id, active, outcome, generation, failure_class, failure_message "
     "FROM assignments ORDER BY id; "
     "SELECT assignment_id, intent, status, attempts, last_error, error_class, "
-    "operation_key, topology, generation, intent_revision, revision, input_digest, external_ref "
+    "operation_key, topology, generation, intent_revision, apply_revision, input_digest, external_ref, version "
     "FROM assignment_runtime_operations ORDER BY created_at; "
     "SELECT assignment_id, state FROM assignment_cleanup; "
     "SELECT assignment_id, occurred_at, from_phase, to_phase, reason, message "

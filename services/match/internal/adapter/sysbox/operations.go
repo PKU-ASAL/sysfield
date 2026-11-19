@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
@@ -52,6 +54,10 @@ func (c *Client) SubmitDestroy(ctx context.Context, request reconcile.DestroyReq
 		return reconcile.OperationReceipt{}, ErrTopologyNotFound
 	}
 	if resp.StatusCode != http.StatusAccepted {
+		if resp.StatusCode == http.StatusConflict {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+			slog.Warn("sysbox destroy conflict", "topology", request.Topology, "key", request.OperationKey, "body", strings.TrimSpace(string(body)))
+		}
 		return reconcile.OperationReceipt{}, c.statusError(resp, fmt.Sprintf("submit destroy %s", request.Topology))
 	}
 	var wire struct {
