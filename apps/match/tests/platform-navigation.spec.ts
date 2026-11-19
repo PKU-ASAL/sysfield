@@ -147,3 +147,23 @@ test("missing capacity estimate stays unknown and failed refresh is visible", as
     page.getByRole("button", { name: "刷新观测健康" }),
   ).toBeEnabled();
 });
+
+test("disabled observation stops polling and displays a distinct state", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await mock(page);
+  let reads = 0;
+  await page.route("**/v1/platform/observation-health", (route) => {
+    reads++;
+    return route.fulfill({ json: { enabled: false } });
+  });
+  await page.goto("/admin");
+  await expect(page.getByText("本实例未启用观测采集")).toBeVisible();
+  await page.clock.fastForward(61000);
+  expect(reads).toBe(1);
+  await expect(page.getByRole("button", { name: "刷新观测健康" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText(/健康数据最后获取/)).toHaveCount(0);
+});

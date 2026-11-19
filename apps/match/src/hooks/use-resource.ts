@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export function useResource<T>(
   key: string,
   load: () => Promise<T>,
-  interval = 0,
+  interval: number | ((data: T | undefined) => number) = 0,
 ) {
   const loader = useRef(load);
   loader.current = load;
@@ -20,6 +20,7 @@ export function useResource<T>(
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
+    let latest: T | undefined;
     async function read() {
       setState((s) =>
         s.key === key
@@ -28,6 +29,7 @@ export function useResource<T>(
       );
       try {
         const data = await loader.current();
+        latest = data;
         if (!disposed)
           setState({
             key,
@@ -45,7 +47,9 @@ export function useResource<T>(
             refreshing: false,
           }));
       } finally {
-        if (!disposed && interval) timer = setTimeout(read, interval);
+        const delay =
+          typeof interval === "function" ? interval(latest) : interval;
+        if (!disposed && delay > 0) timer = setTimeout(read, delay);
       }
     }
     read();

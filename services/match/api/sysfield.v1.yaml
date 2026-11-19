@@ -3997,8 +3997,9 @@ components:
         failure: {type: string}
     ObservationHealth:
       type: object
-      required: [source_ready, archive_bytes, archive_quota_bytes, filesystem_available_bytes, seal_failed, compression_queued, compression_leased, compression_failed, catalog_sealed, catalog_compressed]
+      required: [enabled, source_ready, archive_bytes, archive_quota_bytes, filesystem_available_bytes, seal_failed, compression_queued, compression_leased, compression_failed, catalog_sealed, catalog_compressed]
       properties:
+        enabled: {type: boolean, description: False only when observation is explicitly disabled; consumers stop polling. Enabled source failures return 503.}
         source_ready: {type: boolean}
         source_reason: {type: string}
         source_checked_at: {type: string, format: date-time}

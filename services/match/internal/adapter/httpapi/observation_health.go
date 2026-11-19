@@ -7,6 +7,7 @@ import (
 )
 
 type ObservationHealth struct {
+	Enabled                  bool     `json:"enabled"`
 	SourceReady              bool     `json:"source_ready"`
 	SourceReason             string   `json:"source_reason,omitempty"`
 	SourceCheckedAt          string   `json:"source_checked_at,omitempty"`

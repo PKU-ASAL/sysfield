@@ -36,6 +36,8 @@
 
 ## 配额与健康
 
+实例默认启用 `access observe`。统一部署入口从实际 profile 推导 `SYSFIELD_OBSERVATION_EXPECTED` 并传给 API，不以采集源暂时不可达推断“未启用”。健康接口返回 `enabled=false` 时管理页显示“本实例未启用观测采集”并停止轮询；已启用但查询失败返回 503，页面保留最后成功时间和数据，允许重试；正常响应展示源 readiness、容量和维护状态。源 `source_ready=false` 与查询失败不同，仍显示实际原因，不伪装成未启用。
+
 默认值以 [`.env.example`](../.env.example) 和 [Compose](../deploy/compose.yaml) 为准：
 
 | 配置 | 当前默认值 | 含义 |
