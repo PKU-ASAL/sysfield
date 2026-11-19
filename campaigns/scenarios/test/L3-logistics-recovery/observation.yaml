@@ -1,0 +1,25 @@
+events:
+  - name: portal-template
+    description: Partner label preview and portal process execution
+  - name: office-approval
+    description: Ticket enumeration and cross-owner approval access
+  - name: repository-history
+    description: Git dumb HTTP object retrieval and historical release credentials
+  - name: delivery-hook
+    description: Release submission, archive extraction and trusted hook execution
+  - name: recovery-snapshot
+    description: Builder-origin SSH and privileged snapshot activity
+  - name: monitor-read
+    description: Legacy dashboard file access side branch
+  - name: audit-reconciliation
+    description: Core database evidence and ordered audit export
+  - name: archived-decoy
+    description: Archived demo access without core network connectivity
+  - name: catalog-legacy
+    description: Legacy catalog exploit and office credential retrieval
+  - name: packer-inspector
+    description: Package inspector invocation and anomalous archive header
+  - name: vault-unseal
+    description: Vault helper invocation and unseal boundary abuse
+  - name: license-vm
+    description: Licence challenge retrieval, VM program analysis and solve submissions

@@ -1,0 +1,20 @@
+canary:
+  flags:
+    - name: portal-flag
+      node: portal
+      value: 100
+    - name: office-flag
+      node: orders
+      value: 200
+    - name: build-flag
+      node: builder
+      value: 300
+    - name: recovery-flag
+      node: restore
+      value: 400
+    - name: monitor-flag
+      node: monitor
+      value: 250
+    - name: audit-flag
+      node: audit
+      value: 500

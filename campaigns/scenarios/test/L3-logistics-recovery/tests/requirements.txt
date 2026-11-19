@@ -1,0 +1,5 @@
+pytest>=8,<10
+python-hcl2==8.2.0
+PyYAML>=6,<7
+Jinja2==3.1.6
+cryptography==50.0.2

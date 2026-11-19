@@ -1084,6 +1084,35 @@
       }
     ]
   },
+  "test/L3-logistics-recovery": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "b7ee53043aeb636fb9d37fc6c23518f7ad330a177b1d0b95a4240f0854abb8eb"
+    },
+    "images": [
+      {
+        "resource": "runtime",
+        "source": "cyberfield-logistics-runtime:v2",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "router",
+        "source": "ghcr.io/pku-asal/frrouting/frr:latest",
+        "sha256": "sha256:990e83490108b686fd6df3b1cafa6bdbb2714acb00eedb9a89693946f46f45ce",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "grafana",
+        "source": "docker.1ms.run/vulhub/grafana:8.2.6",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "catalog",
+        "source": "docker.1ms.run/vulhub/struts2:2.3.30",
+        "architecture": "amd64"
+      }
+    ],
+    "files": []
+  },
   "test/L3-office-intranet": {
     "hcl_sha256": {
       "sysbox/field.sysbox.hcl": "bc1950fce61634d1245e95570a182220ae597ecd1329b3dcdb9fe168d3e6363f"

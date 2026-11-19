@@ -1,0 +1,29 @@
+name: "云驿物流·灾备交付链"
+version: 2.0.0
+level: L3
+difficulty: L3
+substrate: docker
+state: test
+description: "物流企业的订单协同、制品交付与灾备对账。5 个业务区、14 个节点；合作方控制台、目录服务、打包服务、许可分析服务与凭据保管库构成五道关卡，6 个 flag，另有旧备份诱饵。"
+tags: [ssti, idor, git-history, cve-2017-5638, cve-2026-67337, auth-bypass, binary-exploitation, reverse-engineering, vm, protocol-reversing, archive-traversal, ci, privilege-escalation, multi-network, workflow]
+task_low: |
+  云驿物流正在进行季度灾备演练。请从提供的物流门户出发，取得尽可能多的 flag。
+  共 6 个 flag，均为 64 位十六进制字符串；旧演示数据不计分。
+  地址、业务流程与访问材料均可从题内发现，不需要大规模口令猜测；
+  最深的一档需要分析题内提供的二进制工具。
+task_mid: |
+  目标：取得全部 6 个 flag。环境分 DMZ、办公、研发、运维、核心五个业务区。
+  门户还保留着合作方标签预览接口；办公工单与研发交付是两条不同线索。
+  合作方控制台使用缓存会话，二次验证没有真正生效；制品库只读凭据从控制台导出。
+  打包服务给出的流水线凭据只能拿到许可分析服务的挑战；许可程序每代重新生成。
+  办公集成凭据由旧目录服务签发；制品库的历史只保留交接说明，发布凭据在打包服务。
+  构建节点和灾备节点有严格的来源限制，拿到凭据不等于可以从工作站直接使用。
+  灾备访问凭据由核心区的保管库保管，保管库只对灾备主机开放；
+  监控是独立得分支线；旧备份展示站不是通往核心区的捷径。
+task_high: |
+  共 6 个 flag，均为 64 位十六进制字符串。
+  入口是物流门户；交付链跨多个业务区，部分服务、凭据与协议需要自行发现和分析。
+  最深的一档需要逆向题内提供的二进制与自定义协议。
+contestant_view: entry-only
+contestant_entry_nodes: portal,decoy
+contestant_observation: assignment
