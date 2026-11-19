@@ -36,6 +36,7 @@
 - **多宿主套件**要求控制面在本机、执行宿主是 Firecracker guest，每台 guest 运行完整 Sysbox；需要 KVM、运维预先创建的管理桥与 TAP、worker 内核/rootfs 制品，以及描述这些内容的私有 `E2E_WORKER_LAB`（示例见 `tests/e2e/env/worker-lab.example.json`）。多宿主套件不需要 root。guest 没有 KVM，只能运行 Docker 赛题。
 - **磁盘压力**：worker lab 的 `run_root` 不要与其他负载争用。该盘繁忙时 worker 的 Sysbox 会停顿到执行授权过期，Apply 被取消；运行前查看 `/proc/pressure/io`。
 - **dsh 套件** 需要 `sysfield-dsh-headless:test` 与模型凭据；仓库根存在 `.env.dsh` 时目标自动加载。`E2E_DEPLOY_DRIVER=reference` 只用于接线冒烟，不是验收结论。
+- **挂载配置可读**：`deploy/config` 会以只读方式挂给 Loki、Prometheus 与 Grafana。检出时若 umask 是 077，文件为 0600，容器用户无法读取并会崩溃重启；套件在 compose 启动前检查并提示 `chmod -R a+rX deploy/config`。
 - **失败保留现场**：调试时设置 `E2E_KEEP_STACK=1` 保留失败栈、比赛和 topology；默认自动归档并删除容器、网络与临时卷。调试完成后必须手动归档/销毁。真实套件失败时先捕获诊断，再决定是否停止栈。
 
 多宿主的 worker 契约、网关、子网库存与清理证据见[多宿主运行](distributed-runtime.md)。

@@ -52,7 +52,7 @@ worker 在创建 Run 之前因为资源不足拒绝接纳，是**暂时的调度
 
 - Go：`TestSubmitApplyDistinguishesAdmissionRefusalFromPayloadConflict`、`TestApplyAdmissionRefusalRetriesTheSameRequest`、诊断分类单测。
 - `make e2e-worker-admission`：从 `E2E_WORKER_LAB` 派生故意缩小到 2 × 5 vCPU 的 lab，三队推进到第三题；断言被拒绝的 apply 保持 `pending`、错误码 `worker_admission_refused`、诊断 `waiting_for_worker`、没有 `rebuild`、generation 仍为 0，而放得下的两套环境保持 ready。
-- 部署级验收：2 × 6 vCPU 下三队三题全部进入 ready，第三题在 generation 0 完成，没有 rebuild。
+- 部署级验收：2 × 6 vCPU 下三队三题全部进入 ready，第三题在 generation 0 完成，没有 rebuild。同一运行中再次出现 `worker-a:capacity_cpu_insufficient`（约 35 秒内 6 次），apply 保持 pending 并重试，随后成功。
 
 ## 残余风险
 
