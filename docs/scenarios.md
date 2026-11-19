@@ -2,6 +2,8 @@
 
 赛题 bundle 是一个目录。`sysbox/` 描述可部署拓扑，根目录文件描述题面、flag 目标和健康检查。sysfield-match 发布不可变 revision；修改题目时重新导入并生成新 revision。
 
+本文按“编写 → 校验/发布 → 目标宿主预检 → 运行验收”的顺序组织。比赛如何使用 revision 见[比赛运行](campaign.md#赛题发布与解锁)；观测归属见[观测与证据](observation.md)。
+
 ## Bundle 结构
 
 ```text
@@ -65,6 +67,8 @@ contestant_observation: assignment
 
 发布 revision 不创建比赛环境。Campaign YAML 使用仓库模板短名，CLI 发布对应 bundle 后使用返回的 revision 建赛；管理员创建 Offensive 队伍或 Adversarial Match 后，平台才创建对应的 Assignment 环境。
 
+发布前还要验证实际运行中的 flag 注入、服务健康、观测归档和环境清理；镜像或 VM 制品必须能在目标宿主取得。本地校验与发布校验都不替代这项运行验收。
+
 ## Guest 采集器安装
 
 Sysbox 已移除 `sysarmor` 与 `windows_etw` provider 选项，也不再在 `/v1/topologies/{name}/nodes` 返回 `observation_source`；采集器安装属于赛题内容。仍在 HCL 中使用这两个字段的赛题会被解码拒绝。
@@ -102,10 +106,6 @@ resource "sysbox_node" "dc01" {
 3. reset 后再次确认（provisioner 重跑），并确认旧代接入失效。
 4. `GET /v1/topologies/{name}/nodes` 不再包含 `observation_source`。
 5. 观测是否进入归档由 Tetragon 与观测链路独立验证，节点字段不再是依据。
-
-## 验收
-
-发布前验证实际运行中的 flag 注入、服务健康、观测归档和环境清理。镜像或 VM 制品必须能在目标宿主取得。
 
 ## 仓库支持状态与退役
 
@@ -160,11 +160,13 @@ VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读
 
 libvirt 场景的本地预检检查 KVM、宿主架构、qcow2 摘要及 `virsh --connect qemu:///system capabilities`，要求 `virsh` / `qemu-img`；不要求 Firecracker binary。组合 VM Compose overlay 本身仍同时启用 Firecracker，因此使用该 overlay 时仍须按其配置提供 binary 挂载。ETW 安装包和 guest 初始化能力需在支持的 Sysbox 镜像上另行验证；ETW 目前仅 guest 离线收集，蓝队规范观测工作区尚未接入这些 Windows 数据。
 
-## 赛题上传大小
+## 限制与私有赛题
+
+### 上传大小
 
 `POST /v1/scenarios` 默认接受最多 64 MiB（67,108,864 字节）的完整 JSON 请求体，包含 Base64 编码和空白，超限返回 413。Base64 通常增加约三分之一体积，因此原始文件总量应小于约 48 MiB，并为 JSON 元数据预留空间。Web Nginx 对该精确路径使用 `64m`；其他 API 路径保持原有上限。更新限制需要同时发布 Web 与后端镜像，仅重启旧镜像不会改变限制。
 
-## 本地私有赛题的资源清单
+### 私有资源清单
 
 未提交的私有赛题可以在忽略入库的 `scripts/scenario-requirements.local.json`
 中补充资源预检条目，结构与公开清单一致。补充清单只允许增加公开清单中不存在的
