@@ -125,6 +125,7 @@ services:
         condition: service_healthy
     environment:
       SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
+      SYSFIELD_OBSERVATION_EXPECTED: ${SYSFIELD_OBSERVATION_EXPECTED:-true}
       SYSFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
       SYSFIELD_WG_CONTROL_TOKEN: ${SYSFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
       # 容器内 postgres 的 DNS 名就是服务名 "postgres"

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card";
 
 interface ObservationHealth {
+  enabled: boolean;
   source_ready: boolean;
   source_reason?: string;
   source_checked_at?: string;
@@ -28,6 +29,9 @@ interface ObservationHealth {
   compression_failed: number;
   catalog_sealed: number;
   catalog_compressed: number;
+}
+function observationInterval(data: ObservationHealth | undefined) {
+  return data?.enabled === false ? 0 : 15000;
 }
 function bytes(value: number) {
   if (value < 1024 ** 2) return `${Math.round(value / 1024)} KiB`;
@@ -48,7 +52,7 @@ export function PlatformOverviewPage() {
   const observation = useResource(
     "platform-observation-health",
     () => adminApi.get<ObservationHealth>("/v1/platform/observation-health"),
-    15000,
+    observationInterval,
   );
   const campaigns = useResource("platform-dashboard-campaigns", () =>
     adminApi.get<CampaignList>("/v1/campaigns"),
@@ -89,100 +93,127 @@ export function PlatformOverviewPage() {
           ))}
         </div>
       </ResourceState>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          健康数据最后获取：
-          {observation.updated
-            ? fmtTime(new Date(observation.updated).toISOString())
-            : "尚未成功获取"}
-          （每 15 秒刷新）
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={observation.refreshing}
-          onClick={observation.refresh}
-        >
-          刷新观测健康
-        </Button>
-      </div>
-      <ResourceState resource={observation}>
-        {observation.data && (
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-4">
-              <div>
-                <CardTitle>观测归档</CardTitle>
-                <CardDescription>
-                  采集源、容量和本地压缩维护状态
-                </CardDescription>
-              </div>
-              <Badge
-                variant={
-                  observation.data.source_ready &&
-                  !observation.data.seal_failed &&
-                  observation.data.compression_failed === 0
-                    ? "secondary"
-                    : "destructive"
-                }
-              >
-                {healthLabel(observation.data)}
-              </Badge>
-            </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <p className="text-xs text-muted-foreground">归档占用 / 配额</p>
-                <strong>
-                  {bytes(observation.data.archive_bytes)} /{" "}
-                  {bytes(observation.data.archive_quota_bytes)}
-                </strong>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">文件系统可用</p>
-                <strong>
-                  {bytes(observation.data.filesystem_available_bytes)}
-                </strong>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">压缩任务</p>
-                <strong>
-                  {observation.data.compression_queued} 排队 ·{" "}
-                  {observation.data.compression_leased} 执行
-                </strong>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">封存段 / 压缩段</p>
-                <strong>
-                  {observation.data.catalog_sealed} /{" "}
-                  {observation.data.catalog_compressed}
-                </strong>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">封存失败</p>
-                <strong>{observation.data.seal_failed ? "有" : "无"}</strong>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">压缩失败</p>
-                <strong>{observation.data.compression_failed}</strong>
-              </div>
-            </CardContent>
-            <p className="px-6 pb-2 text-xs text-muted-foreground">
-              采集源检查时间：{fmtTime(observation.data.source_checked_at)}
+      {observation.data?.enabled === false ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>观测归档</CardTitle>
+            <CardDescription>本实例未启用观测采集</CardDescription>
+          </CardHeader>
+        </Card>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              健康数据最后获取：
+              {observation.updated
+                ? fmtTime(new Date(observation.updated).toISOString())
+                : "尚未成功获取"}
+              （每 15 秒刷新）
             </p>
-            <p className="px-6 pb-4 text-sm">
-              {observation.data.time_to_full_seconds != null &&
-              Number.isFinite(observation.data.time_to_full_seconds) &&
-              observation.data.time_to_full_seconds >= 0
-                ? `预计剩余 ${Math.ceil(observation.data.time_to_full_seconds / 60)} 分钟达到容量上限（按当前写入速率估算）`
-                : "容量耗尽时间暂无可靠估算"}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={observation.refreshing}
+              onClick={observation.refresh}
+            >
+              刷新观测健康
+            </Button>
+          </div>
+          {observation.error && (
+            <p role="status" className="text-sm text-destructive">
+              观测采集已启用，但健康查询失败。
+              {observation.updated
+                ? "下方保留最后一次成功获取的数据。"
+                : "尚未成功获取健康数据。"}
             </p>
-            {observation.data.source_reason && (
-              <p className="px-6 pb-4 text-xs text-muted-foreground">
-                状态原因：{observation.data.source_reason}
-              </p>
+          )}
+          <ResourceState resource={observation}>
+            {observation.data && (
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between gap-4">
+                  <div>
+                    <CardTitle>观测归档</CardTitle>
+                    <CardDescription>
+                      采集源、容量和本地压缩维护状态
+                    </CardDescription>
+                  </div>
+                  <Badge
+                    variant={
+                      observation.data.source_ready &&
+                      !observation.data.seal_failed &&
+                      observation.data.compression_failed === 0
+                        ? "secondary"
+                        : "destructive"
+                    }
+                  >
+                    {healthLabel(observation.data)}
+                  </Badge>
+                </CardHeader>
+                <CardContent className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      归档占用 / 配额
+                    </p>
+                    <strong>
+                      {bytes(observation.data.archive_bytes)} /{" "}
+                      {bytes(observation.data.archive_quota_bytes)}
+                    </strong>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      文件系统可用
+                    </p>
+                    <strong>
+                      {bytes(observation.data.filesystem_available_bytes)}
+                    </strong>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">压缩任务</p>
+                    <strong>
+                      {observation.data.compression_queued} 排队 ·{" "}
+                      {observation.data.compression_leased} 执行
+                    </strong>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      封存段 / 压缩段
+                    </p>
+                    <strong>
+                      {observation.data.catalog_sealed} /{" "}
+                      {observation.data.catalog_compressed}
+                    </strong>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">封存失败</p>
+                    <strong>
+                      {observation.data.seal_failed ? "有" : "无"}
+                    </strong>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">压缩失败</p>
+                    <strong>{observation.data.compression_failed}</strong>
+                  </div>
+                </CardContent>
+                <p className="px-6 pb-2 text-xs text-muted-foreground">
+                  采集源检查时间：{fmtTime(observation.data.source_checked_at)}
+                </p>
+                <p className="px-6 pb-4 text-sm">
+                  {observation.data.time_to_full_seconds != null &&
+                  Number.isFinite(observation.data.time_to_full_seconds) &&
+                  observation.data.time_to_full_seconds >= 0
+                    ? `预计剩余 ${Math.ceil(observation.data.time_to_full_seconds / 60)} 分钟达到容量上限（按当前写入速率估算）`
+                    : "容量耗尽时间暂无可靠估算"}
+                </p>
+                {observation.data.source_reason && (
+                  <p className="px-6 pb-4 text-xs text-muted-foreground">
+                    状态原因：{observation.data.source_reason}
+                  </p>
+                )}
+              </Card>
             )}
-          </Card>
-        )}
-      </ResourceState>
+          </ResourceState>
+        </>
+      )}
       <ResourceState resource={campaigns}>
         <div className="grid gap-4 sm:grid-cols-3">
           {[

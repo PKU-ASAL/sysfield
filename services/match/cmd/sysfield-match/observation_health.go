@@ -7,6 +7,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/httpapi"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -14,7 +15,10 @@ import (
 func observationHealth(pool *pgxpool.Pool, sourceURL string) func(context.Context) (httpapi.ObservationHealth, error) {
 	client := &http.Client{Timeout: 2 * time.Second}
 	return func(ctx context.Context) (httpapi.ObservationHealth, error) {
-		var out httpapi.ObservationHealth
+		out := httpapi.ObservationHealth{Enabled: os.Getenv("SYSFIELD_OBSERVATION_EXPECTED") != "false"}
+		if !out.Enabled {
+			return out, nil
+		}
 		if strings.TrimSpace(sourceURL) == "" {
 			return out, errors.New("source health URL unavailable")
 		}
