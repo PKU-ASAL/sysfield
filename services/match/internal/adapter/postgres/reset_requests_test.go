@@ -303,3 +303,19 @@ func TestResetRejectionsHaveSpecificReasons(t *testing.T) {
 		})
 	}
 }
+
+func TestResetRejectsWhileAssignmentIsSuspending(t *testing.T) {
+	pool, f, _, red, _ := resetFixture(t, "offensive", 1, 0)
+	ctx := t.Context()
+	s := postgres.NewAssignmentRepository(pool)
+	// A switch-back can make the assignment active again before its previous
+	// teardown is confirmed. Reset must report that window instead of creating
+	// a request that can never pass the suspend barrier.
+	_, err := pool.Exec(ctx, `UPDATE assignments SET active=true,suspend_pending=true WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = s.Admit(ctx, f.AssignmentID, "suspending", "wait for cleanup", red)
+	require.ErrorIs(t, err, reset.ErrSuspending)
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM reset_requests WHERE assignment_id=$1`, f.AssignmentID).Scan(&count))
+	require.Zero(t, count)
+}

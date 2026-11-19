@@ -144,10 +144,10 @@ func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return reset.Request{}, err
 	}
+	if suspending {
+		return reset.Request{}, reset.ErrSuspending
+	}
 	if !active {
-		if suspending {
-			return reset.Request{}, reset.ErrSuspending
-		}
 		return reset.Request{}, reset.ErrInactive
 	}
 	if err = requireRelease(ctx, tx, id); err != nil {
