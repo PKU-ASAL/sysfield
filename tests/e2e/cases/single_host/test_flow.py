@@ -90,9 +90,9 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
     assert wrong["status"] == "incorrect"
 
     # Scoreboard: team-a scored; team-b (no solve) is absent or lower.
-    row_a = scoreboard_row(admin, flow.campaign_id, "team-a")
+    row_a = scoreboard_row(admin, flow.campaign_id, team_a_id)
     assert row_a is not None and row_a["score"] == 300
-    row_b = scoreboard_row(admin, flow.campaign_id, "team-b")
+    row_b = scoreboard_row(admin, flow.campaign_id, team_b["team_id"])
     assert row_b is None or row_b["score"] < row_a["score"]
 
     # History: team-a's cumulative series reaches its awarded score.

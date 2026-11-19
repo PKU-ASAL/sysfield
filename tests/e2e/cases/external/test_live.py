@@ -62,8 +62,8 @@ def test_live_competition_flow(request) -> None:
         )
     assert wrong["status"] == "incorrect"
 
-    row_a = scoreboard_row(admin, flow.campaign_id, "team-a")
-    row_b = scoreboard_row(admin, flow.campaign_id, "team-b")
+    row_a = scoreboard_row(admin, flow.campaign_id, team_a["team_id"])
+    row_b = scoreboard_row(admin, flow.campaign_id, team_b["team_id"])
     assert row_a is not None and row_a["score"] > 0
     assert row_b is None or row_b["score"] < row_a["score"]
 
