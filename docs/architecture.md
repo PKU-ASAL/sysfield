@@ -41,8 +41,8 @@ sysfield-match 是单实例比赛控制面：它决定一场比赛应该有哪�
 2. **放置**：控制面在第一次 apply 前选定 worker，写入 `runtime_placements`。此后该拓扑的所有操作只发往这台 worker；不迁移、不拆分。见[多宿主运行](distributed-runtime.md)。
 3. **收敛**：控制面把不可变 revision、拓扑、幂等键、截止时间和输入摘要交给 Sysbox 的 Apply；未知受理时只重用原 key。Run 以终态、错误类别和清理回执结束。
 4. **就绪与访问**：环境 ready 之后才发放接入；切换 Assignment 时原子更新活跃槽位、撤销旧租约、使旧接入包失效，数据面注销异步完成。
-5. **证据**：Tetragon 是规范归档的唯一 writer；蓝队和观察者按当前 Assignment/generation 授权读取与导出。见[观测与存储](observation.md)与[证据导出](evidence-export.md)。
-6. **释放**：销毁、暂停、重置与归档先写持久 journal，再由 Sysbox 执行。只有“Run 完成 + 权威库存为空”证明释放；失败按意图层重试，诊断见[卡住处置合同](stuck-handling.md)。
+5. **证据**：Tetragon 是规范归档的唯一 writer；蓝队和观察者按当前 Assignment/generation 授权读取与导出。见[观测与证据](observation.md)。
+6. **释放**：销毁、暂停、重置与归档先写持久 journal，再由 Sysbox 执行。只有“Run 完成 + 权威库存为空”证明释放；失败按意图层重试，诊断见[卡住处置合同](operations.md#卡住处置合同)。
 
 ## 4. 部署拓扑与规模
 
@@ -74,7 +74,7 @@ sysfield-match 是单实例比赛控制面：它决定一场比赛应该有哪�
 | 建赛、生命周期、赛题顺序与切换 | [比赛运行](campaign.md) |
 | 计分、审计、队伍进度 | [计分与审计](scoring-and-audit.md) |
 | 环境放置、worker、网关、子网库存 | [多宿主运行](distributed-runtime.md) |
-| 诊断、预算与人工收尾 | [卡住处置合同](stuck-handling.md) |
-| 观测、归档、导出 | [观测与存储](observation.md)、[证据导出](evidence-export.md) |
+| 诊断、预算与人工收尾 | [卡住处置合同](operations.md#卡住处置合同) |
+| 观测、归档、导出 | [观测与证据](observation.md) |
 | 部署、升级与命名迁移 | [部署与配置](deployment.md) |
 | 验证分层、套件与事故回归 | [测试与验收](testing.md)、[E2E 测试地图](../tests/e2e/README.md)、[事故记录](incidents/README.md) |

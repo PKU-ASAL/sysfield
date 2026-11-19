@@ -107,7 +107,7 @@
 
 **Run 创建前的准入拒绝不是 Run 失败。** worker 可以因为容量、心跳、调度状态拒绝提交；此时没有 Run、没有效果、也没有 payload 冲突。消费端保持同一个不可变请求并重试，不进入重建或人工处置。只有同一幂等 key 绑定了不同请求，才是 payload 冲突。
 
-时间预算、诊断值与人工动作的完整表格见[卡住处置合同](stuck-handling.md)；本文只规定归属：执行授权的租约由 Sysbox 承担，apply 截止由 sysfield 选择、Sysbox 执行，清理退避属于 sysfield 的意图层。
+时间预算、诊断值与人工动作的完整表格见[卡住处置合同](operations.md#卡住处置合同)；本文只规定归属：执行授权的租约由 Sysbox 承担，apply 截止由 sysfield 选择、Sysbox 执行，清理退避属于 sysfield 的意图层。
 
 ## 8. 变更流程
 
