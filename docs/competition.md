@@ -52,6 +52,8 @@ draft → committed → open → closed → archived
 
 环境仍在停止或清理（`suspend_pending=true`）时，重置请求会被拒绝（`reset_suspending`），不会创建一个只能等待失败 suspend 的请求。切换回尚未完成清理的环境也会保留这一状态；应先按运维流程清理旧代，再重置。
 
+正在清理旧代的重置可由管理员**放弃等待**：请求变为 `abandoned`，旧 generation 进入隔离（quarantined），不标记释放，也不再阻塞同队其他 Assignment 的激活；旧代的释放意图继续保留。只有 worker 最终给出释放证据后，隔离才解除。
+
 队伍登录 token 只用于换取可撤销的浏览器会话。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。浏览器写请求使用 HttpOnly 会话、Origin 与 CSRF 校验。
 
 ## 赛题成员关系与历史

@@ -13,18 +13,21 @@ var ErrUnavailable = errors.New("reset: service unavailable")
 var ErrNotFound = errors.New("重置申请不存在")
 
 type Request struct {
-	ID             string    `json:"id"`
-	AssignmentID   string    `json:"assignment_id"`
-	IdempotencyKey string    `json:"idempotency_key"`
-	Status         string    `json:"status"`
-	Reason         string    `json:"reason"`
-	RequesterSeat  string    `json:"requester_seat,omitempty"`
-	ApprovedBy     string    `json:"approved_by,omitempty"`
-	OldGeneration  int       `json:"old_generation"`
-	NewGeneration  *int      `json:"new_generation,omitempty"`
-	Failure        string    `json:"failure,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             string     `json:"id"`
+	AssignmentID   string     `json:"assignment_id"`
+	IdempotencyKey string     `json:"idempotency_key"`
+	Status         string     `json:"status"`
+	Reason         string     `json:"reason"`
+	RequesterSeat  string     `json:"requester_seat,omitempty"`
+	ApprovedBy     string     `json:"approved_by,omitempty"`
+	OldGeneration  int        `json:"old_generation"`
+	NewGeneration  *int       `json:"new_generation,omitempty"`
+	Failure        string     `json:"failure,omitempty"`
+	AbandonedBy    string     `json:"abandoned_by,omitempty"`
+	AbandonReason  string     `json:"abandon_reason,omitempty"`
+	AbandonedAt    *time.Time `json:"abandoned_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 // Admission/decision and generation execution are transactional store operations.
@@ -32,6 +35,7 @@ type Request struct {
 type RequestStore interface {
 	Admit(context.Context, string, string, string, identity.Principal) (Request, error)
 	Decision(context.Context, string, identity.Principal, bool) (Request, error)
+	Abandon(context.Context, string, identity.Principal, string) (Request, error)
 	Request(context.Context, string, identity.Principal) (Request, error)
 	ListRequests(context.Context, string, identity.Principal) ([]Request, error)
 	DueRequests(context.Context) ([]Request, error)
@@ -50,6 +54,12 @@ func (u *UseCase) DecideRequest(ctx context.Context, p identity.Principal, id st
 		return Request{}, ErrUnavailable
 	}
 	return u.requestStore.Decision(ctx, id, p, approve)
+}
+func (u *UseCase) AbandonRequest(ctx context.Context, p identity.Principal, id, reason string) (Request, error) {
+	if u.requestStore == nil {
+		return Request{}, ErrUnavailable
+	}
+	return u.requestStore.Abandon(ctx, id, p, reason)
 }
 func (u *UseCase) GetRequest(ctx context.Context, p identity.Principal, id string) (Request, error) {
 	if u.requestStore == nil {

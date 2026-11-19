@@ -34,6 +34,9 @@ func (f fakeResetStatus) GetRequest(context.Context, identity.Principal, string)
 func (f fakeResetStatus) DecideRequest(context.Context, identity.Principal, string, bool) (appreset.Request, error) {
 	return appreset.Request{}, nil
 }
+func (f fakeResetStatus) AbandonRequest(context.Context, identity.Principal, string, string) (appreset.Request, error) {
+	return appreset.Request{}, nil
+}
 
 type runtimeAssignments struct {
 	assignmentquery.Reader

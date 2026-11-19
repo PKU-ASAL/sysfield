@@ -40,7 +40,7 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 		return nil, activate.ErrUnavailable
 	}
 	var resetting bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN assignment_match_scope m ON m.assignment_id=rr.assignment_id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE red.campaign_id=$1 AND red.team_id=$2 AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID).Scan(&resetting); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests WHERE assignment_id=$1 AND status IN ('pending','running','rebuilding'))`, id).Scan(&resetting); err != nil {
 		return nil, err
 	}
 	if resetting {
@@ -95,6 +95,15 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	}
 	if !found {
 		return nil, campaign.ErrNotFound
+	}
+	var quarantined bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignment_generations g
+ JOIN assignments a ON a.id=g.assignment_id AND a.generation=g.generation
+ WHERE g.assignment_id=$1 AND g.quarantined_at IS NOT NULL AND g.quarantine_cleared_at IS NULL)`, id).Scan(&quarantined); err != nil {
+		return nil, err
+	}
+	if quarantined {
+		return nil, activate.ErrQuarantined
 	}
 	if targetPaused {
 		return nil, activate.ErrUnavailable
@@ -169,6 +178,14 @@ func (r *AssignmentRepository) CompleteSuspend(ctx context.Context, id string, v
 	}
 	if tag.RowsAffected() == 0 {
 		return false, nil
+	}
+	// A previously abandoned reset leaves its generation quarantined until the
+	// worker finally produces release evidence. Clearing that marker does not
+	// imply a reset succeeded; it only allows a later explicit activation/reset.
+	if _, err = tx.Exec(ctx, `UPDATE assignment_generations SET quarantine_cleared_at=now()
+ WHERE assignment_id=$1 AND generation=(SELECT generation FROM assignments WHERE id=$1)
+   AND quarantined_at IS NOT NULL AND quarantine_cleared_at IS NULL`, id); err != nil {
+		return false, err
 	}
 	return true, tx.Commit(ctx)
 }

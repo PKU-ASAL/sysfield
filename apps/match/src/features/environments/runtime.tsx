@@ -69,6 +69,7 @@ const RESET_STATUS: Record<
   succeeded: { label: "已完成", variant: "ok" },
   failed: { label: "失败", variant: "bad" },
   rejected: { label: "已拒绝", variant: "secondary" },
+  abandoned: { label: "已放弃等待（旧代隔离）", variant: "warn" },
 };
 
 // Where the environment lives in the runtime layer: one row per generation
@@ -144,6 +145,11 @@ export default function EnvironmentRuntime({
               <p className="mt-2 text-muted-foreground">
                 旧代清理完成后才会切换 generation。清理失败时到对应 worker
                 按拓扑销毁，控制器下一轮会继续。
+              </p>
+            )}
+            {reset.status === "abandoned" && (
+              <p className="mt-2 text-muted-foreground">
+                已停止等待重置；旧代仍隔离并继续清理，其他题可以继续。清理完成前不会复用旧地址或 flag。
               </p>
             )}
           </div>

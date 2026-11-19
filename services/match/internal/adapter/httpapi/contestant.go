@@ -144,7 +144,7 @@ func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request
 			status = http.StatusUnauthorized
 		case errors.Is(err, identity.ErrForbidden):
 			status = http.StatusForbidden
-		case errors.Is(err, activate.ErrUnavailable):
+		case errors.Is(err, activate.ErrUnavailable), errors.Is(err, activate.ErrQuarantined):
 			status = http.StatusConflict
 		}
 		writeError(w, status, err)
