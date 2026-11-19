@@ -1,0 +1,26 @@
+# Subsystem map
+
+Find the row for the behavior you are changing, read the owning guide, then
+open the source and tests it names. A subsystem may span packages; the guide
+describes the behavior those packages provide together.
+
+| Subsystem | Responsibility | Owning guide | Source | Tests |
+| --- | --- | --- | --- | --- |
+| Campaign lifecycle and enrollment | Campaign states, freezing, team registration, Match/Assignment creation, scenario roster changes, archive | [competition](../competition.md) | `internal/core/campaign`, `internal/app/buildcampaign`, `internal/app/enrollment`, `internal/app/lifecycle`, `internal/app/matches`, `internal/adapter/postgres` | `make e2e-flow`, `e2e-closed-loop`, `e2e-platform-lifecycle`, `office-intranet*` |
+| Assignment runtime and journal | Durable Apply/rebuild/release/suspend, retries, readiness, reset execution, cleanup evidence | [architecture](../architecture.md), [boundaries](../boundaries.md), [distributed-runtime](../distributed-runtime.md) | `internal/app/reconcile`, `internal/app/reset`, `internal/app/environmentcontrol`, `internal/adapter/sysbox`, `internal/adapter/postgres` | `e2e-multihost`, `e2e-multihost-failures`, `e2e-multihost-lifecycle`, `e2e-worker-admission`, `e2e-failure-recovery` |
+| Placement and worker registry | Which worker holds a topology, worker probes, capacity admission feedback, subnet inventory inputs | [distributed-runtime](../distributed-runtime.md) | `internal/core/placement`, `internal/app/placement`, `internal/adapter/sysbox/fleet.go`, `internal/adapter/subnetinventory` | `e2e-multihost`, `e2e-worker-admission`, placement unit tests |
+| Access and WireGuard | Attack access, leases, package delivery, peer revocation, gateway routing | [competition](../competition.md), [architecture](../architecture.md) | `internal/app/access`, `internal/adapter/wireguard`, `cmd/sysfield-access`, `cmd/sysfield-gateway` | `e2e-access`, `e2e-boundaries`, `e2e-multihost-lifecycle` |
+| Observation archive and export | Canonical archive, authorization, committed prefixes, online view, forensic export, restore | [observation](../observation.md) | `internal/app/observationarchive`, `internal/app/observationexport`, `internal/adapter/observation*`, `internal/adapter/observationsource`, `integrations/tetragon`, `cmd/sysfield-observation-*` | `e2e-observability`, `e2e-observation-export`, `e2e-recovery`, export unit tests |
+| Scoring, audit and boards | Submission admission, audit, awards, team progress, A/B boards, policy freezing | [scoring-and-audit](../scoring-and-audit.md) | `internal/core/scoring`, `internal/core/adjustedscoring`, `internal/app/scoring`, `internal/app/adjustedscoring`, `internal/app/submissionquery`, `internal/app/teamprogress`, `internal/adapter/postgres` | `e2e-closed-loop`, `make test-db` B-score HTTP test, `office-intranet*` |
+| Accounts and authentication | Local passwords, OIDC/UAAA, browser sessions, team tokens, invitations, admin credentials | [competition](../competition.md), [deployment](../deployment.md) | `internal/core/identity`, `internal/app/browserauth`, `internal/app/credentials`, `internal/app/admins`, `internal/adapter/authentication`, `internal/adapter/uaaa` | `e2e-flow`, auth unit/contract tests |
+| Scenario authoring and import | Bundle validation, revisions, visibility policy, preflight, release rules | [scenarios](../scenarios.md), [competition](../competition.md) | `internal/core/scenario`, `internal/app/publish`, `internal/app/scenariorelease`, `scripts/scenario*`, `campaigns/scenarios` | `office-intranet*`, `e2e-scenario-release`, scenario script tests |
+| Frontend | Competition UI, auth gates, feature requests, local primitives and theme | [frontend](../frontend.md) | `apps/match/src` | `pnpm --filter @sysfield/match test:browser` |
+| Deployment and worker stack | Compose assets, worker bootstrap, gateway/observation links, env configuration | [deployment](../deployment.md), [distributed-runtime](../distributed-runtime.md) | `deploy/`, `scripts/worker_*`, `scripts/compose.py`, `services/match/cmd` | `e2e-multihost`, `tests/python/test_worker_*`, deployment script tests |
+
+## Maintaining the map
+
+- Add a row for a new subsystem only when it owns a contract or a runtime path
+  that another change can break.
+- Update the row when a source directory, test entry or owning guide changes.
+- Keep each fact in the owning guide; this table only routes.
+- If a change crosses rows, say so in the PR and update every affected guide.
