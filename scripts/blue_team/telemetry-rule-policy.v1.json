@@ -22,7 +22,7 @@
     },
     "network_scan": {
       "severity": "high",
-      "pattern": "(?i)(/dev/tcp|\\b(nmap|masscan|zmap|socat|ncat)\\b|(?:scan|sweep)\\.(py|sh)\\b|python[^\\n]*(socket|connect))"
+      "pattern": "(?i)(/dev/tcp|(?:^|[\\s;/\"'])(nmap|masscan|zmap|socat|ncat)(?:$|[\\s;/\"'])|(?:scan|sweep)\\.(py|sh)\\b|python[^\\n]*(socket|connect))"
     },
     "encoded_staging": {
       "severity": "medium",

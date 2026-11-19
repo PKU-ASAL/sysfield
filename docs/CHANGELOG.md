@@ -4,7 +4,7 @@
 ## 未发布：蓝队扣分链路进入真实闭环回归
 
 - 新增 `e2e-blue-team-scoring`：在真实对抗 Match 上，蓝席用团队级导出凭据读取已提交的 Tetragon 事件，业务蜜罐与四类行为探针经规则、账本、team-scoped 发布器进入 B 榜；验证检查点与整场扣分、A 榜不变、重复发布幂等。
-- 行为规则 `network_scan` 改为按词边界匹配命令名，能识别 `sh -c "nmap ..."` 这类被引号包住的真实命令；此前会漏检。
+- 行为规则 `network_scan` 改为按命令位置匹配，能识别 `sh -c "nmap ..."` 这类被引号包住的真实命令，同时不把 `nmap.log`、`socat-notes.txt` 或 `--nmap` 误报为扫描。
 - `scoreboard_row` 改按稳定的 `team_id` 匹配，不再依赖可编辑的队名后缀。
 
 ## 未发布：编码代理文档体系

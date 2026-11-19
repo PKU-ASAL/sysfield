@@ -92,6 +92,22 @@ def test_quoted_network_scan_and_authorized_keys_are_detected():
     }
 
 
+def test_scan_names_inside_paths_and_flags_are_not_network_scan():
+    events = [
+        {"time": "2026-11-15T00:00:00Z", "process_exec": {"process": process(
+            "/usr/bin/cat", "nmap.log"
+        )}},
+        {"time": "2026-11-15T00:00:01Z", "process_exec": {"process": process(
+            "/usr/bin/tail", "-f socat-notes.txt"
+        )}},
+        {"time": "2026-11-15T00:00:02Z", "process_exec": {"process": process(
+            "/usr/bin/grep", "-- --nmap hosts"
+        )}},
+    ]
+    result = analyze_events_from_events(events)
+    assert result["alerts"] == []
+
+
 def test_dev_tcp_and_authorized_keys_leaf_commands_are_detected():
     events = [
         {"time": "2026-11-15T00:00:00Z", "process_exec": {"process": process(
