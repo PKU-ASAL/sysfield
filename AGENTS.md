@@ -20,6 +20,7 @@ changing a subsystem; update that reference in the same PR.
 | Submissions, audit, A/B boards, scoring policy | [scoring-and-audit](docs/scoring-and-audit.md) |
 | Scenario bundles, visibility, preflight | [scenarios](docs/scenarios.md) |
 | Install, config, upgrade, migration, private inputs | [deployment](docs/deployment.md) |
+| Three-server deployment (1 control plane + 2 Sysbox workers) | [three-server guide](docs/guide/three-server-deployment.md) |
 | Day-2 operations, diagnosis, stuck contract, backup | [operations](docs/operations.md) |
 | Multiple workers, placement, gateways, subnet inventory | [distributed-runtime](docs/distributed-runtime.md) |
 | Observation storage, authorization, export | [observation](docs/observation.md) |

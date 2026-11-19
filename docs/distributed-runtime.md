@@ -1,6 +1,6 @@
 # 多宿主运行与接入
 
-本页集中说明 worker 宿主、环境放置、接入网关、子网库存、跨 worker 观测与释放证据。部署前提见[部署指南](deployment.md)，通用恢复流程见[运维](operations.md)。这些约束不替代目标宿主的实机验收。
+本页集中说明 worker 宿主、环境放置、接入网关、子网库存、跨 worker 观测与释放证据。三台服务器（1 控制平面 + 2 worker）的完整操作顺序见[三机部署](guide/three-server-deployment.md)；部署前提见[部署指南](deployment.md)，通用恢复流程见[运维](operations.md)。这些约束不替代目标宿主的实机验收。
 
 ## 赛题检查与清理证据
 

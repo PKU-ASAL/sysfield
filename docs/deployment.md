@@ -1,5 +1,7 @@
 # 部署与配置
 
+三台服务器（1 台控制平面 + 2 台 Sysbox worker）的准备、登记、导入与开赛顺序见[三机部署](guide/three-server-deployment.md)；本页仍是配置、升级与兼容性的权威说明。
+
 ## 部署目录
 
 仓库把平台运行、可选能力、独立基础设施、工具和测试分开保存。`deploy/compose.yaml`
