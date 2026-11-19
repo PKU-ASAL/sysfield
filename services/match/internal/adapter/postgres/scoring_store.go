@@ -111,8 +111,9 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	if p.SourceCredential != "" {
 		sourceLoginID = string(canary.ComputeDigest(key, canary.Value(p.SourceCredential)))[:24]
 	}
+	var successfulAt *time.Time
 	audit := func(result scoring.Result, foreign string) (scoring.Result, error) {
-		err := tx.QueryRow(ctx, `INSERT INTO flag_submissions(campaign_id,team_id,subject_id,credential_id,assignment_id,match_id,generation,objective_key,input_digest,result,score_delta,foreign_team_id,auth_method,source_login_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, campaignID, teamID, p.SubjectID, p.TokenID, assignmentID, matchID, generation, flag, string(canary.ComputeDigest(key, canary.Value(value))), result.Status, result.ScoreDelta, foreign, p.AuthMethod, sourceLoginID).Scan(&result.SubmissionID)
+		err := tx.QueryRow(ctx, `INSERT INTO flag_submissions(campaign_id,team_id,subject_id,credential_id,assignment_id,match_id,generation,objective_key,input_digest,result,score_delta,foreign_team_id,auth_method,source_login_id,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15::timestamptz,now())) RETURNING id`, campaignID, teamID, p.SubjectID, p.TokenID, assignmentID, matchID, generation, flag, string(canary.ComputeDigest(key, canary.Value(value))), result.Status, result.ScoreDelta, foreign, p.AuthMethod, sourceLoginID, successfulAt).Scan(&result.SubmissionID)
 		if err != nil {
 			return scoring.Result{}, err
 		}
@@ -213,6 +214,7 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	if tag.RowsAffected() == 0 {
 		return scoring.Result{}, errors.New("award conflict after objective accounting")
 	}
+	successfulAt = &awardTime
 	return audit(scoring.Result{Status: "correct", ScoreDelta: points, AwardedScore: points}, "")
 }
 

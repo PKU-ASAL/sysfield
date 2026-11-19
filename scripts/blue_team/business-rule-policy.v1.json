@@ -18,8 +18,11 @@
       "(?i)\\bsqlmap\\b"
     ]
   },
-  "validation_exclusions": [
-    "cf_observe_validation",
-    "CyberField-Logging-Validation"
-  ]
+  "honeypot": {
+    "episode_idle_seconds": 900,
+    "ignore_sources": ["127.0.0.1", "::1", "localhost"],
+    "application_accounts": {
+      "blogdb": ["drupal"]
+    }
+  }
 }

@@ -49,7 +49,12 @@ services:
       - ${BLUE_SETTLE_DELAY:-60}
     environment:
       SYSFIELD_OBSERVATION_EXPORT_TOKEN: ${SYSFIELD_OBSERVATION_EXPORT_TOKEN:?set scoped observations:export token}
+      BLUE_SUBMISSION_STATE: ${BLUE_SUBMISSION_STATE:-}
+      BLUE_SUBMISSION_TEAM_ID: ${BLUE_SUBMISSION_TEAM_ID:-}
+      BLUE_BUSINESS_LOG: ${BLUE_BUSINESS_LOG:-}
     volumes:
+      - ${BLUE_SUBMISSION_STATE_DIR:-blue-penalty-state}:/data/submissions:ro
+      - ${BLUE_BUSINESS_EXPORT_DIR:-blue-penalty-state}:/data/business:ro
       - blue-penalty-state:/data/blue
       - blue-penalty-exports:/data/exports
       - ${BLUE_CHECKPOINT_SCORES_FILE:?set checkpoint score map}:/data/blue/checkpoint-scores.json:ro

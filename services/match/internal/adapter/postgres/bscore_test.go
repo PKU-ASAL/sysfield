@@ -448,9 +448,20 @@ func TestBScoreObjectiveUpdateThroughHTTP(t *testing.T) {
 	var snapshot bscore.Snapshot
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&snapshot))
 	require.Len(t, snapshot.Standings, 1)
+	require.Equal(t, f.TeamID, snapshot.Standings[0].TeamID)
+	require.EqualValues(t, 200, snapshot.Standings[0].Base)
 	require.EqualValues(t, 170, snapshot.Standings[0].Score)
 	require.Len(t, snapshot.Targets, 1)
-	require.Len(t, snapshot.Targets[0].Awards, 2)
+	target := snapshot.Targets[0]
+	require.EqualValues(t, 1, target.Applied)
+	require.Equal(t, 1000, target.AppliedBPS)
+	require.Len(t, target.Adjustments, 1)
+	adjustment := target.Adjustments[0]
+	require.Equal(t, "second", adjustment.ObjectiveKey)
+	require.EqualValues(t, 1, adjustment.Applied)
+	require.Equal(t, "current", adjustment.Status)
+	require.Equal(t, 2000, adjustment.AppliedBPS)
+	require.Len(t, target.Awards, 2)
 	for _, award := range snapshot.Targets[0].Awards {
 		if award.Objective == "first" {
 			require.Equal(t, 1000, award.AppliedBPS)

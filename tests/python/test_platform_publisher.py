@@ -56,7 +56,7 @@ def make_ledger():
     ledger = new_ledger("campaign", "team")
     ledger, _ = apply_window(
         ledger,
-        alerts=[alert(i) for i in range(101)],
+        alerts=[alert(i) for i in range(3)],
         window_id="scan:1",
         scope="checkpoint",
         checkpoint_id="flag-1",
@@ -155,8 +155,8 @@ def publish_stacked(tmp_path, *, final_only=False):
 
 def test_flag_business_deduction_stacks_with_environment_behavior(tmp_path):
     posts = publish_stacked(tmp_path)
-    # 1 - (1 - 5%) * (1 - 5%) = 9.75%
-    assert posts["flag-1"]["deduction_basis_points"] == 975
+    # 1 - (1 - 10%) * (1 - 5%) = 14.5%
+    assert posts["flag-1"]["deduction_basis_points"] == 1450
     # A checkpoint with 0% business must still carry the behavior deduction.
     assert posts["flag-2"]["deduction_basis_points"] == 500
     assert posts["<env>"]["deduction_basis_points"] == 500
@@ -164,7 +164,7 @@ def test_flag_business_deduction_stacks_with_environment_behavior(tmp_path):
 
 def test_behavior_is_not_stacked_before_final_when_final_only(tmp_path):
     posts = publish_stacked(tmp_path, final_only=True)
-    assert posts["flag-1"]["deduction_basis_points"] == 500
+    assert posts["flag-1"]["deduction_basis_points"] == 1000
     assert posts["flag-2"]["deduction_basis_points"] == 0
     assert "<env>" not in posts
 
@@ -498,6 +498,7 @@ def test_l5_honeypot_and_behavior_replay_through_publisher(tmp_path):
     business_records = [
         {"time": timestamp, "alert_type": "honeypot", "event_id": "mapped", "checkpoint_id": "demo-decoy"},
         {"time": timestamp, "alert_type": "honeypot", "event_id": "unmapped"},
+        {"time": timestamp, "alert_type": "scan", "event_id": "below-threshold", "checkpoint_id": "demo-portal"},
     ]
     # The detector groups repeated hits by rule, container and window. Use four
     # distinct groups to reach the first behavior threshold (4 high × 3).
@@ -512,27 +513,42 @@ def test_l5_honeypot_and_behavior_replay_through_publisher(tmp_path):
         path.write_text("".join(json.dumps(row) + "\n" for row in records))
     store = PenaltyStore(tmp_path / "ledger.json")
     options = dict(business_logs=[business], telemetry_events=[telemetry],
-                   checkpoint_scores={"demo-decoy": 300}, competition_base_score=1400,
+                   checkpoint_scores={"demo-decoy": 300, "demo-portal": 100}, competition_base_score=1400,
                    unattributed_output=quarantine)
     run_once(store, "campaign", "team", **options)
     ledger = store.export()
-    assert set(ledger["checkpoints"]) == {"demo-decoy"}
+    assert set(ledger["checkpoints"]) == {"demo-decoy", "demo-portal"}
     assert "unmapped" in quarantine.read_text()
     assert ledger["checkpoints"]["demo-decoy"]["penalty_ratio"] == 0.10
+    assert ledger["checkpoints"]["demo-portal"]["penalty_ratio"] == 0
     assert ledger["competition"]["penalty_ratio"] == 0.05
-    run_once(store, "campaign", "team", **options)
-    assert store.export()["version"] == ledger["version"]
 
     page = target_page(target_row(objectives=["portal-flag", "office-flag", "prod-flag", "core-flag"]))
-    transport = ScopedTransport([page, page], ledger=ledger)
-    mapping = {("checkpoint", "demo-decoy"): TargetBinding(
-        "demo-decoy", "checkpoint", "a-1", "old-revision", 2, "office-flag",
-    )}
-    publisher = scoped_publisher(tmp_path, transport, target_map=mapping)
-    assert publisher.publish_once()["errors"] == []
-    assert {payload.get("objective_key", "environment"): payload["deduction_basis_points"]
-            for payload in transport.posts} == {"office-flag": 1450, "environment": 500}
-    assert publisher.publish_once()["submitted"] == []
+    transport = ScopedTransport([page], ledger=ledger)
+    mapping = {
+        ("checkpoint", "demo-decoy"): TargetBinding(
+            "demo-decoy", "checkpoint", "a-1", "old-revision", 2, "office-flag",
+        ),
+        ("checkpoint", "demo-portal"): TargetBinding(
+            "demo-portal", "checkpoint", "a-1", "old-revision", 2, "portal-flag",
+        ),
+    }
+    first = scoped_publisher(tmp_path, transport, target_map=mapping).publish_once()
+    assert first["errors"] == []
+    expected_targets = {"checkpoint:demo-decoy", "checkpoint:demo-portal", "competition:a-1"}
+    assert submitted_keys(first) == expected_targets
+    assert len(transport.posts) == len(expected_targets)
+    assert {payload.get("objective_key"): payload["deduction_basis_points"]
+            for payload in transport.posts} == {"office-flag": 1450, "portal-flag": 500, None: 500}
+
+    run_once(store, "campaign", "team", **options)
+    replay = ScopedTransport([page], ledger=store.export())
+    second = scoped_publisher(tmp_path, replay, target_map=mapping).publish_once()
+    assert second["ledger_version"] == first["ledger_version"] == ledger["version"]
+    assert second["errors"] == []
+    assert second["submitted"] == []
+    assert set(second["unchanged"]) == expected_targets
+    assert replay.posts == []
 
 
 def test_publisher_reasons_stay_stable_within_a_penalty_tier(tmp_path):
