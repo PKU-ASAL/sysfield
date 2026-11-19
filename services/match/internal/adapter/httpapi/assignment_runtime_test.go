@@ -11,9 +11,29 @@ import (
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/assignmentquery"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	appreset "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/stretchr/testify/require"
 )
+
+type fakeResetStatus struct {
+	requests []appreset.Request
+	err      error
+}
+
+func (f fakeResetStatus) ListRequests(context.Context, identity.Principal, string) ([]appreset.Request, error) {
+	return f.requests, f.err
+}
+func (f fakeResetStatus) Submit(context.Context, identity.Principal, string, string, string) (appreset.Request, error) {
+	return appreset.Request{}, nil
+}
+func (f fakeResetStatus) GetRequest(context.Context, identity.Principal, string) (appreset.Request, error) {
+	return appreset.Request{}, nil
+}
+func (f fakeResetStatus) DecideRequest(context.Context, identity.Principal, string, bool) (appreset.Request, error) {
+	return appreset.Request{}, nil
+}
 
 type runtimeAssignments struct {
 	assignmentquery.Reader
@@ -64,11 +84,18 @@ func TestRuntimeViewTellsAnOperatorWhereAStuckEnvironmentIs(t *testing.T) {
 		latest: map[string]reconcile.RuntimeOperation{g0: {Topology: g0, Generation: 0, Intent: reconcile.RuntimeIntentSuspend,
 			Status: reconcile.RuntimeStatusFailed, ExternalRef: "op-9", LastError: "lease_expired", Attempts: 4, OperationKey: "suspend:assign-1:0:2",
 			InputDigest: "must-not-leave-the-server"}},
-	}}
+	}, resetter: fakeResetStatus{requests: []appreset.Request{{
+		ID: "reset-1", Status: "running", OldGeneration: 0,
+		CreatedAt: time.Unix(1700000000, 0).UTC(), UpdatedAt: time.Unix(1700000100, 0).UTC(),
+	}}}}
 	code, body := runtimeRequest(t, s)
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "assign-1", body["assignment_id"])
 	require.Equal(t, float64(1), body["generation"])
+	reset := body["reset"].(map[string]any)
+	require.Equal(t, "reset-1", reset["id"])
+	require.Equal(t, "running", reset["status"])
+	require.Equal(t, float64(0), reset["old_generation"])
 	generations := body["generations"].([]any)
 	require.Len(t, generations, 2)
 

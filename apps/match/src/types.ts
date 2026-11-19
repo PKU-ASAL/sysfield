@@ -116,6 +116,15 @@ export type RuntimeDiagnosis =
 export interface AssignmentRuntime {
   assignment_id: string;
   generation: number;
+  reset?: {
+    id: string;
+    status: string;
+    old_generation: number;
+    new_generation?: number;
+    failure?: string;
+    created_at: string;
+    updated_at: string;
+  };
   generations: {
     generation: number;
     topology: string;

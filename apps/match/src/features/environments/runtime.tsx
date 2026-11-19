@@ -58,6 +58,19 @@ const INTENT: Record<string, string> = {
   archive: "归档",
 };
 
+const RESET_STATUS: Record<
+  string,
+  { label: string; variant: "secondary" | "info" | "warn" | "bad" | "ok" }
+> = {
+  awaiting_approval: { label: "等待审批", variant: "warn" },
+  pending: { label: "等待执行", variant: "info" },
+  running: { label: "清理旧代", variant: "info" },
+  rebuilding: { label: "启动新代", variant: "info" },
+  succeeded: { label: "已完成", variant: "ok" },
+  failed: { label: "失败", variant: "bad" },
+  rejected: { label: "已拒绝", variant: "secondary" },
+};
+
 // Where the environment lives in the runtime layer: one row per generation
 // with the topology name the worker knows it by, the worker, and the newest
 // journal row. A reset or cleanup that does not advance is explained by the
@@ -85,6 +98,8 @@ export default function EnvironmentRuntime({
   );
   const generations = resource.data?.generations ?? [];
   const attention = generations.filter((g) => g.diagnosis === "needs_recovery");
+  const reset = resource.data?.reset;
+  const resetStatus = reset ? RESET_STATUS[reset.status] : undefined;
   return (
     <Card role="region" aria-label="运行位置">
       <CardHeader>
@@ -106,6 +121,33 @@ export default function EnvironmentRuntime({
             </AlertDescription>
           </Alert>
         ))}
+        {reset && (
+          <div className="rounded-md border p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">最近重置</span>
+              <Badge variant={resetStatus?.variant ?? "secondary"}>
+                {resetStatus?.label ?? reset.status}
+              </Badge>
+              <span className="text-muted-foreground">
+                第 {reset.old_generation} 代
+                {reset.new_generation !== undefined
+                  ? ` → 第 ${reset.new_generation} 代`
+                  : ""}
+              </span>
+            </div>
+            {reset.failure && (
+              <p role="alert" className="mt-2 text-destructive">
+                {reset.failure}
+              </p>
+            )}
+            {(reset.status === "running" || reset.status === "rebuilding") && (
+              <p className="mt-2 text-muted-foreground">
+                旧代清理完成后才会切换 generation。清理失败时到对应 worker
+                按拓扑销毁，控制器下一轮会继续。
+              </p>
+            )}
+          </div>
+        )}
         {resource.error ? (
           <p role="alert" className="text-destructive">
             运行日志暂不可用，请稍后重试。
