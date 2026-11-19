@@ -54,15 +54,16 @@ SYSFIELD_WG_ENDPOINT=<参赛者可达的本机地址>:39820
 SYSFIELD_WG_LISTEN_ADDR=<本机管理地址>:39881
 SYSFIELD_INVENTORY_HOST_ADDR=<本机管理地址>
 
-# 观测源与观测链路（observe profile，默认启用）
+# 观测源与观测链路（observe profile；worker 默认 access observe）
+PROFILES=access observe
 SYSFIELD_TETRAGON_IMAGE=<固定版本的观测源镜像>
 SYSFIELD_OBS_VOLUME_ID=<本机观测盘的卷标识>
-SYSFIELD_OBSERVATION_LINK_TOKEN=<本 worker 专用，至少 32 字符>
+SYSFIELD_OBSERVATION_LINK_TOKEN=<本 worker 专用，至少 32 字符；与控制面条目一致>
 SYSFIELD_OBSERVATION_LINK_HOST_ADDR=<本机管理地址>
 SYSFIELD_OBSERVATION_INGEST_URL=http://<控制面管理地址>:39882/internal/observation-ingest
 ```
 
-worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值：它能创建和销毁拓扑，不能出现在参赛者可达的地址上。Sysbox 状态库只监听本机回环。专用观测盘的要求与单机相同，见[观测存储](observation.md#观测磁盘安全门槛)；不需要观测的 worker 设 `PROFILES=`。
+worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值：它能创建和销毁拓扑，不能出现在参赛者可达的地址上。Sysbox 状态库只监听本机回环。专用观测盘的要求与单机相同，见[观测存储](observation.md#观测磁盘安全门槛)；不需要观测的 worker 设 `PROFILES=access`。
 
 `SYSFIELD_NODE_ROLE=worker` 只决定 `./sysfield sysbox …` 与 `scripts/compose.py` 使用 [worker 栈](../deploy/worker/compose.yaml)；Sysbox 的初始化步骤与单机完全相同。
 
@@ -77,19 +78,20 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
    python3 scripts/compose.py --env-file worker.env -- up -d
    ```
 
-2. 控制面：在私有环境文件中登记每个 worker，然后启动或更新 `api` 与 `gateway`。四项设置使用同一个 worker 名作为键。
+2. 控制面：在私有环境文件中登记每个 worker，然后启动或更新 `api` 与 `gateway`。三个按名字索引的清单使用同一个 worker 名作为键，且必须等于该 worker 的 `SYSBOX_AGENT_ID`；子网库存是地址数组。
 
    ```dotenv
-   PROFILES=observe
+   # 纯控制面不运行本机 Sysbox，也不运行本机观测源
+   PROFILES=
    SYSFIELD_SYSBOX_WORKERS_JSON={"worker-01":{"url":"http://<worker 管理地址>:39876","token":"<该 worker 的 SYSBOX_API_TOKEN>"}}
    SYSFIELD_GATEWAYS_JSON={"worker-01":{"id":"gateway-worker-01","url":"http://<worker 管理地址>:39881","control_token":"<该 worker 的控制令牌>"}}
    SYSFIELD_SUBNET_INVENTORY_URLS=["http://<worker 管理地址>:39892/network-subnets"]
    SYSFIELD_OBSERVATION_WORKERS_JSON={"worker-01":{"url":"http://<worker 管理地址>:39883","token":"<该 worker 的 SYSFIELD_OBSERVATION_LINK_TOKEN>"}}
    ```
 
-   `PROFILES` 不含 `access` 时，控制面不是执行宿主，不运行 Sysbox 和接入网关。控制面自己也要承载环境时保留 `access`，并把本机的 Sysbox 作为一个 worker 写进清单。
+   `PROFILES` 不含 `access` 时，控制面不是执行宿主，不运行 Sysbox 和接入网关；不含 `observe` 时不运行本机 Tetragon 与 `observation-consumer`。`gateway`、`loki`、`grafana` 不受 profile 控制，仍会启动；worker 的观测经 `gateway` 写入口进入控制面在线视图。控制面自己也要承载环境时保留 `access observe`，并把本机的 Sysbox 作为一个 worker 写进清单。
 
-控制面启动时逐个核对清单里每个 worker 的 Sysbox 能力，任一不满足即拒绝启动。给运行中的实例追加 worker：先在新 worker 上完成第 1 步，再更新清单并重启 `api`，然后重新导入赛题（见下）。
+控制面启动时逐个核对清单里每个 worker 的 Sysbox 能力，任一不满足即拒绝启动。没有 worker 主动注册或发现流程：`sysbox enroll` 只注册 worker 本机的 Sysbox 身份，加入控制面就是上述静态登记。给运行中的实例追加 worker：先在新 worker 上完成第 1 步，再更新清单并重启 `api`，然后重新导入赛题（见下）。
 
 ### 环境如何分配到 worker
 

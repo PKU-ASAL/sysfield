@@ -68,6 +68,8 @@ chmod 600 .env
 
 **服务组：**`access` 启用接入与本地执行 agent；`observe` 启用观测源及消费者；`archive` 额外启用本地压缩。压缩保留原始证据，不自动释放源配额。无观测的开发环境可设 `PROFILES=access`，显式空值只启用基础服务；减少配置不会自动停止已运行的其他服务组。
 
+多 worker 形态下，纯控制面把 `PROFILES` 设为空：它不运行本机 Sysbox，也不运行本机 Tetragon；`gateway`、`loki`、`grafana` 不受 profile 控制，仍然启动。`observe` 在每台 worker 上启用，观测盘、链路令牌和控制面登记见[三机部署](guide/three-server-deployment.md#34-启用观测服务)与[跨 worker 观测](distributed-runtime.md#跨-worker-观测)。
+
 修改配置后运行 `make config-check`。
 
 Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据；旧实例转换与卷映射见[命名与兼容性](#命名与迁移)。
