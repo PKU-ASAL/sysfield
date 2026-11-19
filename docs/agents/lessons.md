@@ -1,0 +1,135 @@
+# Lessons from merged work
+
+Each entry is a rule extracted from a real bug, incident or review that was
+missed once. The rule should be checkable during code review; the evidence
+links the test or record that keeps it true.
+
+## Classification and retry
+
+**A worker refusing admission is not a payload conflict.**
+When Sysbox rejects an Apply before creating a Run (`capacity admission
+rejected: ...`), nothing executed and the same request can succeed later. Keep
+the apply `pending`, retry the same key and payload, and diagnose
+`waiting_for_worker`. Only an idempotency key bound to a different request is a
+payload conflict.
+Evidence: `ErrApplyAdmissionRefused`, `e2e-worker-admission`,
+[2026-11-19 incident](../incidents/2026-11-19-worker-admission-refused.md).
+
+**One HTTP status is not one meaning.**
+Parse the bounded error body or a structured class before choosing a behavior.
+A 409 may mean capacity, an active operation, a stale placement or a genuine
+payload conflict; mapping all of them to one action hides the defect.
+Evidence: `services/match/internal/adapter/sysbox/apply_operations.go`.
+
+**Unknown is not failure.**
+Expired lease, lost response and a missing record do not prove that nothing
+ran. Only a trusted observation, a signed stop receipt or authoritative catalog
+absence may settle the outcome.
+Evidence: [boundaries](../boundaries.md#释放证据).
+
+## Execution closure and release
+
+**A failed execution must close its run.**
+A returned failed Apply or Destroy with stopped children closes the Run and
+produces a host stop receipt, even if its actions remain uncertain. Otherwise
+the execution grant stays open and the next cleanup gets a 409 forever.
+Evidence: `FinishReturnedFailure`, `e2e-failure-recovery`,
+[2026-11-16 incident](../incidents/2026-11-16-reset-stuck.md).
+
+**Archive may abandon only a never-admitted apply, and only on catalog absence.**
+A pending apply that a worker never admitted has no Run to observe. Archive
+must ask the worker's trusted catalog; if the topology is absent, settle the
+apply as `apply_not_admitted` and hand it to cleanup. A recorded run reference,
+a present topology or unavailable evidence still blocks. A lone 404 is not
+evidence.
+Evidence: `abandonUnadmittedApply`, reconcile archive tests.
+
+**A release is a fact with two proofs.**
+An existing topology needs a confirmed destroy Run, the matching cleanup
+receipt and empty inventory. A missing topology needs a trusted Sysbox `gone`
+answer (no workspace, state, in-flight Run or placement). Do not mix them, and
+never infer release from a standalone 404.
+Evidence: [boundaries](../boundaries.md#释放证据), `e2e-multihost-failures`.
+
+**Retry the intent, not the failed row.**
+A failed release keeps its run reference and topology; the next attempt is a
+new row with a new key. An apply never retries in place after a verified
+failure.
+Evidence: `RetryFailedRelease`, `e2e-failure-recovery`.
+
+## Identity and placement
+
+**Evidence identity includes lifetime, not just an inode.**
+Namespaces and policy records are reused; identify them by namespace lifetime
+and fail closed when legacy evidence lacks it. A topology UID or inode alone
+cannot prove ownership.
+Evidence: Sysbox policy lifetime tests, [2026-11-16 incident](../incidents/2026-11-16-reset-stuck.md).
+
+**Placement is decided once.**
+Record the worker before the first Apply and send every later operation there.
+A capacity refusal means wait or free space on that worker; it never means
+re-place, and an unrecorded topology with several workers is an error.
+Evidence: [distributed-runtime](../distributed-runtime.md), `e2e-worker-admission`.
+
+**Switch does not mean the old environment vanished.**
+The switch transaction revokes the old lease and invalidates its package
+immediately; data-plane deletion may lag. Count the old topology as live until
+release is proven, and never reuse an address before peer deregistration.
+Evidence: [architecture](../architecture.md), `e2e-multihost-lifecycle`.
+
+## Observation
+
+**Tetragon is the only writer; a consumer never invents a prefix.**
+Read committed manifests, bind continuation to the manifest prefix and exact
+offset, and treat missing or truncated evidence as an error. `complete` covers
+the whole snapshot, not one chunk.
+Evidence: [observation](../observation.md), `e2e-observation-export`.
+
+**Every export chunk is reauthorized.**
+Read/export belongs to the current adversarial blue seat or offensive Match
+observer, against the exact assignment generation. Old credentials and old
+generations do not inherit access.
+Evidence: [observation](../observation.md), `e2e-multihost-lifecycle`.
+
+**Generation is part of telemetry identity.**
+After a reset, the new generation has a new topology and flag set; export and
+online reads must be scoped to it while the old committed archive remains
+readable.
+Evidence: `e2e-multihost-lifecycle`.
+
+## Tests and harness
+
+**A test environment is part of the system.**
+A checkout under umask 077 leaves mounted configs unreadable; Loki/Prometheus
+then crash-loop and the failure appears much later as a 502. Check readability
+before starting compose. Guest temp paths must be unique per team and, for
+WireGuard, a valid interface name.
+Evidence: `Stack.start` preflight, `e2e-multihost-lifecycle`.
+
+**A projection is not the team's own data.**
+An observer page also lists the observed red match; count only `role=red` lanes
+for the team's own progress.
+Evidence: `test_progress.py`, `e2e-multihost-deploy`.
+
+**Real suites are serial and owned-resource only.**
+Never run two real data planes at once; never clean an unidentified instance.
+Skipped or interrupted checks are not passes.
+Evidence: [testing](../testing.md), [E2E map](../../tests/e2e/README.md).
+
+**A test that passes immediately proves nothing.**
+Write the failing test, watch it fail for the reported reason, then fix. A bug
+fix without an observed red test is unverified.
+Evidence: [code standards](code-standards.md#tests).
+
+## Docs and review
+
+**One fact, one owner.**
+When a guide, code comment and PR body disagree, the owning guide wins. A
+refactor that preserves the contract needs no prose change; a contract change
+must update the owning guide in the same PR.
+Evidence: [agent docs](README.md).
+
+**Review the class, not the sample.**
+For every bug, ask which sibling paths share the defect: other 409s, other
+release intents, other mounted files, other suites with shared temp paths.
+Evidence: [review checklist](README.md#review-a-change).

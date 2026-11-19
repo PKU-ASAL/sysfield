@@ -1,8 +1,16 @@
 # 重要变化
 
+
+## 未发布：编码代理文档体系
+
+- 根 `AGENTS.md` 重写为英文入口：读什么、非协商不变量、当前高风险路径、代码标准与评审入口，不再复制完整产品契约。
+- 新增 `docs/agents/`：`README`（体系与 PR 语义变更/评审清单）、`subsystems`（责任 → 权威指南 → 源码 → 测试）、`code-standards`、`lessons`（从事故与合并缺陷沉淀的规则）。
+- 新增局部 `services/match/AGENTS.md` 与 `tests/e2e/AGENTS.md`；`CONTRIBUTING` 与文档导航接入新入口，`docs/agents/` 成为第三个文档子目录。
+
 ## 未发布：归档放弃未受理的 apply
 
-- `archiveDurable` 归档时，对 `pending` 且无 `external_ref` 的 apply 先向 worker 的受信任目录求证拓扑不存在；确认后将其结清为 `apply_not_admitted` 并交给归档清理，不再无限重试。存在 Run、记录引用或目录不完整时仍阻断，不以单次 404 代替证据。`e2e-worker-admission` 增加“拒绝后归档”清理断言。
+- `archiveDurable` 归档时，对 `pending` 且无 `external_ref` 的 apply 先向 worker 的受信任目录求证拓扑不存在；确认后将其结清为 `apply_not_admitted`，并以目录缺失结清归档意图（不再提交 Destroy），不再无限重试。存在 Run、记录引用或目录不完整时仍阻断，不以单次 404 代替证据。`e2e-worker-admission` 增加“拒绝后归档”清理断言。
+(docs: 建立编码代理文档体系)
 
 ## 未发布：测试与文档目录重构（refactor/test-docs-layout）
 

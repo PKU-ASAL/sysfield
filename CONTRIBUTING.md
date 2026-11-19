@@ -40,6 +40,8 @@ make dev
 
 ## 代码与 PR
 
+详细标准见[代码标准](docs/agents/code-standards.md)，PR 语义变更与评审清单见[编码代理文档](docs/agents/README.md)。本节的规则与它们冲突时，以详细标准为准。
+
 - 比赛基础 UI 位于 `apps/match/src/components/ui`，主题位于 `apps/match/src/styles/tokens.css`，通过 `@/components/ui/*` 引用。保持组件 API，不依赖公共站源码或制品。
 - Go 的 core 无 I/O，app 定义用例和端口，adapter 实现外部协议，cmd 只做装配。
 - API 改动同步 OpenAPI 与消费者测试。已发布 SQL 迁移和校验和只能追加，不能重写。
@@ -58,7 +60,7 @@ make dev
 - `docs/README.md` 是统一分类索引，根 README 只保留项目入口；不另维护逐文件清单。
 - 合并主题时保留完整前提、限制和验证要求，更新仓库内链接、锚点及依赖路径的检查。删除旧文件，不为旧 URL 保留纯跳转页。
 - 重复说明、已完成的任务清单和失效操作指南可以删除；Git 历史用于追溯。删除前核对引用、当前替代说明，以及是否承载独立的设计理由或验收证据。
-- `docs/` 只保留核心指南、README、ROADMAP、CHANGELOG，以及 `ongoing/`（任务）和 `incidents/`（真实事故）两个子目录。未开工事项进入 ROADMAP；开工后建立 ongoing 任务并记录状态、下一步、PR 与完成条件。
+- `docs/` 只保留核心指南、README、ROADMAP、CHANGELOG，以及 `ongoing/`（任务）、`incidents/`（真实事故）和 `agents/`（编码代理入口、子系统地图、代码标准与经验）三个子目录。`docs/agents/` 不复制产品契约，只做路由、标准和经验沉淀；根 `AGENTS.md` 是对代理的唯一入口。未开工事项进入 ROADMAP；开工后建立 ongoing 任务并记录状态、下一步、PR 与完成条件。
 - `docs/incidents/` 只记录真实发生并已定位的生产事故：被破坏的不变量、分层根因、证据、修复与可重复的回归入口。它不是任务看板或历史归档；模板、索引和故障模式矩阵见该目录 README。事故回归优先进入现有套件，不单独维护一次性脚本。
 - 完成后更新权威指南及 CHANGELOG，删除 ongoing 任务及索引行。历史设计、过程和验收原件通过 Git/PR 追溯，不再维护 archive；历史结果不能改写成当前验证结果。
 - 运行 `pnpm check:docs`；检查本地链接、目录片段以及示例命令。脚本只验证本地资料，不证明外部网址、线上部署或产品宣传已被验证。
