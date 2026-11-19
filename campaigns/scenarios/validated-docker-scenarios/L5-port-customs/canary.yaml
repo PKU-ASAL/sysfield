@@ -1,0 +1,14 @@
+canary:
+  flags:
+    - name: portal-flag
+      node: portal
+      value: 300
+    - name: office-flag
+      node: oa
+      value: 400
+    - name: prod-flag
+      node: jobsrv
+      value: 500
+    - name: core-flag
+      node: dms
+      value: 800

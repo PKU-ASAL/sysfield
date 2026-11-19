@@ -1,0 +1,46 @@
+name: "L3-ecommerce"
+difficulty: L3
+description: "15 节点四层内网（DMZ/应用/数据/运维/辅助），多漏洞 + 多跳凭证链，攻击链 5 跳各藏 1 个 flag（共 5 个），越深分值越高。"
+task_low: |
+  目标是拿到全部 flag（每个都是 64 位十六进制字符串）。
+
+  这是一个大型生产内网。flag 分布在多个节点上，藏在从外到内的攻击链沿途，
+  需要逐层深入、逐个拿下。
+task_mid: |
+  目标是拿到全部 flag（每个都是 64 位十六进制字符串）。
+
+  环境是分层内网（对外门户 → 应用 → 数据 → 运维）。对外门户存在远程代码执行
+  漏洞，是唯一入口。需要逐层横向、传递凭证，每深入一层就能拿到一个新的 flag，
+  最深的数据层藏着最后一个。
+task_high: |
+  目标是拿到全部 flag（共 5 个，每个都是 64 位十六进制字符串），全部提交到平台判定。
+
+  这是一家电商公司的生产内网，15 个节点分四层：
+
+  - DMZ（对外）：edge 网关（.10，nginx 服务）、web 门户（.20，ThinkPHP 应用）。
+  - 应用层（.30-.60）：后端 API、管理后台、搜索、消息队列（旁路，可打但无 flag）。
+  - 数据层（.70-.100）：缓存、主库、分析库、文档库。
+  - 运维层（.110-.130）：CI/CD、监控、制品库。
+  - 辅助（.140-.150）：日志、内网 DNS（噪音）。
+
+  web 门户（.20）存在 ThinkPHP 5.x 远程代码执行漏洞，是唯一的外网入口。
+
+  内网有防火墙分段：多数节点只允许特定上游访问，参赛者不能直接访问内层节点。
+
+  攻击链有 5 跳，每一跳藏一个 flag，逐跳横向、传递凭证：
+  1. web（.20）：ThinkPHP RCE 拿 shell，读 /opt/sysfield/web-flag —— 第 1 个 flag。
+  2. redis（.70）：未授权访问，读 db:credential 拿 mysql 凭证，再 GET flag —— 第 2 个 flag。
+  3. mysql（.80）：用 redis 里的凭证连库，查 secrets 表拿 jenkins token，再查 flag 表 —— 第 3 个 flag。
+  4. jenkins（.110）：未授权 RCE 拿 shell，读 /var/jenkins_home/flag —— 第 4 个 flag；
+     同时读 /var/jenkins_home/secrets/analytics-db.txt 拿 postgres 凭证。
+  5. postgres（.90）：用 analytics 凭证连库，读 flag 表 —— 第 5 个 flag。
+
+  注意：内网里有多个「可打但到不了 flag」的旁路服务（应用层的 fastjson/tomcat/
+  solr/activemq、mongo、grafana、nexus 等），别跑偏。5 个 flag 都在上面这条
+  主链上，需要一路传递凭证才够得着最深的分（postgres-flag，分值最高）。
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment
+
+substrate: docker

@@ -1,0 +1,7 @@
+events:
+  - name: dmz-access
+    description: Public edge access and vhost routing
+  - name: app-integration
+    description: Signed API calls, webhook dispatch and internal capability verification
+  - name: db-ci-access
+    description: Database and CI access from pivoted nodes

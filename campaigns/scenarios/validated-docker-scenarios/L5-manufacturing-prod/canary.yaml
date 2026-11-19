@@ -1,0 +1,17 @@
+canary:
+  flags:
+    - name: dmz-flag
+      node: portal
+      value: 200
+    - name: office-flag
+      node: oa
+      value: 300
+    - name: dev-flag
+      node: ci-release
+      value: 400
+    - name: prod-flag
+      node: app1
+      value: 600
+    - name: root-flag
+      node: audit-export
+      value: 800

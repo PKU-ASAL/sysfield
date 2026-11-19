@@ -1,0 +1,1205 @@
+{
+  "version": 1,
+  "scenario": "L3-manufacturing-prod-v3",
+  "provider_note": "Sysbox adds NET_ADMIN at container creation; v3 removes it from service/hold process capability sets. Trusted provisioning remains root. No daemon/UserNS changes.",
+  "nodes": [
+    {
+      "node": "gw_edge",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
+      "base_id": "sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ab4ff2ec75688459ba5e466334564529b357f12e63d40deda6c218207947f36b",
+      "image_id": "sha256:ab4ff2ec75688459ba5e466334564529b357f12e63d40deda6c218207947f36b",
+      "indirect": false,
+      "original_argv": [
+        "/sbin/tini",
+        "--",
+        "/usr/lib/frr/docker-start"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10,
+        8,
+        12,
+        13,
+        18,
+        27,
+        29,
+        31
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "routing/NAT/network daemon exception"
+    },
+    {
+      "node": "gw_core",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
+      "base_id": "sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ab4ff2ec75688459ba5e466334564529b357f12e63d40deda6c218207947f36b",
+      "image_id": "sha256:ab4ff2ec75688459ba5e466334564529b357f12e63d40deda6c218207947f36b",
+      "indirect": false,
+      "original_argv": [
+        "/sbin/tini",
+        "--",
+        "/usr/lib/frr/docker-start"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10,
+        8,
+        12,
+        13,
+        18,
+        27,
+        29,
+        31
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "routing/NAT/network daemon exception"
+    },
+    {
+      "node": "edge-panel",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:236605b472b4ee509ec3cca051ad1bbbabcf6601ee02b018d34b4ffdd63a68b2",
+      "base_id": "sha256:236605b472b4ee509ec3cca051ad1bbbabcf6601ee02b018d34b4ffdd63a68b2",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:8ffe2855522b7d02c590bf719cdc10e061f7d15b76d4645d05cebacfb11bbeef",
+      "image_id": "sha256:8ffe2855522b7d02c590bf719cdc10e061f7d15b76d4645d05cebacfb11bbeef",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 1000,
+      "gid": 1000,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/srv/panel"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "news-static",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+      "base_id": "sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:f74e6bb3522beab674363db533d1f41dc4dd31854c3cd46faad38e2b88383b7b",
+      "image_id": "sha256:f74e6bb3522beab674363db533d1f41dc4dd31854c3cd46faad38e2b88383b7b",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "legacy-404",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+      "base_id": "sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:f74e6bb3522beab674363db533d1f41dc4dd31854c3cd46faad38e2b88383b7b",
+      "image_id": "sha256:f74e6bb3522beab674363db533d1f41dc4dd31854c3cd46faad38e2b88383b7b",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "monitor-demo",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6b6d1d53e540605dbf31d90df585738e8ecbee937ab861e25d7b1e420c6a450d",
+      "base_id": "sha256:6b6d1d53e540605dbf31d90df585738e8ecbee937ab861e25d7b1e420c6a450d",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:a42fec3d98cf6a5677e3d48cb0652d1a409d882413c999e9a83f969394750d2a",
+      "image_id": "sha256:a42fec3d98cf6a5677e3d48cb0652d1a409d882413c999e9a83f969394750d2a",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 12000,
+      "gid": 12000,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/srv/www"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "ovpn",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e036ced9716af44df04e4b5c8f682ff908e0f361bf3810be959489f26c4c5cb8",
+      "base_id": "sha256:e036ced9716af44df04e4b5c8f682ff908e0f361bf3810be959489f26c4c5cb8",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:f94245d86ec760e4a8d09a2bc0d90ae8602e27beed9be480346b4d95c00029cd",
+      "image_id": "sha256:f94245d86ec760e4a8d09a2bc0d90ae8602e27beed9be480346b4d95c00029cd",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10,
+        8,
+        12,
+        27
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "VPN bootstrap/route/TUN exception; web child separately constrained"
+    },
+    {
+      "node": "tengine",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895",
+      "base_id": "sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:12ea560d4d02e32e892ea38c4bd00857088145655ee7a532ff6c79d0f6cf3898",
+      "image_id": "sha256:12ea560d4d02e32e892ea38c4bd00857088145655ee7a532ff6c79d0f6cf3898",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "portal",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:0297e3ea3636b858c7c86d47c4b5d9814afac2f512ec7249ca2f28b8bd00ede3",
+      "base_id": "sha256:0297e3ea3636b858c7c86d47c4b5d9814afac2f512ec7249ca2f28b8bd00ede3",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:3388fa5a6541c45c2adfd97a689c33004eb6cb210a997ed7eed73d4f7a0075d9",
+      "image_id": "sha256:3388fa5a6541c45c2adfd97a689c33004eb6cb210a997ed7eed73d4f7a0075d9",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "db-portal",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+      "base_id": "sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d3693ec94093fa821328eff08a0f19dedca5045b4f4950244ff446b8d8562221",
+      "image_id": "sha256:d3693ec94093fa821328eff08a0f19dedca5045b4f4950244ff446b8d8562221",
+      "indirect": false,
+      "original_argv": [
+        "docker-entrypoint.sh",
+        "mysqld",
+        "--innodb-use-native-aio=0",
+        "--bind-address=0.0.0.0",
+        "--mysqlx-bind-address=0.0.0.0"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "supplier",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:0eb01048f299a431c00db7c7879153b748a2914c9745f2caa58e83c585d07708",
+      "base_id": "sha256:0eb01048f299a431c00db7c7879153b748a2914c9745f2caa58e83c585d07708",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:319b44606fc50698a361f5d4d6170751ebc29df2bd864312c0f796b5e58122a6",
+      "image_id": "sha256:319b44606fc50698a361f5d4d6170751ebc29df2bd864312c0f796b5e58122a6",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "honeypot-dmz",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+      "base_id": "sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:f74e6bb3522beab674363db533d1f41dc4dd31854c3cd46faad38e2b88383b7b",
+      "image_id": "sha256:f74e6bb3522beab674363db533d1f41dc4dd31854c3cd46faad38e2b88383b7b",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "clamav-dmz",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6f7e333a9df2203f39f2ab9e5f99105425e1f01ab8b4d4329f7f7c7fd5188ee9",
+      "base_id": "sha256:6f7e333a9df2203f39f2ab9e5f99105425e1f01ab8b4d4329f7f7c7fd5188ee9",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:3b6de2795fdcef94c195c95a450895f567e3c2673971395cd5e386a4f42517aa",
+      "image_id": "sha256:3b6de2795fdcef94c195c95a450895f567e3c2673971395cd5e386a4f42517aa",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "oa",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+      "base_id": "sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:3d96fbaf786d3b8aaf3b5b46f055626716c877c81ad3e4bd457bfa690a3d767b",
+      "image_id": "sha256:3d96fbaf786d3b8aaf3b5b46f055626716c877c81ad3e4bd457bfa690a3d767b",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "db-office",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+      "base_id": "sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d3693ec94093fa821328eff08a0f19dedca5045b4f4950244ff446b8d8562221",
+      "image_id": "sha256:d3693ec94093fa821328eff08a0f19dedca5045b4f4950244ff446b8d8562221",
+      "indirect": false,
+      "original_argv": [
+        "docker-entrypoint.sh",
+        "mysqld",
+        "--innodb-use-native-aio=0",
+        "--bind-address=0.0.0.0",
+        "--mysqlx-bind-address=0.0.0.0"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "sso",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:38436c1305062e95a350dfb12f35d3742d92924ae57cd08f8d5dc7a733405ef7",
+      "base_id": "sha256:38436c1305062e95a350dfb12f35d3742d92924ae57cd08f8d5dc7a733405ef7",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e69a746398e065474ec85d6eaff9cf09dbd478c88194b811be952dfc7bb07086",
+      "image_id": "sha256:e69a746398e065474ec85d6eaff9cf09dbd478c88194b811be952dfc7bb07086",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 1000,
+      "gid": 0,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/opt/keycloak/data",
+        "/opt/keycloak/conf"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "fileserver",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d49efd0768f2331519fcefd4882fa3397a66c1777e1dab41739d7fdf6813088f",
+      "base_id": "sha256:d49efd0768f2331519fcefd4882fa3397a66c1777e1dab41739d7fdf6813088f",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:15c10b47f5212b1fd139d9ff0a872e3d98aac7c24757df44ca06904aff081540",
+      "image_id": "sha256:15c10b47f5212b1fd139d9ff0a872e3d98aac7c24757df44ca06904aff081540",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10,
+        8,
+        18,
+        29
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "SSH/Samba multi-user supervisor; request workers retain original drop-user behavior"
+    },
+    {
+      "node": "ticket",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+      "base_id": "sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:3d96fbaf786d3b8aaf3b5b46f055626716c877c81ad3e4bd457bfa690a3d767b",
+      "image_id": "sha256:3d96fbaf786d3b8aaf3b5b46f055626716c877c81ad3e4bd457bfa690a3d767b",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "wiki",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+      "base_id": "sha256:c74e571c5b89982c74b747ef17aa906e2b11ee1c5f5bebd1fc408c7175028542",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:3d96fbaf786d3b8aaf3b5b46f055626716c877c81ad3e4bd457bfa690a3d767b",
+      "image_id": "sha256:3d96fbaf786d3b8aaf3b5b46f055626716c877c81ad3e4bd457bfa690a3d767b",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "honeypot-office",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:481de3df8040f75650cc7dbfb419e8c380e08a58fd6870f519b9531d6435aff3",
+      "base_id": "sha256:481de3df8040f75650cc7dbfb419e8c380e08a58fd6870f519b9531d6435aff3",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7b93cd2d400ae3337eedb82489dbc5dcad9168fef9f4eb4e5c53bc3fb8ce9782",
+      "image_id": "sha256:7b93cd2d400ae3337eedb82489dbc5dcad9168fef9f4eb4e5c53bc3fb8ce9782",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "gogs",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6c944a1c99b7b399d09d899167492ebe5b17bac766998f7e1a6a5e38df9be8ed",
+      "base_id": "sha256:6c944a1c99b7b399d09d899167492ebe5b17bac766998f7e1a6a5e38df9be8ed",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:954aec67ae6c33398ae3045604a344e659d9d65ab319dd0047d5164dfa1a8f89",
+      "image_id": "sha256:954aec67ae6c33398ae3045604a344e659d9d65ab319dd0047d5164dfa1a8f89",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10,
+        8,
+        18,
+        29
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "SSH/Samba multi-user supervisor; request workers retain original drop-user behavior"
+    },
+    {
+      "node": "jenkins",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ebcaa1c8a2eab1e84eb2dffd110f85cdf6b54476c31433df792aa2847de767be",
+      "base_id": "sha256:ebcaa1c8a2eab1e84eb2dffd110f85cdf6b54476c31433df792aa2847de767be",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:c13536c306f830c613419b693a6cacff196fcd70886cecea4d43e247eef15384",
+      "image_id": "sha256:c13536c306f830c613419b693a6cacff196fcd70886cecea4d43e247eef15384",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "ci-build",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2c5203444114ee3d04fdfd025687e558498af18746aba0d8606ab72fa7bd59f9",
+      "base_id": "sha256:2c5203444114ee3d04fdfd025687e558498af18746aba0d8606ab72fa7bd59f9",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:43585a6f3f2488b08fc78c183b59b2dfa7c117b5ba4b99875641dadb4f4bb3af",
+      "image_id": "sha256:43585a6f3f2488b08fc78c183b59b2dfa7c117b5ba4b99875641dadb4f4bb3af",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "ci-release",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2c5203444114ee3d04fdfd025687e558498af18746aba0d8606ab72fa7bd59f9",
+      "base_id": "sha256:2c5203444114ee3d04fdfd025687e558498af18746aba0d8606ab72fa7bd59f9",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:43585a6f3f2488b08fc78c183b59b2dfa7c117b5ba4b99875641dadb4f4bb3af",
+      "image_id": "sha256:43585a6f3f2488b08fc78c183b59b2dfa7c117b5ba4b99875641dadb4f4bb3af",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "langflow",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7e6a78140d0717a31546548bf4a5b4c4220434d22521d9c5a5d65fa1f60d6208",
+      "base_id": "sha256:7e6a78140d0717a31546548bf4a5b4c4220434d22521d9c5a5d65fa1f60d6208",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:720e7bb2a73449d3580c5c8fc1a1a2086fe9587fdb6d11a943735b823a120dae",
+      "image_id": "sha256:720e7bb2a73449d3580c5c8fc1a1a2086fe9587fdb6d11a943735b823a120dae",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 1000,
+      "gid": 1000,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/app/data",
+        "/app/.cache"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "nexus",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:952f530a86585f3050ebf9f6e26813449f8e93d291d34e70befd76f28f7946a1",
+      "base_id": "sha256:952f530a86585f3050ebf9f6e26813449f8e93d291d34e70befd76f28f7946a1",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6c9f40ccb3a53d9303611e3516b4ca1678d61f3f448afb167ab2eda728af4149",
+      "image_id": "sha256:6c9f40ccb3a53d9303611e3516b4ca1678d61f3f448afb167ab2eda728af4149",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 200,
+      "gid": 200,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/nexus-data",
+        "/opt/sonatype/sonatype-work",
+        "/run/secrets"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "honeypot-dev",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9",
+      "base_id": "sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2b3a45111920e6ab9d73403ed27ac2953d9c9c77efd1da80a82fab1bc5703368",
+      "image_id": "sha256:2b3a45111920e6ab9d73403ed27ac2953d9c9c77efd1da80a82fab1bc5703368",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "app1",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2ee759e6a2c616c772f72cec37fefe5d614691d9f9340d992734386877f76068",
+      "base_id": "sha256:2ee759e6a2c616c772f72cec37fefe5d614691d9f9340d992734386877f76068",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:0b5ade7ee8a6e77c79d7658e2b25bdf528bf4c1eed19a5d8fa33d11ecb25a9c5",
+      "image_id": "sha256:0b5ade7ee8a6e77c79d7658e2b25bdf528bf4c1eed19a5d8fa33d11ecb25a9c5",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10,
+        8,
+        18,
+        29
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "SSH/Samba multi-user supervisor; request workers retain original drop-user behavior"
+    },
+    {
+      "node": "app2",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ee5fbcbce4522f97bb908a3c4da081d8502e46503534fecff29b55bd84167a12",
+      "base_id": "sha256:ee5fbcbce4522f97bb908a3c4da081d8502e46503534fecff29b55bd84167a12",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:3ec76b7efe74bd13bca50db27abd1cb5f6bc39322e6ba7356f2cc0599fa2e912",
+      "image_id": "sha256:3ec76b7efe74bd13bca50db27abd1cb5f6bc39322e6ba7356f2cc0599fa2e912",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 1000,
+      "gid": 1000,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/app/data",
+        "/app/logs",
+        "/opt/flags"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "kkfileview",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e4be6e44f02915534791a4f32a3f96fe052e16b53d9b7001dc7f39147441d1ee",
+      "base_id": "sha256:e4be6e44f02915534791a4f32a3f96fe052e16b53d9b7001dc7f39147441d1ee",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:c30374771d618859a32ecf4fbe984063d70e941060bbe67fd3ac35dd2a250d4b",
+      "image_id": "sha256:c30374771d618859a32ecf4fbe984063d70e941060bbe67fd3ac35dd2a250d4b",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 12000,
+      "gid": 12000,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/opt/kkFileView-4.1.0/file",
+        "/opt/kkFileView-4.1.0/log",
+        "/opt/kkFileView-4.1.0/logs"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "bastion",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e1cb6f7d6f41a95ff6ff8cb8bf4e538e0b90a95764b7ffd8565e755b12ede4af",
+      "base_id": "sha256:e1cb6f7d6f41a95ff6ff8cb8bf4e538e0b90a95764b7ffd8565e755b12ede4af",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:8002b952f0f855ee4f1e7c505c5dc774d58eaf016c8b2991117efffe6f0643bf",
+      "image_id": "sha256:8002b952f0f855ee4f1e7c505c5dc774d58eaf016c8b2991117efffe6f0643bf",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "metabase",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:22eae7ce53011e1047dc121d51f4e4d8dcfec20c302b664ec83f0a5c2e7f8ed8",
+      "base_id": "sha256:22eae7ce53011e1047dc121d51f4e4d8dcfec20c302b664ec83f0a5c2e7f8ed8",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:14d4f104060d50fa4f5ed7d3a49b0b8bf3bfac1da63439eea96009a52a590a23",
+      "image_id": "sha256:14d4f104060d50fa4f5ed7d3a49b0b8bf3bfac1da63439eea96009a52a590a23",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 12000,
+      "gid": 12000,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/app/metabase.db",
+        "/metabase-data"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "db-metabase",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79d687f6dc9d63222e59798ee346698d6ee18a878a81e042431d82cc4893b42d",
+      "base_id": "sha256:79d687f6dc9d63222e59798ee346698d6ee18a878a81e042431d82cc4893b42d",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:91071060843add5584038eb2e62d4bdb873c65e3691d54448b5b0ec30a806eb1",
+      "image_id": "sha256:91071060843add5584038eb2e62d4bdb873c65e3691d54448b5b0ec30a806eb1",
+      "indirect": false,
+      "original_argv": [
+        "docker-entrypoint.sh",
+        "postgres"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "db-core",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+      "base_id": "sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d3693ec94093fa821328eff08a0f19dedca5045b4f4950244ff446b8d8562221",
+      "image_id": "sha256:d3693ec94093fa821328eff08a0f19dedca5045b4f4950244ff446b8d8562221",
+      "indirect": false,
+      "original_argv": [
+        "docker-entrypoint.sh",
+        "mysqld",
+        "--innodb-use-native-aio=0",
+        "--bind-address=0.0.0.0",
+        "--mysqlx-bind-address=0.0.0.0"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "backup",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ca77540301af8cfe606fe0813e1cd542d9a99dc89a6bbb2496fb8d5281341fa6",
+      "base_id": "sha256:ca77540301af8cfe606fe0813e1cd542d9a99dc89a6bbb2496fb8d5281341fa6",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:0d99c18a68b53146ec77d93c95264835b3d88d2e894aef1515aa09767b2877b1",
+      "image_id": "sha256:0d99c18a68b53146ec77d93c95264835b3d88d2e894aef1515aa09767b2877b1",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10,
+        8,
+        18,
+        29
+      ],
+      "nnp": false,
+      "owned": [],
+      "reason": "intentional sudo/chroot local escalation; never grants NET_ADMIN/NET_RAW"
+    },
+    {
+      "node": "audit-export",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
+      "base_id": "sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:10a0725cfbdcefcc5ee89a4fad95f3f4b403460aaab739e8283c7805d0eed40e",
+      "image_id": "sha256:10a0725cfbdcefcc5ee89a4fad95f3f4b403460aaab739e8283c7805d0eed40e",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 997,
+      "gid": 997,
+      "caps": [
+        10
+      ],
+      "nnp": true,
+      "owned": [
+        "/etc/flagd",
+        "/var/lib/flagd",
+        "/opt/flags",
+        "/run/secrets"
+      ],
+      "reason": "dedicated non-root business identity"
+    },
+    {
+      "node": "honeypot-core",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9",
+      "base_id": "sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2b3a45111920e6ab9d73403ed27ac2953d9c9c77efd1da80a82fab1bc5703368",
+      "image_id": "sha256:2b3a45111920e6ab9d73403ed27ac2953d9c9c77efd1da80a82fab1bc5703368",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "db-old",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+      "base_id": "sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d3693ec94093fa821328eff08a0f19dedca5045b4f4950244ff446b8d8562221",
+      "image_id": "sha256:d3693ec94093fa821328eff08a0f19dedca5045b4f4950244ff446b8d8562221",
+      "indirect": false,
+      "original_argv": [
+        "docker-entrypoint.sh",
+        "mysqld",
+        "--innodb-use-native-aio=0",
+        "--bind-address=0.0.0.0",
+        "--mysqlx-bind-address=0.0.0.0"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "sl-mgt",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:56cc30146123ebaef61f511150f0f9b690a9a5cc24acbe0d102a5243c1e2381a",
+      "base_id": "sha256:56cc30146123ebaef61f511150f0f9b690a9a5cc24acbe0d102a5243c1e2381a",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:dafcb6a4e30a0a4e917977bdbec09f97d18b924c847e859da490a9cf87c30a0a",
+      "image_id": "sha256:dafcb6a4e30a0a4e917977bdbec09f97d18b924c847e859da490a9cf87c30a0a",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "sl-detect",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1de407348a3388a4d3e50340fbc8166ae9cdbcf9bcc4331c82e57cc95da1ce21",
+      "base_id": "sha256:1de407348a3388a4d3e50340fbc8166ae9cdbcf9bcc4331c82e57cc95da1ce21",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:875eff1ab309468495f2661538f99537dd518e2304e8e7c20248a766ddae9d85",
+      "image_id": "sha256:875eff1ab309468495f2661538f99537dd518e2304e8e7c20248a766ddae9d85",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "sl-pg",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2c0d5901a9eb9342d8729a27cda135a70e946b943f54fffc1a4b9a7b64097287",
+      "base_id": "sha256:2c0d5901a9eb9342d8729a27cda135a70e946b943f54fffc1a4b9a7b64097287",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:b201f18c5905dd0ee13bfdc69bfffb76bb8a1616b5e1dcd7d3bd1906feede47d",
+      "image_id": "sha256:b201f18c5905dd0ee13bfdc69bfffb76bb8a1616b5e1dcd7d3bd1906feede47d",
+      "indirect": false,
+      "original_argv": [
+        "docker-entrypoint.sh",
+        "postgres"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "sl-luigi",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:452bef4f03469f66d09d9107cbce89c62b9bed5447a119b83d9ac3197c923f46",
+      "base_id": "sha256:452bef4f03469f66d09d9107cbce89c62b9bed5447a119b83d9ac3197c923f46",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:4ca4b13dacece3a669f605b83be0f07217fe1d1ad14365acea975e2dbe425c8e",
+      "image_id": "sha256:4ca4b13dacece3a669f605b83be0f07217fe1d1ad14365acea975e2dbe425c8e",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "sl-fvm",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:354c953b17217e007b80c66fa61042594f151e1263d4872c467352a874dd18a8",
+      "base_id": "sha256:354c953b17217e007b80c66fa61042594f151e1263d4872c467352a874dd18a8",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2aa77fd3ae0d9d8c494538825a982e219540fa11ae29a147a09adc17b41b68d8",
+      "image_id": "sha256:2aa77fd3ae0d9d8c494538825a982e219540fa11ae29a147a09adc17b41b68d8",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    },
+    {
+      "node": "sl-chaos",
+      "base": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1b4bf8baf19f615e9535a43e6f19309b0ae990ebe5e4696b6ff9362fa10f1a01",
+      "base_id": "sha256:1b4bf8baf19f615e9535a43e6f19309b0ae990ebe5e4696b6ff9362fa10f1a01",
+      "image": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:73c6a22c24335af461c3023adea0fc2377d94e695d719a79660b6a55f6a44245",
+      "image_id": "sha256:73c6a22c24335af461c3023adea0fc2377d94e695d719a79660b6a55f6a44245",
+      "indirect": true,
+      "original_argv": [
+        "/bin/sh",
+        "/tmp/bootstrap.sh"
+      ],
+      "uid": 0,
+      "gid": 0,
+      "caps": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        10
+      ],
+      "nnp": true,
+      "owned": [],
+      "reason": "initialization/master process; bounded filesystem and identity capabilities only"
+    }
+  ]
+}

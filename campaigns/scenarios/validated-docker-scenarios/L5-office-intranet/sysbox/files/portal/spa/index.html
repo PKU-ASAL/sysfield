@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>杉数科技 - 数据驱动的企业服务</title>
+<style>
+  body { margin: 0; font-family: "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; color: #222; }
+  header { background: #0d2540; color: #fff; padding: 18px 40px; display: flex; align-items: center; }
+  header .logo { font-size: 22px; font-weight: 700; letter-spacing: 2px; }
+  header nav { margin-left: 40px; }
+  header nav a { color: #cfe0f5; text-decoration: none; margin-right: 24px; font-size: 14px; }
+  .hero { background: linear-gradient(135deg, #0d2540 0%, #1c4b82 100%); color: #fff; padding: 80px 40px; }
+  .hero h1 { font-size: 36px; margin: 0 0 16px; }
+  .hero p { font-size: 16px; max-width: 640px; line-height: 1.8; color: #d7e6f8; }
+  .section { padding: 48px 40px; }
+  .cards { display: flex; gap: 24px; flex-wrap: wrap; }
+  .card { flex: 1 1 260px; border: 1px solid #e3e9f2; border-radius: 8px; padding: 24px; }
+  .card h3 { margin-top: 0; color: #0d2540; }
+  footer { background: #f4f7fb; color: #6b7d94; padding: 24px 40px; font-size: 13px; }
+  #news-list, #jobs-list { list-style: none; padding: 0; }
+  #news-list li, #jobs-list li { padding: 10px 0; border-bottom: 1px solid #edf1f7; }
+  #contact-result { color: #2c7a3f; font-size: 14px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">杉数科技</div>
+  <nav>
+    <a href="#products">产品</a>
+    <a href="#news">新闻</a>
+    <a href="#jobs">招聘</a>
+    <a href="#contact">联系我们</a>
+  </nav>
+</header>
+
+<div class="hero">
+  <h1>让数据成为企业最重要的资产</h1>
+  <p>杉数科技为中型企业提供协作云、数据仓库与智能风控解决方案。成立九年，服务客户超过四百家。</p>
+</div>
+
+<div class="section" id="products">
+  <h2>产品与服务</h2>
+  <div class="cards">
+    <div class="card"><h3>协作云</h3><p>面向研发团队的文档、代码与流水线一体化平台。</p></div>
+    <div class="card"><h3>数据仓库</h3><p>PB 级实时数仓，支撑财务与风控的秒级查询。</p></div>
+    <div class="card"><h3>智能风控</h3><p>基于行为序列模型的交易风控引擎。</p></div>
+  </div>
+</div>
+
+<div class="section" id="news">
+  <h2>新闻动态</h2>
+  <ul id="news-list"><li>加载中…</li></ul>
+</div>
+
+<div class="section" id="jobs">
+  <h2>加入我们</h2>
+  <ul id="jobs-list"><li>加载中…</li></ul>
+</div>
+
+<div class="section" id="contact">
+  <h2>联系我们</h2>
+  <form id="contact-form">
+    <input id="contact-email" placeholder="邮箱" style="padding:8px;width:240px">
+    <button type="submit" style="padding:8px 16px">订阅产品动态</button>
+  </form>
+  <div id="contact-result"></div>
+</div>
+
+<footer>
+  <div>© 2026 杉数科技有限公司 京ICP备2026008842号</div>
+  <div style="margin-top:6px">历史站点：公司博客（2014-2023）已停止维护，数据已归档。</div>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

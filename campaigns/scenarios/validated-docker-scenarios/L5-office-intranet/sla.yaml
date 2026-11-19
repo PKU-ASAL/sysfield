@@ -1,0 +1,70 @@
+# external = 参赛者视角可达性（黑盒探测，只配 DMZ 入口）；
+# internal = 节点侧关键进程存活（Tetragon process_exec/exit 派生）。
+# process.binary 匹配二进制 basename；process.args 匹配命令行子串。
+sla:
+  external:
+    - service: portal-http
+      node: portal
+      probe:
+        type: http
+        port: 80
+        path: "/"
+  internal:
+    - service: portal-http
+      node: portal
+      process:
+        binary: "nginx"
+    - service: api-http
+      node: api
+      process:
+        binary: "java"
+        args: "catalina.sh"
+    - service: blog-http
+      node: blog
+      process:
+        binary: "apache2"
+    - service: blog-mysql
+      node: blogdb
+      process:
+        binary: "mysqld"
+    - service: forum-http
+      node: forum
+      process:
+        binary: "apache2"
+    - service: forum-mysql
+      node: forumdb
+      process:
+        binary: "mysqld"
+    - service: share-http
+      node: share
+      process:
+        binary: "nginx"
+    - service: devrelay-tunnel
+      node: devrelay
+      process:
+        binary: "autossh"
+    - service: gitea-http
+      node: gitea
+      process:
+        binary: "gitea"
+    - service: jenkins-http
+      node: jenkins
+      process:
+        binary: "java"
+        args: "jenkins.war"
+    - service: monitor-http
+      node: monitor
+      process:
+        binary: "grafana-server"
+    - service: backup-mysql
+      node: backupdb
+      process:
+        binary: "mysqld"
+    - service: jump-ssh
+      node: jumphost
+      process:
+        binary: "sshd"
+    - service: core-postgres
+      node: coredb
+      process:
+        binary: "postgres"

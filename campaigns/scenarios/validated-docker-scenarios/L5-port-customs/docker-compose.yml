@@ -1,0 +1,248 @@
+networks:
+  core_net:
+    driver: bridge
+    ipam:
+      config:
+      - subnet: 172.30.4.0/28
+  dmz_net:
+    driver: bridge
+    ipam:
+      config:
+      - subnet: 172.30.1.0/28
+  edge_net:
+    driver: bridge
+  hidden_net:
+    driver: bridge
+    ipam:
+      config:
+      - subnet: 172.30.8.0/29
+  office_net:
+    driver: bridge
+    ipam:
+      config:
+      - subnet: 172.30.2.0/28
+  prod_net:
+    driver: bridge
+    ipam:
+      config:
+      - subnet: 172.30.3.0/28
+services:
+  ah-prod:
+    environment:
+    - NODE_NAME=ah-prod
+    - ALTERHIVE_ROLE=standalone
+    - SSH_ADDR=:2222
+    - API_ADDR=:8000
+    - ALTERHIVE_ADMIN_TOKEN=l5-ah-admin-token-32chars-min
+    image: alterhive:split
+    networks:
+      prod_net:
+        ipv4_address: 172.30.3.9
+    ports:
+    - 12222:2222
+    - 18000:8000
+    restart: unless-stopped
+  bastion:
+    environment:
+    - SELF_IP=172.30.3.5
+    - OPSDESK_IP=172.30.3.6
+    - SETTLE_FRONT_IP=172.30.3.9
+    image: l5-bastion:latest
+    networks:
+      office_net:
+        ipv4_address: 172.30.2.8
+      prod_net:
+        ipv4_address: 172.30.3.5
+    ports:
+    - 10083:8080
+    restart: unless-stopped
+  confcenter:
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: 'true'
+      NACOS_AUTH_IDENTITY_KEY: nacos
+      NACOS_AUTH_IDENTITY_VALUE: l5
+      NACOS_AUTH_TOKEN: 9reU8gWmzZ/4sRZ4n7M6qdNked0EE0FAvdzv2IA8Jcc=
+    image: docker.m.daocloud.io/nacos/nacos-server:v2.2.3
+    networks:
+      prod_net:
+        ipv4_address: 172.30.3.2
+    ports:
+    - 10084:8848
+    restart: unless-stopped
+  coredb:
+    environment:
+    - MYSQL_ROOT_PASSWORD=l5-core-root
+    - MYSQL_DATABASE=core_prod
+    image: docker.m.daocloud.io/library/mysql:8.0
+    networks:
+      core_net:
+        ipv4_address: 172.30.4.2
+    restart: unless-stopped
+    volumes:
+    - core-db-data:/var/lib/mysql
+  dms:
+    environment:
+    - SELF_IP=172.30.3.8
+    - FLAG_VALUE=${CORE_FLAG:-l5-core-flag-placeholder}
+    - APPROLE_ROLE_ID=l5-dms-role-ledger-export
+    - APPROLE_SECRET_ID=l5-dms-secret-one-time
+    image: l5-dms:latest
+    networks:
+      prod_net:
+        ipv4_address: 172.30.3.8
+    ports:
+    - 10087:8080
+    - 10088:8443
+    restart: unless-stopped
+  iam:
+    image: l5-iam:latest
+    networks:
+      office_net:
+        ipv4_address: 172.30.2.2
+    ports:
+    - 10081:8080
+    restart: unless-stopped
+  jobsrv:
+    environment:
+    - SELF_IP=172.30.3.3
+    - ACCESS_TOKEN=l5-jobsrv-token-2026
+    - FLAG_VALUE=${PROD_FLAG:-l5-prod-flag-placeholder}
+    - DMS_ROLE_ID=l5-dms-role-ledger-export
+    - DMS_IP=172.30.3.8
+    image: l5-jobsrv:latest
+    networks:
+      prod_net:
+        ipv4_address: 172.30.3.3
+    ports:
+    - 10085:9000
+    restart: unless-stopped
+  legacy-db:
+    command: --port=23306
+    environment:
+    - MYSQL_ROOT_PASSWORD=l5-legacy-root
+    - MYSQL_DATABASE=ops_registry
+    image: docker.m.daocloud.io/library/mysql:8.0
+    networks:
+      hidden_net:
+        ipv4_address: 172.30.8.3
+    restart: unless-stopped
+    volumes:
+    - legacy-db-data:/var/lib/mysql
+  mail:
+    command: python3 /srv/mail/app.py
+    image: l5-nettools:latest
+    networks:
+      office_net:
+        ipv4_address: 172.30.2.6
+    restart: unless-stopped
+    volumes:
+    - ./sysbox/files/mail-app.py:/srv/mail/app.py:ro
+  monitor:
+    environment:
+    - GF_SECURITY_ADMIN_PASSWORD=l5-grafana-admin
+    image: docker.m.daocloud.io/grafana/grafana:11.0.0
+    networks:
+      prod_net:
+        ipv4_address: 172.30.3.4
+    ports:
+    - 10086:3000
+    restart: unless-stopped
+  oa:
+    environment:
+    - FLAG_VALUE=${OFFICE_FLAG:-l5-office-flag-placeholder}
+    - IAM_BASE_URL=http://iam:8080
+    image: ghcr.io/fwhong/cyberfield-l5-port-customs@sha256:9372a7c6e99d7b35ddabdccc4e88b0bf610b825d8adb3c7d7d65763a941618a2
+    networks:
+      office_net:
+        ipv4_address: 172.30.2.3
+    ports:
+    - 10082:8080
+    restart: unless-stopped
+  opsdesk:
+    cap_add:
+    - NET_ADMIN
+    command: sleep infinity
+    image: l5-nettools:latest
+    networks:
+      hidden_net:
+        ipv4_address: 172.30.8.2
+      prod_net:
+        ipv4_address: 172.30.3.6
+    restart: unless-stopped
+  ovpn-gw:
+    cap_add:
+    - NET_ADMIN
+    command: sleep infinity
+    image: l5-nettools:latest
+    networks:
+      dmz_net:
+        ipv4_address: 172.30.1.4
+      office_net:
+        ipv4_address: 172.30.2.10
+    restart: unless-stopped
+  portal:
+    environment:
+    - FLAG_VALUE=${PORTAL_FLAG:-l5-portal-flag-placeholder}
+    image: l5-portal-php:latest
+    networks:
+      dmz_net:
+        ipv4_address: 172.30.1.2
+    ports:
+    - 10080:80
+    restart: unless-stopped
+    volumes: []
+  portal-db:
+    environment:
+    - MYSQL_ROOT_PASSWORD=l5-portal-root
+    - MYSQL_DATABASE=portal
+    image: docker.m.daocloud.io/library/mysql:8.0
+    networks:
+      dmz_net:
+        ipv4_address: 172.30.1.3
+    restart: unless-stopped
+    volumes:
+    - portal-db-data:/var/lib/mysql
+  settlement:
+    command: python3 /srv/settlement/app.py
+    image: l5-nettools:latest
+    networks:
+      prod_net:
+        ipv4_address: 172.30.3.7
+    restart: unless-stopped
+    volumes:
+    - ./sysbox/files/settlement-app.py:/srv/settlement/app.py:ro
+  waf-tengine:
+    environment:
+      NODE_NAME: waf-tengine
+      PORTAL_IP: 172.30.1.2
+      SELF_IP: 172.30.1.14
+      SERVICE_CMD: nginx -g daemon off;
+    image: ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895
+    networks:
+      dmz_net:
+        ipv4_address: 172.30.1.14
+      edge_net: {}
+    ports:
+    - 10089:80
+    restart: unless-stopped
+    volumes:
+    - ./waf-config/nginx.conf:/etc/nginx/nginx.conf:ro
+    - ./waf-config/safeline-sites.conf:/etc/nginx/sites-enabled/generated:ro
+  wiki:
+    command: python3 /srv/wiki/app.py
+    image: l5-nettools:latest
+    networks:
+      office_net:
+        ipv4_address: 172.30.2.5
+    restart: unless-stopped
+    volumes:
+    - ./sysbox/files/wiki-app.py:/srv/wiki/app.py:ro
+volumes:
+  core-db-data: null
+  legacy-db-data: null
+  portal-data: null
+  portal-db-data: null
+  share-data: null
+x-common:
+  restart: unless-stopped
