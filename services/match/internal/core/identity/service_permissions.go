@@ -15,7 +15,10 @@ func ValidateServiceCredential(role, subject string, bounds Bounds, scopes []str
 	if subject == "" || subject != strings.TrimSpace(subject) || len(subject) > 80 || len(scopes) == 0 {
 		return ErrForbidden
 	}
-	if bounds.TeamID != "" || bounds.AssignmentID != "" || bounds.Generation != 0 {
+	if bounds.AssignmentID != "" || bounds.Generation != 0 {
+		return ErrForbidden
+	}
+	if bounds.TeamID != "" && (bounds.CampaignID == "" || len(scopes) != 1 || scopes[0] != "scoring:adjustment:write") {
 		return ErrForbidden
 	}
 	seen := map[string]bool{}

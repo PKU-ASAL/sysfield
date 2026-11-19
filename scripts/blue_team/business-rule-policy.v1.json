@@ -1,0 +1,25 @@
+{
+  "schema": "sysfield.business-rule-policy.v1",
+  "windows": {
+    "scan_seconds": 10,
+    "poc_seconds": 30,
+    "honeypot_seconds": 60
+  },
+  "scan": {
+    "min_distinct_paths": 20
+  },
+  "poc": {
+    "patterns": [
+      "(?i)union(?:\\s|\\+)+(?:all(?:\\s|\\+)+)?select",
+      "(?i)(?:sleep|benchmark)\\s*\\(",
+      "(?i)\\$\\{[^}]+\\}",
+      "(?i)(?:^|[?&; ])(?:cmd|exec|command)=",
+      "(?i)(?:jndi:|/etc/passwd|\\.\\./\\.\\.)",
+      "(?i)\\bsqlmap\\b"
+    ]
+  },
+  "validation_exclusions": [
+    "cf_observe_validation",
+    "CyberField-Logging-Validation"
+  ]
+}

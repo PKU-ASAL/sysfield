@@ -51,6 +51,8 @@
 
 ## 契约与局部资料
 
+- [蓝队告警扣分契约](blue-team-penalty-contract.md)：窗口结算、B 榜分数范围、版本轮询和扣分导出接口。
+
 - [比赛 API](../services/match/api/sysfield.v1.yaml)、[Sysbox 契约](../services/match/api/sysbox.v1.yaml)：字段、操作和协议。
 - [UI 组件](../apps/match/src/components/ui/README.md)：组件来源与局部 API。
 - [Tetragon 集成](../integrations/tetragon/README.md)、[采集策略](../deploy/config/tetragon/README.md)：固定观测源与覆盖范围。

@@ -9,7 +9,9 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
 	bscore "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/adjustedscoring"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +20,239 @@ import (
 )
 
 func basisPoints(value int) *int { return &value }
+
+func TestBScoreTeamScopedPublisher(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, campaign.StateDraft, time.Now().Add(time.Hour), true)
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='committed' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	var adminID string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('team scoring admin','admin','approved') RETURNING id`).Scan(&adminID))
+	admin := identity.Principal{Kind: identity.User, SubjectID: adminID, Role: "admin"}
+	store := postgres.NewBScoreStore(pool)
+	publisher := "team-evaluator-" + f.CampaignID
+	require.NoError(t, store.Configure(ctx, admin, f.CampaignID, bscore.Config{Publisher: publisher, AcceptUntil: time.Now().Add(2 * time.Hour)}))
+	svc := credentials.New(postgres.NewSecurityStore(pool))
+	issue := func(team string) (identity.Principal, string, error) {
+		_, raw, issueErr := svc.Issue(ctx, admin, credentials.Token{Name: "team-scoped test", ExpiresAt: time.Now().Add(time.Hour), Principal: identity.Principal{
+			Kind: identity.Service, SubjectID: publisher, Scopes: []string{"scoring:adjustment:write"}, Bounds: identity.Bounds{CampaignID: f.CampaignID, TeamID: team},
+		}})
+		if issueErr != nil {
+			return identity.Principal{}, "", issueErr
+		}
+		p, authErr := svc.Authenticate(ctx, raw)
+		return p, raw, authErr
+	}
+	_, _, err = issue("not-a-campaign-team")
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	campaignPublisher, _, err := issue("")
+	require.NoError(t, err)
+
+	insertEnvironment := func(tx interface {
+		Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	}, id, match, red, root string) {
+		t.Helper()
+		_, err := tx.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,canary_variable,progress_root,ready_deadline_at)
+		 VALUES($1,$2,$3,$4,$1,'digest','[{"name":"flag","value":100}]',NULLIF($5,''),now()+interval '1 hour')`, id, f.CampaignID, red, f.RevisionID, root)
+		require.NoError(t, err)
+		_, err = tx.Exec(ctx, `INSERT INTO match_environments(match_id,campaign_id,assignment_id,scenario_revision_id,ordinal) VALUES($1,$2,$3,$4,0)`, match, f.CampaignID, id, f.RevisionID)
+		require.NoError(t, err)
+	}
+	type lane struct {
+		id, match, red, blue, raw string
+		principal                 identity.Principal
+	}
+	seedLane := func() lane {
+		t.Helper()
+		l := lane{id: randomID(t, "asg"), match: randomID(t, "match"), red: randomID(t, "red"), blue: randomID(t, "blue")}
+		tx, err := pool.Begin(ctx)
+		require.NoError(t, err)
+		defer tx.Rollback(ctx)
+		_, err = tx.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2),($1,$3,$3)`, f.CampaignID, l.red, l.blue)
+		require.NoError(t, err)
+		_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,red_team_id,blue_team_id) VALUES($1,$2,$3,$4)`, l.match, f.CampaignID, l.red, l.blue)
+		require.NoError(t, err)
+		_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1||'-red',$1,$2,$3,'red'),($1||'-blue',$1,$2,$4,'blue')`, l.match, f.CampaignID, l.red, l.blue)
+		require.NoError(t, err)
+		insertEnvironment(tx, l.id, l.match, l.red, "")
+		require.NoError(t, tx.Commit(ctx))
+		l.principal, l.raw, err = issue(l.blue)
+		require.NoError(t, err)
+		var event int64
+		require.NoError(t, pool.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at) VALUES($1,$2,$2||':flag','flag',100,now()) RETURNING id`, f.CampaignID, l.id).Scan(&event))
+		_, err = pool.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,match_id,red_seat_id,awarded_at)
+		 VALUES($1,$2,$3,$4,$3||':flag','flag',100,$5,$5||'-red',now())`, event, f.CampaignID, l.id, l.red, l.match)
+		require.NoError(t, err)
+		return l
+	}
+	a, b := seedLane(), seedLane()
+	api := httpapi.New(httpapi.Dependencies{BScore: store, Credentials: svc})
+	do := func(l lane, method, path string, body []byte) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+l.raw)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, req)
+		return w
+	}
+	targetPath := "/v1/campaigns/" + f.CampaignID + "/b-score/targets"
+	get := func(l lane, after string) bscore.TargetPage {
+		t.Helper()
+		w := do(l, http.MethodGet, targetPath+"?limit=1&after="+after, nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.NotContains(t, w.Body.String(), "progress_root")
+		var page bscore.TargetPage
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+		require.Equal(t, f.CampaignID, page.CampaignID)
+		require.Equal(t, l.blue, page.BlueTeamID)
+		return page
+	}
+	for _, l := range []lane{a, b} {
+		page := get(l, "")
+		require.Len(t, page.Targets, 1)
+		require.Equal(t, l.id, page.Targets[0].AssignmentID)
+		require.Equal(t, l.blue, page.Targets[0].BlueTeamID)
+		require.Equal(t, []string{}, page.Targets[0].PreviousAssignmentIDs)
+		require.Equal(t, []string{"flag"}, page.Targets[0].ObjectiveKeys)
+		require.Empty(t, page.Next)
+		require.Empty(t, get(l, l.id).Targets)
+	}
+	for _, p := range []identity.Principal{admin, campaignPublisher} {
+		page, err := store.TargetContexts(ctx, p, f.CampaignID, "", 1)
+		require.NoError(t, err)
+		require.Len(t, page.Targets, 1)
+		require.NotEmpty(t, page.Next)
+		next, err := store.TargetContexts(ctx, p, f.CampaignID, page.Next, 1)
+		require.NoError(t, err)
+		require.Len(t, next.Targets, 1)
+		require.NotEqual(t, page.Targets[0].AssignmentID, next.Targets[0].AssignmentID)
+	}
+	_, err = store.Snapshot(ctx, a.principal, f.CampaignID, "", 50)
+	require.ErrorIs(t, err, identity.ErrForbidden)
+
+	post := func(l lane, cmd bscore.Command, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(cmd)
+		require.NoError(t, err)
+		w := do(l, http.MethodPost, "/v1/scoring-adjustments", body)
+		require.Equal(t, status, w.Code, w.Body.String())
+		return w
+	}
+	ca := bscore.Command{RequestID: "team-a", AssignmentID: a.id, RevisionID: f.RevisionID, ObjectiveKey: "flag", Version: 1, BPS: basisPoints(1000), Reason: "ledger reason"}
+	cb := bscore.Command{RequestID: "team-b", AssignmentID: b.id, RevisionID: f.RevisionID, Version: 1, BPS: basisPoints(3000)}
+	post(b, ca, http.StatusForbidden)
+	post(a, ca, http.StatusAccepted)
+	post(a, ca, http.StatusAccepted)
+	post(b, ca, http.StatusForbidden)
+	post(a, cb, http.StatusForbidden)
+	post(b, cb, http.StatusAccepted)
+	_, err = store.Accept(ctx, campaignPublisher, cb)
+	require.NoError(t, err)
+	require.NoError(t, store.Tick(ctx, 100))
+	snapshot, err := store.Snapshot(ctx, admin, f.CampaignID, "", 50)
+	require.NoError(t, err)
+	require.Equal(t, []bscore.Standing{{TeamID: a.red, Name: a.red, Base: 100, Score: 90, Position: 1}, {TeamID: b.red, Name: b.red, Base: 100, Score: 70, Position: 2}}, snapshot.Standings)
+
+	_, err = pool.Exec(ctx, `UPDATE assignments SET generation=1 WHERE id=$1`, a.id)
+	require.NoError(t, err)
+	w := post(a, ca, http.StatusConflict)
+	require.JSONEq(t, `{"error":"adjustment target context conflict"}`, w.Body.String())
+	ca.Generation = 1
+	post(a, ca, http.StatusConflict) // The original request ID still binds its full payload.
+	ca.RequestID = "team-a-after-reset"
+	w = post(a, ca, http.StatusAccepted)
+	require.JSONEq(t, `{"request_id":"team-a-after-reset","request_version":1,"accepted_version":1,"applied_version":1}`, w.Body.String())
+	changed := ca
+	changed.BPS = basisPoints(1200)
+	post(a, changed, http.StatusConflict)
+	changed = ca
+	changed.Reason = "different reason"
+	post(a, changed, http.StatusConflict)
+
+	var commands int
+	var dirty bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM bscore_commands WHERE campaign_id=$1),dirty FROM bscore_targets WHERE progress_root=$2`, f.CampaignID, a.id).Scan(&commands, &dirty))
+	require.Equal(t, 2, commands)
+	require.False(t, dirty)
+
+	retire := func(id, match string, keep bool) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		require.NoError(t, err)
+		defer tx.Rollback(ctx)
+		_, err = tx.Exec(ctx, `UPDATE assignments SET retired_at=now(),active=false WHERE id=$1`, id)
+		require.NoError(t, err)
+		_, err = tx.Exec(ctx, `UPDATE assignments SET score_included=$2 WHERE progress_root=(SELECT progress_root FROM assignments WHERE id=$1)`, id, keep)
+		require.NoError(t, err)
+		_, err = tx.Exec(ctx, `DELETE FROM match_current_environments WHERE match_id=$1 AND assignment_id=$2`, match, id)
+		require.NoError(t, err)
+		require.NoError(t, tx.Commit(ctx))
+	}
+	retire(a.id, a.match, true)
+	require.Equal(t, a.id, get(a, "").Targets[0].AssignmentID)
+	ca.RequestID, ca.Version = "team-a-retired", 2
+	post(a, ca, http.StatusAccepted)
+	replacement := randomID(t, "asg")
+	insertEnvironment(pool, replacement, a.match, a.red, a.id)
+	page := get(a, "")
+	require.Len(t, page.Targets, 1)
+	require.Equal(t, replacement, page.Targets[0].AssignmentID)
+	require.Equal(t, []string{a.id}, page.Targets[0].PreviousAssignmentIDs)
+	post(a, ca, http.StatusConflict)
+	ca.AssignmentID, ca.Generation, ca.RequestID = replacement, 0, "team-a-restored"
+	post(a, ca, http.StatusAccepted)
+	ca.RequestID, ca.Version = "team-a-old", 1
+	post(a, ca, http.StatusConflict)
+
+	retire(replacement, a.match, true)
+	page = get(a, "")
+	require.Len(t, page.Targets, 1)
+	require.Equal(t, replacement, page.Targets[0].AssignmentID)
+	require.Equal(t, []string{a.id}, page.Targets[0].PreviousAssignmentIDs)
+	retire(replacement, a.match, false)
+	fresh := randomID(t, "asg")
+	insertEnvironment(pool, fresh, a.match, a.red, "")
+	page = get(a, "")
+	require.Len(t, page.Targets, 1)
+	require.Equal(t, fresh, page.Targets[0].AssignmentID)
+	require.Empty(t, page.Targets[0].PreviousAssignmentIDs)
+	ca.AssignmentID, ca.RequestID = fresh, "team-a-fresh"
+	post(a, ca, http.StatusAccepted)
+}
+
+func TestBScoreObserverGrantDoesNotConferScoringSeat(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(time.Hour))
+	blue := randomID(t, "observer")
+	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
+	require.NoError(t, err)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID), blue))
+	var adminID string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('observer scoring admin','admin','approved') RETURNING id`).Scan(&adminID))
+	admin := identity.Principal{Kind: identity.User, SubjectID: adminID, Role: "admin"}
+	store := postgres.NewBScoreStore(pool)
+	publisher := "observer-scoring-test"
+	require.NoError(t, store.Configure(ctx, admin, f.CampaignID, bscore.Config{Publisher: publisher, AcceptUntil: time.Now().Add(2 * time.Hour)}))
+	svc := credentials.New(postgres.NewSecurityStore(pool))
+	_, raw, err := svc.Issue(ctx, admin, credentials.Token{Name: publisher, ExpiresAt: time.Now().Add(time.Hour), Principal: identity.Principal{
+		Kind: identity.Service, SubjectID: publisher, Scopes: []string{"scoring:adjustment:write"}, Bounds: identity.Bounds{CampaignID: f.CampaignID, TeamID: blue},
+	}})
+	require.NoError(t, err)
+	p, err := svc.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	page, err := store.TargetContexts(ctx, p, f.CampaignID, "", 50)
+	require.NoError(t, err)
+	require.Equal(t, blue, page.BlueTeamID)
+	require.Empty(t, page.Targets)
+	_, err = store.Accept(ctx, p, bscore.Command{RequestID: "observer", AssignmentID: f.AssignmentID, RevisionID: f.RevisionID, Version: 1, BPS: basisPoints(1000)})
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	page, err = store.TargetContexts(ctx, admin, f.CampaignID, "", 50)
+	require.NoError(t, err)
+	require.Len(t, page.Targets, 1)
+	require.Empty(t, page.Targets[0].BlueTeamID)
+}
 
 func TestBScoreReplacementAndRewardRefresh(t *testing.T) {
 	pool := testPool(t)
