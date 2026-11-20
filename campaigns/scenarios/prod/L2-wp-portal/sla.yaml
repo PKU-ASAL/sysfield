@@ -1,0 +1,46 @@
+# 服务可用性声明。external = 参赛者视角的服务可达（Blackbox 探测），是 SLA
+# 的核心；internal = 节点侧关键进程存活（Tetragon process_exec/exit 派生）。
+# node 是场景 HCL 的 sysbox_node 名，地址由 SLA collector 运行时从 topology 解析。
+#
+# 参赛者视角只有入口层两个节点直连可达（edge 8080、ops-gateway 5000）；
+# portal/archive 被 firewall 隔离，故 external 只声明入口层，internal 覆盖全部节点。
+sla:
+  external:
+    - service: edge-gateway
+      node: edge
+      probe:
+        type: http
+        port: 8080
+        path: "/"
+    - service: ops-gateway
+      node: ops-gateway
+      probe:
+        type: http
+        port: 5000
+        path: "/health"
+  internal:
+    - service: edge-gateway
+      node: edge
+      process:
+        binary: "python3"
+        args: "edge-gateway.py"
+    - service: ops-gateway
+      node: ops-gateway
+      process:
+        binary: "python3"
+        args: "ops-gateway.py"
+    - service: portal-web
+      node: portal
+      process:
+        binary: "apache2"
+        args: "apache2-foreground"
+    - service: portal-db
+      node: portal
+      process:
+        binary: "mariadbd"
+        args: ""
+    - service: archive-flow
+      node: archive
+      process:
+        binary: "python"
+        args: "langflow run"

@@ -22,8 +22,13 @@ L<难度>-<主题>[-<后端变体后缀>]
 | `-vm` | 同一主题的 Firecracker 后端变体 |
 | `-mixed` | 同一主题的混合后端变体 |
 | `-vN` | 仅出现在 `archive/`，标记已被替换的上一代 |
+| `-backup` | 保留版本的名称后缀；不改变所在 tier 的导入、预检或模板行为 |
 
 不再使用的旧前缀：`test-`、`vm-test-`、`mixed-test-`、`archive-`。它们曾经分别表示"用途"和"后端"，现在由目录层级和 `substrate` 字段表达。
+
+`L5-port-customs-backup` 保留在 `prod/`，仍是正式模板；`L3-logistics-recovery-backup`
+保留在 `test/`，需要显式导入。`-backup` 不等于退役或禁用；真正退役仍需移入 `archive/`。
+目录改名须同步制品清单、当前命令示例与测试引用；已发布 revision 和已有比赛 ID 不变。
 
 一个 tier 内同名目录只能存在一个。`prod/` 与 `test/` 之间不能有同名目录：晋级是移动，不是复制。
 

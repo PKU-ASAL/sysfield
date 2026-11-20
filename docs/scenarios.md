@@ -115,9 +115,13 @@ resource "sysbox_node" "dc01" {
 
 | 层 | 目录 | 使用方式 |
 | --- | --- | --- |
-| `prod/` | `L1-struts2`、`L2-legacy-portal`、`L2-records-intranet`、`L3-ecommerce`、`L3-skylark`、`L5-manufacturing-prod`、`L5-office-intranet`、`L5-port-customs` | `scenario templates` 列出；`import --all` 导入全部 8 道 |
-| `test/` | `L0-firecracker-smoke`、`L1-firecracker-web`、`*-vm` 变体、`L2-struts2-records-mixed`、`L2-windows-ad`、`L2-windows-ad-pivot`、`L3-logistics-recovery`、`L3-office-intranet`、`L3-windows-ad-chain` | 仅 `scenario import --dir`；VM / mixed 需先准备并核验宿主制品 |
+| `prod/` | `L1-struts2`、`L2-legacy-portal`、`L2-records-intranet`、`L2-wp-portal`、`L3-ecommerce`、`L3-skylark`、`L5-manufacturing-prod`、`L5-office-intranet`、`L5-port-customs-backup` | `scenario templates` 列出；`import --all` 导入全部 9 道 |
+| `test/` | `L0-firecracker-smoke`、`L1-firecracker-web`、`*-vm` 变体、`L2-struts2-records-mixed`、`L2-windows-ad`、`L2-windows-ad-pivot`、`L3-logistics-recovery-backup`、`L3-office-intranet`、`L3-windows-ad-chain` | 仅 `scenario import --dir`；VM / mixed 需先准备并核验宿主制品 |
 | `archive/` | `L3-five-tier(-vm)`、`L3-tree-alpha(-vm)`、`L5-manufacturing-prod-v1/-v2`、`L5-port-customs-v1/-v2`、`L*-…-v1` | 仅 `scenario import --dir` 显式复现，CLI 打印退役提示 |
+
+`-backup` 仅是名称后缀，不改变生命周期层级。新建比赛使用新目录名；已发布 revision、
+历史比赛与成绩不重命名。L2 WP portal 的构建方法和有界验收记录见
+[场景说明](../campaigns/scenarios/prod/L2-wp-portal/README.md)。
 
 `test/` 不保证已在目标宿主完成运行验收。Windows/libvirt 题（`L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain`）另需匹配 Windows PR #48 的 API/agent 镜像与 VM 制品，当前只完成静态集成与单元验证。
 
