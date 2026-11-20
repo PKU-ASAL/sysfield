@@ -135,7 +135,7 @@ class IpTapInspector:
 
     def verify(self, tap: str, bridge: str) -> None:
         try:
-            link = json.loads(self.run("-j", "-d", "link", "show", "dev", tap))[0]
+            link = json.loads(self.run("-j", "-d", "link", "show", "test", tap))[0]
         except (subprocess.CalledProcessError, ValueError, IndexError):
             raise RuntimeError(f"{tap} does not exist; the operator must prepare it") from None
         info = link.get("linkinfo") or {}

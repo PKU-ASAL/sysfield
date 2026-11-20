@@ -30,7 +30,7 @@ from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.multihost import ROOT, SCENARIO, platform  # noqa: F401 - the lab fixture
 
-SECOND_SCENARIO = "test-L2-struts2-records"
+SECOND_SCENARIO = "L2-records-intranet"
 
 FOREIGN_LABEL = "sysfield.e2e.foreign"
 

@@ -7,7 +7,7 @@ SCENARIOS = Path(__file__).resolve().parents[2] / "campaigns" / "scenarios"
 
 
 def test_every_current_scenario_declares_explicit_visibility_policy() -> None:
-    files = sorted(SCENARIOS.glob("*/metadata.yaml"))
+    files = sorted([*SCENARIOS.glob("prod/*/metadata.yaml"), *SCENARIOS.glob("test/*/metadata.yaml")])
     assert files
     for path in files:
         metadata = yaml.safe_load(path.read_text(encoding="utf-8"))

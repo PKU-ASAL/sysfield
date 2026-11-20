@@ -1,7 +1,7 @@
 """Source regression tests for the v31 startup contract (runtime acceptance is separate)."""
 import json,re
 from pathlib import Path
-S=Path(__file__).resolve().parents[2]/'campaigns/scenarios/L3-manufacturing-prod'
+S=Path(__file__).resolve().parents[2]/'campaigns/scenarios/archive/L5-manufacturing-prod-v1'
 H=(S/'sysbox/field.sysbox.hcl').read_text()
 def blocks(kind):
  return list(re.finditer(r'resource "'+kind+r'" "([^"]+)" \{(.*?)(?=\nresource |\ncheck |\Z)',H,re.S))

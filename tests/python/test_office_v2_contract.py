@@ -6,7 +6,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = ROOT / "campaigns" / "scenarios"
-V2 = SCENARIOS / "test-L3-office-intranet-v2"
+V2 = SCENARIOS / "prod" / "L5-office-intranet"
 
 
 def flags(name: str) -> dict[str, int]:
@@ -15,7 +15,7 @@ def flags(name: str) -> dict[str, int]:
 
 
 def test_v2_seven_flag_scoring_does_not_change_v1() -> None:
-    assert flags("test-L3-office-intranet-v2") == {
+    assert flags("prod/L5-office-intranet") == {
         "portal-flag": 100,
         "forum-service-flag": 100,
         "forum-host-flag": 300,
@@ -24,7 +24,7 @@ def test_v2_seven_flag_scoring_does_not_change_v1() -> None:
         "monitor-flag": 300,
         "coredb-flag": 600,
     }
-    original = flags("test-L3-office-intranet")
+    original = flags("test/L3-office-intranet")
     assert original["forum-flag"] == 200
     assert len(original) == 6 and sum(original.values()) == 1900
 

@@ -24,9 +24,9 @@ teams:
   - {id: team-red-b, name: Red B}
   - {id: team-blue-b, name: Blue B}
 scenarios:
-  - test-L2-struts2-records
-  - test-L2-edge-portal-records
-  - test-L1-struts2-rce
+  - L2-records-intranet
+  - L2-legacy-portal
+  - L1-struts2
 disclosure: high
 window_open_offset: -1m
 window_close_offset: 6h

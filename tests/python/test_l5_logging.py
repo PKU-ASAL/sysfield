@@ -2,7 +2,7 @@
 from pathlib import Path
 import os, subprocess
 
-S=Path(__file__).resolve().parents[2]/'campaigns/scenarios/L5-port-customs-v2'
+S=Path(__file__).resolve().parents[2]/'campaigns/scenarios/archive/L5-port-customs-v2'
 
 def test_detached_services_persist_logs():
     h=(S/'sysbox/field.sysbox.hcl').read_text()

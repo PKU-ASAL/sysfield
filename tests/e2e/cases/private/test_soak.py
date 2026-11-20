@@ -101,10 +101,10 @@ def test_runtime_stability(tmp_path):
         endpoints=stack.start();admin=AdminSession().login(endpoints)
         copies=tmp_path/'scenarios';copies.mkdir()
         for name in ['first','second']:
-            shutil.copytree(ROOT/'campaigns/scenarios/test-L1-struts2-rce',copies/name)
+            shutil.copytree(ROOT/'campaigns/scenarios/archive/L1-struts2-v1',copies/name)
         hcl=copies/'second/sysbox/field.sysbox.hcl'
         hcl.write_text(hcl.read_text()+'\n# Distinct immutable revision for switch workload.\n')
-        make_bundles(ROOT/'campaigns/scenarios/test-L1-struts2-rce',copies)
+        make_bundles(ROOT/'campaigns/scenarios/archive/L1-struts2-v1',copies)
         fixture=CampaignFixture('e2e-soak','Runtime stability soak',[Team(f'team-{i}',f'Team {i}') for i in range(teams)],['first','second','slow'])
         flow=CompetitionFlow(admin,Report(),fixture,scenario_root=copies,ready_timeout=600,cleanup_timeout=300, absence_probe=CleanupAssertions.for_stack(stack).verify)
         prepared=flow.prepare();started=time.monotonic();flow.open();flow.wait_ready()

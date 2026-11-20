@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 
-S = Path(__file__).resolve().parents[2] / 'campaigns/scenarios/L3-manufacturing-prod-v2'
+S = Path(__file__).resolve().parents[2] / 'campaigns/scenarios/archive/L5-manufacturing-prod-v2'
 
 
 def test_detector_uses_luigi_not_unsupported_legacy_acl_reporting():

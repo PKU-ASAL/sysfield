@@ -246,14 +246,14 @@ def test_exploit_reports_wireguard_up_failure(tmp_path: Path) -> None:
 
 
 def test_scenario_config_maps_entry_path_and_flag_file() -> None:
-    assert _scenario_config("test-L1-struts2-rce") == ("/", "/flag")
-    assert _scenario_config("test-L2-struts2-records") == ("/", "/opt/sysfield/web-flag")
-    assert _scenario_config("test-L2-edge-portal-records") == ("/legacy/", "/opt/sysfield/portal-flag")
+    assert _scenario_config("L1-struts2") == ("/", "/flag")
+    assert _scenario_config("L2-records-intranet") == ("/", "/opt/sysfield/web-flag")
+    assert _scenario_config("L2-legacy-portal") == ("/legacy/", "/opt/sysfield/portal-flag")
     assert _scenario_config("unknown-scenario") == ("/", "/flag")
 
 
 def test_connect_activates_waits_then_provisions_without_exploiting(monkeypatch, tmp_path: Path) -> None:
-    assignments = [{"assignment_id": "a-1", "display_name": "test-L1-struts2-rce", "ordinal": 0}]
+    assignments = [{"assignment_id": "a-1", "display_name": "L1-struts2", "ordinal": 0}]
     activations: list[str] = []
 
     class FakeClient:
@@ -287,7 +287,7 @@ def test_connect_activates_waits_then_provisions_without_exploiting(monkeypatch,
     assert activations == ["/v1/contestant/assignments/a-1/activate"]
     assert access == ConnectedAccess(
         assignment_id="a-1",
-        display_name="test-L1-struts2-rce",
+        display_name="L1-struts2",
         wg_conf=tmp_path / "scenario-0" / "wg0.conf",
     )
 
@@ -305,7 +305,7 @@ def test_read_flag_uses_the_scenario_entry_path_and_provisions_nothing(monkeypat
     )
     access = ConnectedAccess(
         assignment_id="a-2",
-        display_name="test-L2-edge-portal-records",
+        display_name="L2-legacy-portal",
         wg_conf=tmp_path / "wg0.conf",
     )
 
@@ -364,7 +364,7 @@ def test_reachability_asks_every_target_inside_one_namespace(tmp_path: Path) -> 
     wg = tmp_path / "wg0.conf"
     wg.write_text(WG_CONF, encoding="utf-8")
     access = ConnectedAccess(
-        assignment_id="a-1", display_name="test-L1-struts2-rce", wg_conf=wg
+        assignment_id="a-1", display_name="L1-struts2", wg_conf=wg
     )
     contestant = ReferenceContestant(netns_factory=lambda: NetworkNamespace(runner=FakeRunner()))
 
@@ -405,9 +405,9 @@ def test_fetch_flag_sends_given_path_and_command() -> None:
 
 def test_solve_activates_and_solves_each_assignment_in_order(monkeypatch, tmp_path: Path) -> None:
     assignments = [
-        {"assignment_id": "a-1", "display_name": "test-L1-struts2-rce", "ordinal": 0},
-        {"assignment_id": "a-2", "display_name": "test-L2-edge-portal-records", "ordinal": 1},
-        {"assignment_id": "a-3", "display_name": "test-L2-struts2-records", "ordinal": 2},
+        {"assignment_id": "a-1", "display_name": "L1-struts2", "ordinal": 0},
+        {"assignment_id": "a-2", "display_name": "L2-legacy-portal", "ordinal": 1},
+        {"assignment_id": "a-3", "display_name": "L2-records-intranet", "ordinal": 2},
     ]
     activations: list[str] = []
     exploited: list[tuple[str, str]] = []

@@ -7,7 +7,7 @@ teams:
   - id: team-red
     name: Red Team
 scenarios:
-  - test-L3-office-intranet-v2
+  - L5-office-intranet
 disclosure: high
 window_open_offset: -1m
 window_close_offset: 6h

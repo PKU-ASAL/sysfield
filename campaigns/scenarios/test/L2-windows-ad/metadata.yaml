@@ -1,0 +1,24 @@
+name: "Windows AD: Audit-Readers"
+difficulty: L2
+description: "An isolated Windows Server 2025 domain controller hosts an audit SMB share. A delegated group permission exposes the assignment flag."
+task_low: |
+  Connect to your team's domain controller over the VPN. Domain: arena.test.
+  Start with analyst@arena.test / Winter2026!Lab. Investigate the Audit-Readers
+  group and the Audit SMB share, then submit the 64-character flag.
+task_mid: |
+  LDAP permissions determine who may change a group's membership. Inspect the
+  Audit-Readers object's access control list using your analyst account.
+task_high: |
+  Your analyst account has WriteProperty on the group's member attribute.
+  Add analyst to Audit-Readers, reconnect to \\DC01\Audit, and read flag.txt.
+canary:
+  flags:
+    - name: flag
+      node: dc
+      value: 100
+
+contestant_view: full
+contestant_observation: assignment
+
+substrate: libvirt
+state: test

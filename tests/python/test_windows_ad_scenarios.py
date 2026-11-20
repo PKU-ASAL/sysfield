@@ -9,15 +9,15 @@ import lib
 
 
 SCENARIOS = {
-    "L2-windows-ad": ("vm-test-L2-windows-ad-audit", 1),
-    "L2-windows-ad-pivot": ("vm-test-L2-windows-ad-member-pivot", 2),
-    "L3-windows-ad-chain": ("vm-test-L3-windows-ad-deploy-chain", 3),
+    "L2-windows-ad": ("test/L2-windows-ad", 1),
+    "L2-windows-ad-pivot": ("test/L2-windows-ad-pivot", 2),
+    "L3-windows-ad-chain": ("test/L3-windows-ad-chain", 3),
 }
 
 
 def test_windows_domain_bundles_drop_removed_observer_options_and_document_collector():
-    for short_name, (directory, node_count) in SCENARIOS.items():
-        assert lib.SCENARIOS[short_name] == directory
+    for name, (directory, node_count) in SCENARIOS.items():
+        assert lib.scenario_dir(name) == ROOT / "campaigns" / "scenarios" / directory
         bundle = ROOT / "campaigns" / "scenarios" / directory
         files = lib.read_scenario_bundle(bundle)
         assert "metadata.yaml" in files
@@ -35,7 +35,7 @@ def test_windows_domain_bundles_drop_removed_observer_options_and_document_colle
 
 
 def test_deploy_chain_readiness_runs_from_non_rebooting_dc():
-    bundle = ROOT / 'campaigns/scenarios/vm-test-L3-windows-ad-deploy-chain'
+    bundle = ROOT / 'campaigns/scenarios/test/L3-windows-ad-chain'
     hcl = (bundle / 'sysbox/field.sysbox.hcl').read_text()
     checks = hcl[hcl.index('check "dc_s3_objects"'):]
     assert 'node    = sysbox_node.app.id' not in checks

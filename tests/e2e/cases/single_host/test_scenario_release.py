@@ -29,7 +29,7 @@ def variants(root):
     names = ['release-a', 'release-b', 'release-c']
     for name in names:
         target = root / name
-        shutil.copytree(ROOT / 'campaigns/scenarios/test-L1-struts2-rce', target)
+        shutil.copytree(ROOT / 'campaigns/scenarios/archive/L1-struts2-v1', target)
         metadata = target / 'metadata.yaml'
         data = yaml.safe_load(metadata.read_text())
         data['name'] = name
@@ -115,7 +115,7 @@ def test_prerequisites_and_live_release(tmp_path):
             red.post(f'/v1/contestant/assignments/{aid}/activate')
             probe._wait_ready(red, aid)
             p = prepare_package(endpoints, token, tmp_path / label, assignment_id=aid, client=red)
-            return p, ConnectedAccess(aid, 'test-L1-struts2-rce', p.wg_conf, p.agent_token)
+            return p, ConnectedAccess(aid, 'L1-struts2', p.wg_conf, p.agent_token)
 
         pb, _ = access(b, 'b')
         flag_b = probe._exploit(pb.wg_conf, '/', '/flag')

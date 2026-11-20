@@ -58,7 +58,7 @@ from tests.e2e.suites.multihost_acceptance import assess
 
 B_PUBLISHER = "e2e-analysis"
 B_BASELINE_BASIS_POINTS = 1000
-SCENARIOS = ("test-L1-struts2-rce", "test-L2-struts2-records", "test-L2-edge-portal-records")
+SCENARIOS = ("L1-struts2", "L2-records-intranet", "L2-legacy-portal")
 
 DEPLOY_CHECKS = (
     "campaign_team_creation", "scenario_import", "multi_scenario_switch",

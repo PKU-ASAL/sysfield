@@ -38,9 +38,9 @@ TCP_PROBE_SCRIPT = Path(__file__).resolve().with_name("tcp_probe.py")
 # lives on (L2-edge-portal-records hides it behind an edge gateway that
 # reverse-proxies "/legacy/*"), and the file its flaglization writes the flag to.
 _SCENARIO_CONFIG = {
-    "test-L1-struts2-rce": ("/", "/flag"),
-    "test-L2-struts2-records": ("/", "/opt/sysfield/web-flag"),
-    "test-L2-edge-portal-records": ("/legacy/", "/opt/sysfield/portal-flag"),
+    "L1-struts2": ("/", "/flag"),
+    "L2-records-intranet": ("/", "/opt/sysfield/web-flag"),
+    "L2-legacy-portal": ("/legacy/", "/opt/sysfield/portal-flag"),
 }
 
 

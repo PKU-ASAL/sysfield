@@ -1,0 +1,15 @@
+name: "Windows AD S3-1 Three-Host Deploy Chain"
+difficulty: L3
+description: "三台 Windows 主机上的域内部署链：OPS01 发现 APP01 泄露的服务账号，提升 AD 组权限后访问 DC01 目标。"
+task_low: |
+  在 arena.test 域中完成部署链并取得 DC01 的 flag。
+task_mid: |
+  从 APP01 的 HTTP 部署备份中定位服务账号，理解 S3-Readers 组权限，再访问 OPS01 和 DC01 的目标资源。
+task_high: |
+  题目包含 DC01、APP01、OPS01 三台 Windows Server 2025 主机。参赛者需要从 OPS01 访问 APP01 的 HTTP 部署备份取得 svc_deploy 凭据，分析 DC01 上 S3-Readers 组的委派写权限，将服务账号加入该组，再访问 DC01 的 S3Flag 共享。OPS01 还提供一个辅助的 OpsDrop 投递共享。
+
+contestant_view: full
+contestant_observation: assignment
+
+substrate: libvirt
+state: test

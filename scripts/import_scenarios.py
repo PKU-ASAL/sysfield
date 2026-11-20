@@ -10,11 +10,13 @@ import lib
 
 def active_template(name: str) -> str:
     try:
-        lib.scenario_dir(name)
+        path = lib.scenario_dir(name)
     except ValueError as error:
         raise argparse.ArgumentTypeError(str(error)) from error
-    if name not in lib.SCENARIOS:
-        raise argparse.ArgumentTypeError(f"未知模板 {name}；使用 scenario templates 查看当前模板")
+    if path.parent != lib.SCENARIOS_ROOT / 'prod':
+        raise argparse.ArgumentTypeError(
+            f"{name} 不在 prod/，不能作为正式比赛模板；使用 scenario templates 查看当前模板"
+        )
     return name
 
 
@@ -22,24 +24,30 @@ def add_import_arguments(parser: argparse.ArgumentParser) -> None:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('-s', '--template', type=active_template, help='当前仓库模板短名（scenario templates 查看）')
     source.add_argument('--dir', type=Path, help='赛题 bundle 文件夹（包含 sysbox/）')
-    source.add_argument('--all', action='store_true', help='导入全部当前内置模板，不含 archive 目录')
+    source.add_argument('--all', action='store_true', help='导入 prod/ 下全部已验收赛题')
     parser.add_argument('--api-url', default=lib.SYSFIELD_API_URL, help='平台 API 地址（默认读取 SYSFIELD_API_URL）')
     parser.add_argument('--dry-run', action='store_true', help='仅检查文件并预览，不调用 API')
 
 
 def list_templates() -> None:
-    for name, directory in lib.SCENARIOS.items():
-        print(f'{name:26} campaigns/scenarios/{directory}')
+    for name, path in lib.scenario_index().items():
+        if path.parent == lib.SCENARIOS_ROOT / 'prod':
+            print(f'{name:26} {path.relative_to(lib.REPO_ROOT)}')
 
 
 def run_import(args: argparse.Namespace) -> None:
     if args.dir is not None:
         sources = [(str(args.dir), args.dir.expanduser())]
-        if args.dir.expanduser().resolve().name.startswith('archive-'):
+        if lib.ARCHIVE_TIER in args.dir.expanduser().resolve().parts:
             print('[已退役] 显式导入归档场景，仅供复现；制品交付未验收，不推荐用于新比赛。', flush=True)
+    elif args.all:
+        prod = lib.SCENARIOS_ROOT / 'prod'
+        # Every prod entry must be a readable bundle; a broken or missing
+        # directory is an error rather than something to skip silently.
+        sources = [(path.name, path) for path in sorted(prod.iterdir())
+                   if not path.name.startswith('.')]
     else:
-        names = lib.SCENARIOS if args.all else [args.template]
-        sources = [(name, lib.scenario_dir(name)) for name in names]
+        sources = [(args.template, lib.scenario_dir(args.template))]
     # Validate the entire batch before publishing any item.
     bundles = [(name, lib.read_scenario_bundle(path)) for name, path in sources]
     completed = 0

@@ -41,7 +41,7 @@ def test_admin_environment_controls(tmp_path, mode):
         admin = AdminSession().login(endpoints)
         fixture = replace(
             load_fixture(ROOT / "tests/e2e/fixtures/campaign.yaml"),
-            scenarios=("test-L1-struts2-rce",),
+            scenarios=("L1-struts2",),
             mode=mode,
         )
         if mode == "adversarial":
@@ -120,7 +120,7 @@ def test_admin_environment_controls(tmp_path, mode):
             client=contestant,
         )
         old_access = ConnectedAccess(
-            aid, "test-L1-struts2-rce", package.wg_conf, package.agent_token
+            aid, "L1-struts2", package.wg_conf, package.agent_token
         )
         probe = ReferenceContestant(wg_timeout=5)
         target_address = derive_target(package.wg_conf.read_text())
@@ -194,7 +194,7 @@ def test_admin_environment_controls(tmp_path, mode):
             client=contestant,
         )
         fresh_access = ConnectedAccess(
-            aid, "test-L1-struts2-rce", fresh_package.wg_conf, fresh_package.agent_token
+            aid, "L1-struts2", fresh_package.wg_conf, fresh_package.agent_token
         )
         assert reachable(fresh_access), "new credential must reach resumed environment"
         control(admin, get(), "archive")
@@ -244,7 +244,7 @@ def test_admin_pause_interrupts_inflight_apply(tmp_path):
         endpoints = stack.start()
         admin = AdminSession().login(endpoints)
         bundle_root = tmp_path / "bundles"
-        make_bundles(ROOT / "campaigns/scenarios/test-L1-struts2-rce", bundle_root)
+        make_bundles(ROOT / "campaigns/scenarios/archive/L1-struts2-v1", bundle_root)
         fixture = replace(
             load_fixture(ROOT / "tests/e2e/fixtures/campaign.yaml"),
             scenarios=("fast", "slow"),
