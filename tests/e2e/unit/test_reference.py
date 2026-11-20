@@ -81,6 +81,14 @@ def test_network_namespace_setup_and_run_sequence() -> None:
     assert any(c[:3] == ["ip", "netns", "del"] for c in host)
 
 
+def test_network_namespace_assigns_each_address_to_its_veth_device() -> None:
+    fake = _FakeRunner()
+    with NetworkNamespace(runner=fake) as ns:
+        pass
+    assert ["ip", "addr", "add", f"{ns.host_ip}/30", "dev", ns.host_if] in fake.calls
+    assert ["ip", "netns", "exec", ns.name, "ip", "addr", "add", f"{ns.ns_ip}/30", "dev", ns.ns_if] in fake.calls
+
+
 def test_network_namespace_cleans_up_on_exception() -> None:
     fake = _FakeRunner()
     with pytest.raises(RuntimeError, match="boom"):

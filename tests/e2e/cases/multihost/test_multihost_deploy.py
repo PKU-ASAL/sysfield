@@ -134,8 +134,9 @@ def solve_teams(driver: str, prepared, endpoints, workspace: Path, diagnostics: 
     team_ids = [team["team_id"] for team in prepared.teams]
     if driver == "reference":
         def solve(index: int):
+            # Per team: each one writes its own WireGuard config while the others run.
             return solve_guest_team(prepared.teams[index], index, endpoints, stack, admin,
-                                    campaign_id, workspace)
+                                    campaign_id, workspace / f"team-{index}")
 
         with ThreadPoolExecutor(max_workers=len(team_ids)) as pool:
             results = list(pool.map(solve, range(len(prepared.teams))))

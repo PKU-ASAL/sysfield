@@ -1,5 +1,14 @@
 # 重要变化
 
+## 未发布：修复 E2E harness 回归
+
+只影响测试 harness，不影响平台运行时。
+
+- 赛题目录分层时的 `dev` → `test` 改名误改了 3 处 `ip` 命令的 `dev` 关键字（选手网络命名空间的 veth 地址分配、多宿主 tap 检查），单宿主与多宿主真实栈套件在启动阶段全部失败。已恢复，并用单元测试固定命令参数。
+- 测试目录按环境分组时，`e2e-multihost` 丢失 6 个模块常量、prequeue 故障套件丢失一个 helper，运行到一半才报 `NameError`。已恢复；新增守卫测试，扫描每个 E2E 模块“读取却从未绑定”的全局名。
+- 部署验收的 reference 驱动让并发的三支队伍共用一个工作目录，WireGuard 配置互相覆盖，解题超时。改为每队独立目录。
+- `e2e-flow`、live 与 VM 套件按队名后缀查找榜单与得分曲线；队名是可编辑的显示名。改为按 `team_id` 匹配，新增 `scoreboard_series`。
+
 ## 未发布：赛题目录按生命周期分层
 
 - `campaigns/scenarios/` 从扁平目录改为三层：`prod/`（已验收，8 道，来自 fwh 整理的 `validated-docker-scenarios`）、`test/`（开发、VM/mixed 变体、冒烟题）、`archive/`（退役与被替换的上一代）。

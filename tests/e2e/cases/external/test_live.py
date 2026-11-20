@@ -13,7 +13,7 @@ from tests.e2e.harness.contestants.reference import ReferenceContestant
 from tests.e2e.harness.live import live_client
 from tests.e2e.harness.package import prepare_package
 from tests.e2e.harness.report import Report
-from tests.e2e.harness.scoreboard import scoreboard_row
+from tests.e2e.harness.scoreboard import scoreboard_row, scoreboard_series
 from tests.e2e.harness.stack import Endpoints
 
 
@@ -67,8 +67,7 @@ def test_live_competition_flow(request) -> None:
     assert row_a is not None and row_a["score"] > 0
     assert row_b is None or row_b["score"] < row_a["score"]
 
-    series = admin.get(f"/v1/scoreboard/history?campaign_id={flow.campaign_id}").get("series", [])
-    team_a_series = next(s for s in series if s.get("name", "").endswith("team-a"))
+    team_a_series = scoreboard_series(admin, flow.campaign_id, team_a["team_id"])
     assert team_a_series["points"][-1]["score"] == row_a["score"]
 
     flow.archive()

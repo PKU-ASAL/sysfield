@@ -44,6 +44,14 @@ from tests.e2e.infrastructure.lab import LabConfig, WorkerLab
 from tests.e2e.suites.multihost_acceptance import assess
 from tests.e2e.support.multihost import ROOT, SCENARIO, platform  # noqa: F401 - shared fixture
 
+EXPLOIT = ROOT / "tests/e2e/harness/contestants/s2_045.py"
+GUEST_EXPLOIT = "/tmp/sysfield-e2e-s2-045.py"
+B_PUBLISHER = "e2e-analysis"
+B_DEDUCTION_BASIS_POINTS = 2500
+SCENARIO_VCPU = 1  # SCENARIO declares one vCPU
+WRITE_PRESSURE_MIB = 1024
+
+
 def get_json(url: str):
     with urllib.request.urlopen(url, timeout=10) as response:
         return json.load(response)
