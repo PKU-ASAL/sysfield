@@ -26,6 +26,7 @@ from tests.e2e.harness.campaign import CampaignFixture, CompetitionFlow, Team
 from tests.e2e.harness.netns import NetworkNamespace
 from tests.e2e.harness.package import prepare_package
 from tests.e2e.harness.report import Report
+from tests.e2e.harness.scoreboard import scoreboard_score
 from tests.e2e.harness.stack import Stack
 from tests.e2e.harness.wgconf import rewrite_endpoint, widen_allowed_ips
 
@@ -188,10 +189,8 @@ def test_firecracker_l1_full_flow(vm_platform, request) -> None:
         assert _submit(submit, packages[team["team_id"]].assignment_id,
                        packages[team["team_id"]].agent_token, flags[team["team_id"]]) == "correct"
 
-    standings = admin.get("/v1/scoreboard")["standings"]
     for team in prepared.teams:
-        rows = [r for r in standings if r.get("campaign_id") == flow.campaign_id and r.get("name", "").endswith(team["team_id"])]
-        assert rows and rows[0]["score"] == 100, standings
+        assert scoreboard_score(admin, flow.campaign_id, team["team_id"]) == 100
 
     # Reset team-a: a fresh VM generation, clean disk and rotated flag.
     a_entry = by_team[team_a["team_id"]]

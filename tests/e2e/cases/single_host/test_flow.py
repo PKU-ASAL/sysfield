@@ -24,7 +24,7 @@ from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.contestants.reference import ReferenceContestant
 from tests.e2e.harness.package import prepare_package
 from tests.e2e.harness.report import Report
-from tests.e2e.harness.scoreboard import scoreboard_row
+from tests.e2e.harness.scoreboard import scoreboard_row, scoreboard_series
 from tests.e2e.harness.stack import Stack
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -96,10 +96,7 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
     assert row_b is None or row_b["score"] < row_a["score"]
 
     # History: team-a's cumulative series reaches its awarded score.
-    series = {
-        s["name"]: s for s in admin.get("/v1/scoreboard/history").get("series", [])
-    }
-    row = next(s for name, s in series.items() if name.endswith("team-a"))
+    row = scoreboard_series(admin, flow.campaign_id, team_a_id)
     assert row["points"]
     assert row["points"][-1]["score"] == row_a["score"]
 

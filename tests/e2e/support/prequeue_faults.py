@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 
+from tests.e2e.harness.observability import gateway_events
+
 
 def exact_probe_event(root, topology, marker, kind):
     # Shell argv also contains the delayed marker. Only the actual /bin/true
@@ -35,3 +37,16 @@ def exact_probe_event(root, topology, marker, kind):
                 process = event.get(kind, {}).get("process", {})
                 if process.get("binary") == "/bin/true" and process.get("arguments", "").strip() == marker:
                     return event
+    return None
+
+
+def exact_gateway_event(client, assignment, topology, started, marker):
+    data = gateway_events(client, assignment, started)
+    for stream in data["data"]["result"]:
+        if stream["stream"].get("topology") != topology:
+            continue
+        for _, line in stream["values"]:
+            process = json.loads(line).get("process_exec", {}).get("process", {})
+            if process.get("binary") == "/bin/true" and process.get("arguments", "").strip() == marker:
+                return True
+    return False

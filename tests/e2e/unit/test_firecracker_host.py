@@ -123,6 +123,16 @@ def test_tap_that_is_not_ours_or_is_busy_is_rejected(overrides, reason):
         inspector(tap_json(**overrides)).verify("sfw-tap01", "sfw-br01")
 
 
+def test_tap_is_looked_up_by_device_name():
+    seen = []
+
+    def run(*args):
+        seen.append(args)
+        return tap_json()
+    IpTapInspector(run=run).verify("sfw-tap01", "sfw-br01")
+    assert seen == [("-j", "-d", "link", "show", "dev", "sfw-tap01")]
+
+
 def test_missing_tap_is_rejected():
     def run(*args):
         raise subprocess.CalledProcessError(1, args)

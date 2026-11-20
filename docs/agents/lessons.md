@@ -135,6 +135,15 @@ Write the failing test, watch it fail for the reported reason, then fix. A bug
 fix without an observed red test is unverified.
 Evidence: [code standards](code-standards.md#tests).
 
+**A rename of a common word is a code change, not a path change.**
+Renaming the scenario tier `dev` to `test` also rewrote `ip … dev <interface>`
+in the harness; every real-stack suite then failed before it started, and no
+unit test pinned those arguments. Rename by path, read every non-path hit, pin
+the argv of host commands in a unit test, and run one real-stack suite before
+merging a harness-wide change.
+Evidence: `test_tap_is_looked_up_by_device_name`,
+`test_network_namespace_assigns_each_address_to_its_veth_device`.
+
 ## Docs and review
 
 **One fact, one owner.**

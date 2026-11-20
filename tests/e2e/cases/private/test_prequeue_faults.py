@@ -1,10 +1,10 @@
-from tests.e2e.support.prequeue_faults import exact_probe_event
 """Only after variant: identity failure and fresh resource lifecycle controls."""
 import json,os,secrets,signal,subprocess,time,urllib.request
 from pathlib import Path
 import pytest
 from tests.e2e.support.observability import observed
 from tests.e2e.support.pressure import private_capture_daemon
+from tests.e2e.support.prequeue_faults import exact_gateway_event,exact_probe_event
 from tests.e2e.harness.observability import docker,service_id,wait_until,find_file_event,gateway_events,has_loki_event
 pytestmark=pytest.mark.skipif(os.environ.get('E2E_PREQUEUE_VARIANT')!='after',reason='after-only gate fault acceptance')
 
