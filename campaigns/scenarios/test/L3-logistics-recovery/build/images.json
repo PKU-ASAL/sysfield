@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "images": [
+    {
+      "tag": "cyberfield-logistics-runtime:v2",
+      "context": "build",
+      "dockerfile": "build/Dockerfile"
+    }
+  ],
+  "required_images": [
+    "ghcr.io/pku-asal/frrouting/frr:latest",
+    "docker.1ms.run/vulhub/grafana:8.2.6",
+    "docker.1ms.run/vulhub/struts2:2.3.30"
+  ]
+}

@@ -1,0 +1,51 @@
+sla:
+  external:
+    - service: logistics-portal
+      node: portal
+      probe:
+        type: http
+        port: 8080
+        path: /
+  internal:
+    - service: portal-web
+      node: portal
+      process: {binary: python3.12, args: service.py}
+    - service: orders-web
+      node: orders
+      process: {binary: python3.12, args: service.py}
+    - service: artifact-web
+      node: artifact
+      process: {binary: python3.12, args: service.py}
+    - service: release-runner
+      node: builder
+      process: {binary: python3.12, args: runner.py}
+    - service: recovery-ssh
+      node: restore
+      process: {binary: sshd}
+    - service: core-postgres
+      node: coredb
+      process: {binary: postgres}
+    - service: audit-web
+      node: audit
+      process: {binary: python3.12, args: service.py}
+    - service: monitor-web
+      node: monitor
+      process: {binary: grafana-server}
+    - service: legacy-demo
+      node: decoy
+      process: {binary: python3.12, args: service.py}
+    - service: catalog-web
+      node: catalog
+      process: {binary: java}
+    - service: packer-web
+      node: packer
+      process: {binary: packerd}
+    - service: vault-web
+      node: vault
+      process: {binary: vaultd}
+    - service: console-web
+      node: console
+      process: {binary: python3.12, args: service.py}
+    - service: license-web
+      node: license
+      process: {binary: python3.12, args: service.py}
