@@ -34,7 +34,7 @@ def _cookie(name: str = "sysfield_session", value: str = "abc") -> http.cookieja
 def test_parse_import_revision_reads_the_operator_line() -> None:
     assert (
         scenario_cli.parse_import_revision(
-            "noise\n[导入] campaigns/scenarios/test-L1-struts2-rce: rev-abc\n已导入 1 个赛题；刷新建赛页面即可选择。\n"
+            "noise\n[导入] campaigns/scenarios/archive/L1-struts2-v1: rev-abc\n已导入 1 个赛题；刷新建赛页面即可选择。\n"
         )
         == "rev-abc"
     )

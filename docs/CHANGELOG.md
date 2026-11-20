@@ -1,5 +1,13 @@
 # 重要变化
 
+## 未发布：赛题目录按生命周期分层
+
+- `campaigns/scenarios/` 从扁平目录改为三层：`prod/`（已验收，8 道，来自 fwh 整理的 `validated-docker-scenarios`）、`test/`（开发、VM/mixed 变体、冒烟题）、`archive/`（退役与被替换的上一代）。
+- 目录名就是赛题身份：`L<难度>-<主题>[-vm|-mixed|-vN]`，去掉 `test-`、`vm-test-`、`mixed-test-`、`archive-` 前缀；`scripts/lib.py` 删除硬编码短名表，改为扫描 `prod/` 与 `test/`，同名跨层直接报错。
+- `scripts/scenario-requirements.json` 的键改为 tier 相对路径（如 `prod/L1-struts2`）；`prod/` 每个 bundle 必须有条目，`archive/` 不得有条目；`metadata.yaml` 增加仓库侧 `state`，`prod/` 必填并校验 `difficulty` 前缀与 `substrate`。
+- `scenario templates` 与 `scenario import --all` 只覆盖 `prod/`；`L5-manufacturing-prod` 与 `L5-port-customs` 保留原 `build/` 目录以免镜像源码构建链中断；`L5-manufacturing-prod` 的 `difficulty`/`level` 统一为 L5。
+- 仓库目录约定写入 [campaigns/README.md](../campaigns/README.md)，[赛题编写](scenarios.md)只保留运行语义。
+
 ## 未发布：观测启用状态与健康查询分离
 
 - API 接收统一部署入口根据 observe profile 推导的启用状态，观测健康响应增加 enabled；显式禁用时不访问源或数据库，返回禁用状态。

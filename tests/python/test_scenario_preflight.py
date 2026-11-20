@@ -13,24 +13,62 @@ import campaign
 import lib
 
 
-def test_manifest_tracks_every_nonarchive_bundle_and_topology_bytes():
+def _bundles(tier: str) -> set[str]:
+    root = Path('campaigns/scenarios') / tier
+    return {f'{tier}/{p.name}' for p in root.iterdir() if p.is_dir()} if root.is_dir() else set()
+
+
+def test_scenarios_live_only_in_lifecycle_tiers():
     root = Path('campaigns/scenarios')
+    assert {p.name for p in root.iterdir() if p.is_dir()} == {'test', 'prod', 'archive'}
+
+
+def test_inventory_covers_every_prod_bundle_and_no_archived_one():
     catalog = preflight.load_catalog()
-    assert set(catalog) == {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith('archive-')}
-    for name in catalog:
-        plan = preflight.requirements(root / name)
+    tiers = preflight.catalog_tiers(catalog)
+    assert _bundles('prod') <= set(catalog), 'every prod bundle needs a reviewed inventory entry'
+    assert not {key for key, tier in tiers.items() if tier == 'archive'}, 'archived bundles are not preflighted'
+    present = _bundles('prod') | _bundles('test')
+    assert set(catalog) <= present, 'inventory entries must point at existing bundles'
+    for key in catalog:
+        plan = preflight.requirements(Path('campaigns/scenarios') / key)
         assert plan['images'] or plan['files']
 
 
+def test_bundle_name_matches_declared_difficulty_and_tier():
+    import yaml
+    for tier in ('prod', 'test'):
+        for key in sorted(_bundles(tier)):
+            meta = yaml.safe_load((Path('campaigns/scenarios') / key / 'metadata.yaml').read_text(encoding='utf-8'))
+            name = key.split('/', 1)[1]
+            assert name.startswith(f"{meta['difficulty']}-"), (key, meta['difficulty'])
+            assert meta.get('substrate') in {'docker', 'firecracker', 'libvirt', 'mixed'}, key
+            if 'state' in meta:
+                assert meta['state'] == tier, key
+            if tier == 'prod':
+                assert meta.get('state') == 'prod', key
+
+
+def test_archived_bundle_is_not_preflighted():
+    with pytest.raises(ValueError, match='archived'):
+        preflight.requirements(Path('campaigns/scenarios/archive/L3-five-tier'))
+
+
 def test_changed_topology_cannot_reuse_verified_requirements(tmp_path, monkeypatch):
-    bundle = tmp_path / 'example'
+    bundle = tmp_path / 'scenarios' / 'test' / 'example'
     (bundle / 'sysbox').mkdir(parents=True)
     (bundle / 'sysbox/main.hcl').write_text('changed')
     catalog = tmp_path / 'catalog.json'
-    catalog.write_text(json.dumps({'example': {'hcl_sha256': {'sysbox/main.hcl': '0'*64}, 'images': [], 'files': []}}))
+    catalog.write_text(json.dumps({'test/example': {'hcl_sha256': {'sysbox/main.hcl': '0'*64}, 'images': [], 'files': []}}))
     monkeypatch.setattr(preflight, 'CATALOG', catalog)
+    monkeypatch.setattr(preflight, 'SCENARIOS_ROOT', tmp_path / 'scenarios')
     with pytest.raises(ValueError, match='HCL'):
         preflight.requirements(bundle)
+
+
+def test_bundle_outside_tiers_has_no_inventory_key(tmp_path):
+    with pytest.raises(ValueError, match='not under'):
+        preflight.scenario_key(tmp_path / 'stray')
 
 
 def test_unknown_target_never_probes_docker(monkeypatch):
@@ -71,7 +109,7 @@ def test_missing_and_corrupt_vm_artifacts_fail(tmp_path):
 
 def test_campaign_checks_all_before_first_publication(tmp_path, monkeypatch):
     fixture = tmp_path / 'campaign.yaml'
-    fixture.write_text('campaign_id: test\nteams: [{id: red}]\nscenarios: [L1-struts2, L2-struts2-records]\n')
+    fixture.write_text('campaign_id: test\nteams: [{id: red}]\nscenarios: [L1-struts2, L2-records-intranet]\n')
     checked = []
     def check(bundle):
         checked.append(bundle.name)
@@ -82,7 +120,7 @@ def test_campaign_checks_all_before_first_publication(tmp_path, monkeypatch):
     monkeypatch.setattr(lib, 'Tee', lambda *args: sys.stdout)
     with pytest.raises(SystemExit, match='missing artifact'):
         campaign.cmd_up(SimpleNamespace(file=fixture, api_url='http://unused', timeout=1))
-    assert checked == ['test-L1-struts2-rce', 'test-L2-struts2-records']
+    assert checked == ['L1-struts2', 'L2-records-intranet']
 
 
 def test_remote_context_overrides_local_docker_host(monkeypatch):

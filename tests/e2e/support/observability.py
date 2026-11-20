@@ -47,7 +47,7 @@ def observed(tmp_path_factory):
         # controlled liveness declaration to a temporary copy of the L1 bundle.
         scenarios = artifacts / "scenarios"
         scenario = scenarios / "observability"
-        shutil.copytree(ROOT / "campaigns/scenarios/test-L1-struts2-rce", scenario)
+        shutil.copytree(ROOT / "campaigns/scenarios/archive/L1-struts2-v1", scenario)
         sla = yaml.safe_load((scenario / "sla.yaml").read_text())
         sla["sla"]["internal"].append({"service": "observability-probe", "node": "web",
                                        "process": {"binary": "sleep", "args": "731"}})

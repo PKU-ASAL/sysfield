@@ -71,7 +71,7 @@ def platform(tmp_path_factory):
 def test_other_team_progress_and_same_receipt_after_api_restart(platform, request, tmp_path):
     stack, endpoints = platform
     bundle_root = tmp_path / 'scenarios'
-    make_bundles(ROOT / 'campaigns/scenarios/test-L1-struts2-rce', bundle_root)
+    make_bundles(ROOT / 'campaigns/scenarios/archive/L1-struts2-v1', bundle_root)
     fixture = CampaignFixture('e2e-resource', 'Resource execution acceptance',
                               [Team('team-a', 'Team A'), Team('team-b', 'Team B')], ['fast', 'slow'])
     admin = AdminSession().login(endpoints)

@@ -7,8 +7,8 @@ import pytest
 
 
 CURRENT_RECORDS_APIS = (
-    "campaigns/scenarios/test-L2-edge-portal-records/sysbox/files/records-api.py",
-    "campaigns/scenarios/vm-test-L2-edge-portal-records/sysbox/files/records-api.py",
+    "campaigns/scenarios/archive/L2-legacy-portal-v1/sysbox/files/records-api.py",
+    "campaigns/scenarios/test/L2-legacy-portal-vm/sysbox/files/records-api.py",
 )
 
 

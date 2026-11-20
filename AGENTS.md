@@ -123,7 +123,8 @@ Scoped instructions add local navigation only:
 - `services/match`: Go module (`internal/core` pure, `internal/app` ports,
   `internal/adapter` I/O, `cmd/` assembly); `api/` contracts; `migrations/`
   append-only.
-- `campaigns/scenarios`: immutable scenario bundles.
+- `campaigns/scenarios/{prod,test,archive}`: immutable scenario bundles;
+  `campaigns/README.md` owns naming, tiers and promotion.
 - `deploy/`, `scripts/`: Compose assets and operational CLIs.
 - `tests/`: unit and E2E harness; `tests/e2e/cases/{single_host,multihost,private,external}`
   grouped by environment; shared fixtures in `tests/e2e/support/`.

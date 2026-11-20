@@ -137,14 +137,16 @@ def test_directory_import_via_admin_cookie_file(tmp_path):
 
 
 def test_templates_and_all_import(api):
+    prod = lib.SCENARIOS_ROOT / 'prod'
+    templates = sorted(p.name for p in prod.iterdir() if p.is_dir())
     result = cli('scenario', 'templates')
     assert result.returncode == 0, result.stderr
-    for name in lib.SCENARIOS:
+    for name in templates:
         assert name in result.stdout
     url, requests = api
     result = cli('scenario', 'import', '--all', '--api-url', url)
     assert result.returncode == 0, result.stderr
-    assert len(requests) == len(lib.SCENARIOS)
+    assert len(requests) == len(templates)
 
 
 def test_template_import(api):
@@ -321,8 +323,12 @@ def test_missing_template_is_validated_before_batch_publish(monkeypatch, tmp_pat
     good = tmp_path / 'good'
     (good / 'sysbox').mkdir(parents=True)
     (good / 'sysbox' / 'main.hcl').write_text('topology {}')
-    monkeypatch.setattr(lib, 'SCENARIOS', {'good': 'good', 'missing': 'missing'})
-    monkeypatch.setattr(lib, 'scenario_dir', lambda name: tmp_path / name)
+    prod = tmp_path / 'prod'
+    prod.mkdir()
+    (prod / 'good').symlink_to(good)
+    (prod / 'missing').symlink_to(tmp_path / 'absent')
+    monkeypatch.setattr(lib, 'SCENARIOS_ROOT', tmp_path)
+    monkeypatch.setattr(lib, 'scenario_dir', lambda name: prod / name)
     calls = []
     monkeypatch.setattr(lib, 'publish_scenario_files', lambda *args: calls.append(args))
     args = argparse.Namespace(dir=None, all=True, dry_run=False, api_url='http://unused')
@@ -364,11 +370,12 @@ def test_network_failure_reports_completed_imports(monkeypatch):
         return 'sha256:test'
 
     monkeypatch.setattr(lib, 'publish_scenario_files', publish)
+    prod = lib.SCENARIOS_ROOT / 'prod'
+    templates = sorted(p.name for p in prod.iterdir() if p.is_dir())
     args = argparse.Namespace(dir=None, all=True, dry_run=False, api_url='http://unused')
-    expected_failed_scenario = list(lib.SCENARIOS)[1]
     with pytest.raises(SystemExit) as error:
         import_scenarios.run_import(args)
-    assert f'{expected_failed_scenario}；已完成 1/{len(lib.SCENARIOS)}' in str(error.value)
+    assert f'{templates[1]}；已完成 1/{len(templates)}' in str(error.value)
 
 
 def test_retired_templates_are_excluded_from_default_import(api):
@@ -379,7 +386,7 @@ def test_retired_templates_are_excluded_from_default_import(api):
     url, requests = api
     result = cli('scenario', 'import', '--all', '--api-url', url)
     assert result.returncode == 0, result.stderr
-    assert len(requests) == len(lib.SCENARIOS)
+    assert len(requests) == len(sorted(p for p in (lib.SCENARIOS_ROOT / 'prod').iterdir() if p.is_dir()))
     for _, body in requests:
         topology = base64.b64decode(body['files']['sysbox/field.sysbox.hcl'])
         assert b'cvelab-runtime-' not in topology
@@ -393,13 +400,13 @@ def test_retired_template_reports_archive_location_without_publication(name, api
     result = cli('scenario', 'import', '--template', name, '--api-url', url)
     assert result.returncode != 0
     assert '已退役' in result.stderr
-    assert 'archive-test-' in result.stderr
+    assert 'campaigns/scenarios/archive/' in result.stderr
     assert requests == []
 
 
 def test_explicit_archive_directory_import_warns_but_preserves_bundle(api):
     url, requests = api
-    path = ROOT / 'campaigns/scenarios/archive-test-L3-five-tier'
+    path = ROOT / 'campaigns/scenarios/archive/L3-five-tier'
     result = cli('scenario', 'import', '--dir', str(path), '--api-url', url)
     assert result.returncode == 0, result.stderr
     assert '已退役' in result.stdout

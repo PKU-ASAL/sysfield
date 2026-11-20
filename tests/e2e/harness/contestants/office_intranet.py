@@ -40,7 +40,7 @@ EXPECTED_OBJECTIVE_SCORES = {
 }
 EXPECTED_OBJECTIVES = set(EXPECTED_OBJECTIVE_SCORES)
 EXPECTED_TOTAL_SCORE = sum(EXPECTED_OBJECTIVE_SCORES.values())
-V2_WALKTHROUGH = ROOT / "campaigns" / "scenarios" / "test-L3-office-intranet-v2" / "verify_walkthrough.py"
+V2_WALKTHROUGH = ROOT / "campaigns" / "scenarios" / "L5-office-intranet" / "verify_walkthrough.py"
 V2_EXPECTED_OBJECTIVE_SCORES = {
     "portal-flag": 100,
     "forum-service-flag": 100,

@@ -3,8 +3,8 @@ from pathlib import Path
 
 
 SCENARIOS = (
-    "test-L3-ecommerce",
-    "vm-test-L3-ecommerce",
+    "prod/L3-ecommerce",
+    "test/L3-ecommerce-vm",
 )
 
 

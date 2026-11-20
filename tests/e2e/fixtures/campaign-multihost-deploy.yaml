@@ -18,6 +18,6 @@ teams:
   - id: team-three
     name: Team Three
 scenarios:
-  - test-L1-struts2-rce
-  - test-L2-struts2-records
-  - test-L2-edge-portal-records
+  - L1-struts2
+  - L2-records-intranet
+  - L2-legacy-portal

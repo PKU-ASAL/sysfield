@@ -30,7 +30,7 @@ def test_pairings_use_generated_team_ids_not_csv_labels(tmp_path):
     transport.handler = handler
     fixture = CampaignFixture(campaign_id='pairing', name='Pairing', mode='adversarial',
                               teams=[Team('red', 'R'), Team('blue', 'B')],
-                              scenarios=['test-L1-struts2-rce'], pairings=(('red', 'blue'),))
+                              scenarios=['L1-struts2'], pairings=(('red', 'blue'),))
     flow = CompetitionFlow(APIClient('http://e2e', transport), Report(), fixture, scenario_root=tmp_path)
     flow.prepare()
     assert pairings[0]['red_team_id'] == 'generated-red'
@@ -61,7 +61,7 @@ def test_flow_authenticates_team_session_before_activation(tmp_path):
     transport.handler = handler
     fixture = CampaignFixture(campaign_id='csrf', name='CSRF', mode='offensive',
                               teams=[Team('red', 'R')],
-                              scenarios=['test-L1-struts2-rce'])
+                              scenarios=['L1-struts2'])
     flow = CompetitionFlow(APIClient('http://e2e', transport), Report(), fixture, scenario_root=tmp_path)
     flow.prepare()
     flow.open()

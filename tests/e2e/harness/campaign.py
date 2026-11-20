@@ -124,6 +124,25 @@ def read_scenario_bundle(scenario_dir: Path) -> dict[str, str]:
     return files
 
 
+BUNDLE_TIERS = ("prod", "test")
+
+
+def resolve_bundle(scenario_root: Path, scenario: str) -> Path:
+    """Resolve a bundle by name across the lifecycle tiers.
+
+    Fixtures name a bundle once; the same name works whether it sits directly
+    under the root (legacy layout) or under prod/ or dev/.
+    """
+    direct = scenario_root / scenario
+    if direct.is_dir():
+        return direct
+    for tier in BUNDLE_TIERS:
+        candidate = scenario_root / tier / scenario
+        if candidate.is_dir():
+            return candidate
+    raise ValueError(f"scenario {scenario} not found under {scenario_root} or its tiers")
+
+
 class CompetitionFlow:
     """Drives one campaign's admin lifecycle in strict order."""
 
@@ -161,7 +180,7 @@ class CompetitionFlow:
             self.campaign_id = f"{self.fixture.campaign_id}-{secrets.token_hex(4)}"
             revision_ids = {}
             for scenario in self.fixture.scenarios:
-                bundle = read_scenario_bundle(self.scenario_root / scenario)
+                bundle = read_scenario_bundle(resolve_bundle(self.scenario_root, scenario))
                 result = self.client.post("/v1/scenarios", {"files": bundle})
                 revision_ids[scenario] = result["revision_id"]
             self._build(revision_ids)

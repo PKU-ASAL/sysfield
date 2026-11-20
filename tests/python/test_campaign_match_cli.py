@@ -37,6 +37,7 @@ def test_adversarial_campaign_creates_pairing_once_for_multiple_scenarios(monkey
     calls = []
     monkeypatch.setattr(lib, "Tee", lambda path: sys.stdout)
     monkeypatch.setattr(lib, "campaign_log_path", lambda cid: tmp_path / cid)
+    monkeypatch.setattr(lib, "scenario_dir", lambda name: tmp_path / name)
     monkeypatch.setattr(lib, "publish_scenario", lambda api, name: "revision-" + name)
     monkeypatch.setattr(lib, "build_campaign", lambda *args, **kwargs: None)
     monkeypatch.setattr(lib, "add_team", lambda *args: {"team_id": args[2], "invitation": "invite-" + args[2]})

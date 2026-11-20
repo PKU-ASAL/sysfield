@@ -18,4 +18,4 @@ def sample_summary(samples, *, teams, workers, cleanup_seconds):
     return dict(teams=teams, workers=workers, ready_seconds=values,
                 max_ready_seconds=max(values), cleanup_seconds=cleanup_seconds,
                 polling_interval_seconds=0.5, sample_count=1,
-                scenario="test-L1-struts2-rce", workload="open fixed cohort then archive")
+                scenario="L1-struts2", workload="open fixed cohort then archive")

@@ -29,7 +29,7 @@ from tests.e2e.harness.stack import Stack
 from tests.e2e.harness.wait import wait_until
 
 ROOT = Path(__file__).resolve().parents[4]
-SCENARIOS = ("test-L1-struts2-rce", "test-L2-struts2-records", "test-L2-edge-portal-records")
+SCENARIOS = ("L1-struts2", "L2-records-intranet", "L2-legacy-portal")
 
 
 @pytest.fixture(scope="module")

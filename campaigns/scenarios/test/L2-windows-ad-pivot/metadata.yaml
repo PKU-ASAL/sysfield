@@ -1,0 +1,21 @@
+name: "Windows AD: Staged Web Credential Reuse"
+difficulty: L2
+description: "Two Windows Server 2025 hosts in one isolated arena.test domain. A readable application backup reveals a service account that can access the flag share on APP01."
+task_low: |
+  Connect to your team's Windows domain. Domain: arena.test.
+  Start with analyst@arena.test / Winter2026!Lab. Find the application
+  backup on APP01, use the exposed service account to access AppFlag,
+  and submit the 64-character flag.
+task_mid: |
+  The analyst account can read the PublicBackup SMB share on APP01.
+  Inspect the backup for credentials, then test where that domain account
+  has access.
+task_high: |
+  The PublicBackup share contains a stale web.config backup with credentials
+  for ARENA\svc_web. Use that account to read \\APP01\AppFlag\flag.txt.
+
+contestant_view: full
+contestant_observation: assignment
+
+substrate: libvirt
+state: test

@@ -46,7 +46,7 @@ contestant_observation: assignment
 
 ## 校验与发布
 
-以 [L1 示例](../campaigns/scenarios/test-L1-struts2-rce/metadata.yaml) 为起点，先本地校验，再发布 revision：
+以 [L1 示例](../campaigns/scenarios/prod/L1-struts2/metadata.yaml) 为起点，先本地校验，再发布 revision：
 
 ```sh
 ./sysfield scenario templates
@@ -109,20 +109,21 @@ resource "sysbox_node" "dc01" {
 
 ## 仓库支持状态与退役
 
-仓库保留 24 个 bundle：11 个当前模板（8 个 Docker、3 个 Windows/libvirt VM）、8 个实验变体、1 个显式目录赛事场景、2 个测试场景、2 个退役场景。当前模板是默认导入清单，不代表已在目标宿主完成运行验收。
+赛题目录、命名与晋级规则见 [campaigns/README.md](../campaigns/README.md)。本页只描述运行语义。
 
-| 状态 | 目录 / 短名 | 使用方式 |
+`campaigns/scenarios/` 分三层：`prod/` 是已验收、可用于正式比赛的赛题，`test/` 是开发中或后端变体，`archive/` 是退役赛题。`scenario templates` 和 `scenario import --all` 只认 `prod/`；`test/` 需要显式 `--dir` 导入；`archive/` 只保留用于复现。
+
+| 层 | 目录 | 使用方式 |
 | --- | --- | --- |
-| 当前模板（Docker） | `L1-struts2`、`L2-struts2-records`、`L2-edge-portal-records`、`L3-ecommerce`、`L3-skylark`、`L3-manufacturing-prod`、`L3-manufacturing-prod-v2`、`L3-office-intranet` | `scenario templates` 列出；`import --all` 导入全部 11 个模板（含下列 3 个 VM 模板） |
-| 当前模板（Windows/libvirt VM） | `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain`（分别对应 `vm-test-L2-windows-ad-audit`、`vm-test-L2-windows-ad-member-pivot`、`vm-test-L3-windows-ad-deploy-chain`） | 同上；另需匹配 Windows PR #48 的 API/agent 镜像与 VM 制品，不代表真机验收 |
-| 显式目录赛事场景 | `L5-port-customs` | 不在 `scenario templates`；用 `scenario import --dir` 或 `scenario up -s L5-port-customs` 显式使用 |
-| 实验变体 | 非模板 `vm-test-*` 共 7 个、`mixed-test-L2-struts2-records` | 仅显式目录导入；先准备并核验宿主 VM / 混合后端制品 |
-| 测试场景 | `L0-firecracker-smoke`、`L1-firecracker-web` | 仅显式目录导入；用于后端 smoke / Firecracker 验证 |
-| 已退役 | `archive-test-L3-five-tier`、`archive-test-L3-tree-alpha` | 不再通过模板短名导入或名称建赛；源码保留供审计与复现 |
+| `prod/` | `L1-struts2`、`L2-legacy-portal`、`L2-records-intranet`、`L3-ecommerce`、`L3-skylark`、`L5-manufacturing-prod`、`L5-office-intranet`、`L5-port-customs` | `scenario templates` 列出；`import --all` 导入全部 8 道 |
+| `test/` | `L0-firecracker-smoke`、`L1-firecracker-web`、`*-vm` 变体、`L2-struts2-records-mixed`、`L2-windows-ad`、`L2-windows-ad-pivot`、`L3-office-intranet`、`L3-windows-ad-chain` | 仅 `scenario import --dir`；VM / mixed 需先准备并核验宿主制品 |
+| `archive/` | `L3-five-tier(-vm)`、`L3-tree-alpha(-vm)`、`L5-manufacturing-prod-v1/-v2`、`L5-port-customs-v1/-v2`、`L*-…-v1` | 仅 `scenario import --dir` 显式复现，CLI 打印退役提示 |
 
-首批两道退役题缺少可靠的外部镜像构建与获取流程。旧短名 `L3-five-tier` / `L3-tree-alpha` 和旧目录名会返回退役说明，不会静默指向另一道题。确需复现时可显式使用 `scenario import --dir campaigns/scenarios/archive-test-L3-five-tier`，CLI 会显示退役提示；发布成功不表示运行制品已就绪。归档名称是仓库维护约定，不是服务端针对已发布 revision 的访问控制。
+`test/` 不保证已在目标宿主完成运行验收。Windows/libvirt 题（`L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain`）另需匹配 Windows PR #48 的 API/agent 镜像与 VM 制品，当前只完成静态集成与单元验证。
 
-归档只重命名目录，不改 bundle 内部内容，不删除已发布 revision、比赛、成绩或观测。旧比赛的 status / down / clean 仍使用原比赛 ID；比赛内退休赛题须走独立的管理员操作与 cleanup 流程。7 个非模板 VM 变体暂不随 Docker 版本自动退役，需逐项核验；恢复当前模板前须补齐制品 digest、准备步骤及 flag、接入、观测、清理验收。
+首批两道退役题缺少可靠的外部镜像构建与获取流程。旧短名 `L3-five-tier` / `L3-tree-alpha` 和旧目录名会返回退役说明，不会静默指向另一道题。归档名称是仓库维护约定，不是服务端针对已发布 revision 的访问控制。
+
+归档只重命名目录，不改 bundle 内部内容，不删除已发布 revision、比赛、成绩或观测。旧比赛的 status / down / clean 仍使用原比赛 ID；比赛内退休赛题须走独立的管理员操作与 cleanup 流程。
 
 退役原因的原始审查保留在 Git 历史；追溯基线见[变更记录](CHANGELOG.md)。
 
@@ -140,7 +141,7 @@ resource "sysbox_node" "dc01" {
 
 ```sh
 export SYSFIELD_PREFLIGHT_HOST=local
-./sysfield scenario preflight --dir campaigns/scenarios/test-L1-struts2-rce
+./sysfield scenario preflight --dir campaigns/scenarios/prod/L1-struts2
 ./sysfield campaign up -f campaigns/campaign.example.yaml
 ```
 
@@ -148,7 +149,7 @@ export SYSFIELD_PREFLIGHT_HOST=local
 
 检查使用 `scripts/scenario-requirements.json` 中审阅过的依赖清单，逐一核对全部 HCL 文件 SHA-256。新增或修改 HCL 必须同时复核镜像、kernel/rootfs 依赖并更新清单；未登记的自定义场景不能通过此 CLI 建赛预检。单纯 `scenario import` 仍只发布 bundle，不做宿主检查。
 
-Docker 镜像须预先存在于目标 daemon：核验架构，固定 digest 的引用还须匹配 `RepoDigests`；HCL 独立声明的 OCI `sha256` 则按 Sysbox #49 的兼容语义匹配 Docker image ID 或 RepoDigests 中的摘要（Docker 20.10 / 29）。使用 manifest 摘要的场景要求运行已包含该修复的 Sysbox API/agent 同版镜像。tag-only 缓存允许通过，但报告明确标为不可复现；本批不自动将 tag 转为 digest。缺失镜像应先由运维显式准备；Manufacturing 可在核对目标 daemon 后运行 `python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod`。`up` 不再隐式 build/pull/create，源码构建仍须显式选择 source manifest。
+Docker 镜像须预先存在于目标 daemon：核验架构，固定 digest 的引用还须匹配 `RepoDigests`；HCL 独立声明的 OCI `sha256` 则按 Sysbox #49 的兼容语义匹配 Docker image ID 或 RepoDigests 中的摘要（Docker 20.10 / 29）。使用 manifest 摘要的场景要求运行已包含该修复的 Sysbox API/agent 同版镜像。tag-only 缓存允许通过，但报告明确标为不可复现；本批不自动将 tag 转为 digest。缺失镜像应先由运维显式准备；Manufacturing 可在核对目标 daemon 后运行 `python3 scripts/scenario_images.py campaigns/scenarios/prod/L5-manufacturing-prod`。`up` 不再隐式 build/pull/create，源码构建仍须显式选择 source manifest。
 
 VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读写的 `/dev/kvm` 字符设备和 `SYSBOX_FIRECRACKER_BINARY` 指定的可执行文件。rootfs / kernel 本地文件流式校验 SHA-256；HTTPS kernel 来源会实际读取内容并验证摘要（HTTPS 校验子进程硬超时 120 秒，网络读取超时 15 秒），不把 HTTP 200 当作内容正确。若宿主、CLI 和容器内路径不同，先提供一致的受控命名空间，不能通过设置 local 绕过事实核对。
 
@@ -156,7 +157,7 @@ VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读
 
 ### Windows AD / libvirt 集成条件
 
-新增短名 `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain` 可发布源码；运行依赖 [Sysbox Windows PR #48](https://git.pku.edu.cn/oslab/sysbox/pulls/48) 对应且经验证的 API/agent 同版镜像，不能直接认为默认 `sysbox:runtime-release` 已具备能力。当前只完成静态集成和单元验证，Windows 真机验收未完成。
+`test/` 下的 `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain` 可发布源码；运行依赖 [Sysbox Windows PR #48](https://git.pku.edu.cn/oslab/sysbox/pulls/48) 对应且经验证的 API/agent 同版镜像，不能直接认为默认 `sysbox:runtime-release` 已具备能力。当前只完成静态集成和单元验证，Windows 真机验收未完成。
 
 libvirt 场景的本地预检检查 KVM、宿主架构、qcow2 摘要及 `virsh --connect qemu:///system capabilities`，要求 `virsh` / `qemu-img`；不要求 Firecracker binary。组合 VM Compose overlay 本身仍同时启用 Firecracker，因此使用该 overlay 时仍须按其配置提供 binary 挂载。ETW 安装包和 guest 初始化能力需在支持的 Sysbox 镜像上另行验证；ETW 目前仅 guest 离线收集，蓝队规范观测工作区尚未接入这些 Windows 数据。
 

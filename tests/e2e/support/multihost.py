@@ -11,7 +11,7 @@ from tests.e2e.harness.multihost import MultiHostStack
 from tests.e2e.infrastructure.lab import LabConfig, WorkerLab
 
 ROOT = Path(__file__).resolve().parents[3]
-SCENARIO = "test-L1-struts2-rce"  # one Docker node, one vCPU, HTTP on 8080
+SCENARIO = "L1-struts2"  # one Docker node, one vCPU, HTTP on 8080
 
 
 @pytest.fixture(scope="module")

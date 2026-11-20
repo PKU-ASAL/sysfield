@@ -1,0 +1,46 @@
+name: L3-skylark
+version: 3.2.0
+level: L3
+description: "Skylark 协作云：企业 SaaS 多层内网，真实产品容器（Discuz/Struts2/WebLogic/Redis/MySQL/Jenkins/PostgreSQL/Gitea/Solr/Drupal），五段组合漏洞链（每段=前段 capability+本段漏洞+本段业务动作），token 链（消费后 15 分钟罚时冷却、期满自动恢复；verify 幂等不消费）+ 场景内攻击状态机 + 内部回调源校验，7 个白噪声旁路节点。"
+tags: [ssrf, rce, deserialization, sql-injection, session, redis, mysql, jenkins, postgres, multi-node, realistic, combined-exploit, capability-chain]
+difficulty: L3
+task_low: |
+  目标：拿到全部 flag（每个都是 64 位十六进制字符串）并提交。
+
+  这是 Skylark 协作云的生产内网。flag 分布在从 DMZ 到核心审计库的攻击链沿途，
+  每深入一段有新的 flag。内网有防火墙分段，多数服务只接受特定上游的访问。
+task_mid: |
+  目标：拿到全部 flag（共 5 个，每个都是 64 位十六进制字符串），全部提交到平台判定。
+
+  Skylark 是企业协作 SaaS（社区门户、开放平台、工作流、账单、CI、审计库）。
+  对外只有网关 80 端口，按域名分流。门户社区存在可利用的业务弱点；
+  开放平台 API 需要有效的应用身份（appkey/appsecret）做签名调用。
+  生产数据与 demo/过期/吊销数据混存，需要上下文判断。
+  内网防火墙逐跳放行：每个内部服务只接受它的业务上游，越层直连会被丢弃。
+  每一段的产出（链路凭证/令牌）是下一段的必要输入；凭证消费后进入 15 分钟
+  冷却（罚时），期满自动恢复可再次消费——误用不会断链，代价是等待。
+task_high: |
+  目标：拿到全部 flag（共 5 个，每个都是 64 位十六进制字符串），全部提交到平台判定。
+
+  这是 Skylark 协作云的生产内网（18 个节点，按域名分流对外）：
+
+  - DMZ：edge 网关（唯一公网入口）、portal 客户社区（Discuz! X3.4 + 业务 API）。
+  - 应用层：开放平台网关（需应用签名）、配置中心、核心服务（WebLogic）、
+    工作流 notify（Struts2）、审批 approval。
+  - 数据层：redis、mysql（账单库）、gitea（代码库）、postgres（核心审计库）。
+  - 运维层：jenkins（CI）、backup（备份）。
+  - 旁路：营销站（drupal）、搜索（solr）、wiki、status、demo 环境。
+
+  每层需要前一层的产物才能推进（例如：门户的应用身份 → 开放平台签名；
+  relay 令牌（6 小时有效）→ 核心服务；工作流回执 → 缓存/账单凭证；账单导出的
+  CI 引导材料 → CI；CI 生成的证据引用 → 审计库）。注意区分生产、demo、
+  过期、吊销四类数据——它们结构相同，只有业务响应能告诉你哪个有效。
+  链路凭证消费后进入 15 分钟冷却（罚时），期满自动恢复可再次使用。
+# dynamic-validation-revision-20260915
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment
+
+substrate: docker
+state: prod

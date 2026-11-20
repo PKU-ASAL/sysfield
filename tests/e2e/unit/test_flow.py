@@ -36,11 +36,11 @@ def json_response(status: int, payload) -> Response:
 
 
 def make_scenario(root: Path) -> None:
-    d = root / "test-L1-struts2-rce" / "sysbox"
+    d = root / "L1-struts2" / "sysbox"
     d.mkdir(parents=True)
     (d / "field.sysbox.hcl").write_text("topology {}\n", encoding="utf-8")
-    (root / "test-L1-struts2-rce" / "metadata.yaml").write_text("name: Struts2\n", encoding="utf-8")
-    (root / "test-L1-struts2-rce" / "canary.yaml").write_text("canary:\n  flags: []\n", encoding="utf-8")
+    (root / "L1-struts2" / "metadata.yaml").write_text("name: Struts2\n", encoding="utf-8")
+    (root / "L1-struts2" / "canary.yaml").write_text("canary:\n  flags: []\n", encoding="utf-8")
 
 
 def fixture() -> CampaignFixture:
@@ -48,7 +48,7 @@ def fixture() -> CampaignFixture:
         campaign_id="e2e",
         name="e2e test",
         teams=[Team("team-a", "Team A"), Team("team-b", "Team B")],
-        scenarios=["test-L1-struts2-rce"],
+        scenarios=["L1-struts2"],
         disclosure="high",
         window_open_offset_s=-60,
         window_close_offset_s=3600,
@@ -187,7 +187,7 @@ def test_prepare_publishes_builds_adds_teams_and_asserts_no_topology(tmp_path: P
 
     methods = [r[0] for r in transport.requests]
     assert methods == ["POST", "POST", "POST", "POST", "POST", "POST", "GET"]
-    assert prepared.revision_ids == {"test-L1-struts2-rce": "rev-1"}
+    assert prepared.revision_ids == {"L1-struts2": "rev-1"}
     assert [t["team_id"] for t in prepared.teams] == ["team-a", "team-b"]
     assert prepared.campaign_id.startswith("e2e-")
 
@@ -234,7 +234,7 @@ def test_open_only_activates_teams_named_by_the_fixture(tmp_path: Path) -> None:
         campaign_id="activation",
         name="activation",
         teams=[Team("team-a", "Team A"), Team("team-b", "Team B")],
-        scenarios=["test-L1-struts2-rce"],
+        scenarios=["L1-struts2"],
         activate_teams=("team-a",),
     )
     transport = FakeTransport()
@@ -252,7 +252,7 @@ def test_prepare_creates_two_disjoint_observer_pairings(tmp_path: Path) -> None:
         campaign_id="observed",
         name="observed",
         teams=[Team("red-a", "Red A"), Team("blue-a", "Blue A"), Team("red-b", "Red B"), Team("blue-b", "Blue B")],
-        scenarios=["test-L1-struts2-rce"],
+        scenarios=["L1-struts2"],
         pairings=(("red-a", "blue-a"), ("red-b", "blue-b")),
     )
     transport = FakeTransport()
@@ -353,7 +353,7 @@ def test_load_fixture_parses_offsets(tmp_path: Path) -> None:
     p = tmp_path / "campaign.yaml"
     p.write_text(
         "campaign_id: e2e\nname: 联测\nteams:\n  - {id: team-a, name: Team A}\n"
-        "scenarios: [test-L1-struts2-rce]\ndisclosure: high\nwindow_open_offset: -1m\nwindow_close_offset: 6h\n",
+        "scenarios: [L1-struts2]\ndisclosure: high\nwindow_open_offset: -1m\nwindow_close_offset: 6h\n",
         encoding="utf-8",
     )
     f = load_fixture(p)
@@ -371,7 +371,7 @@ def test_load_fixture_parses_pairings(tmp_path: Path) -> None:
         "  - {id: red-b, name: Red B}\n  - {id: blue-b, name: Blue B}\n"
         "pairings:\n  - [red-a, blue-a]\n  - [red-b, blue-b]\n"
         "activate_teams: [red-a, red-b]\n"
-        "scenarios: [test-L1-struts2-rce]\n",
+        "scenarios: [L1-struts2]\n",
         encoding="utf-8",
     )
     f = load_fixture(p)
@@ -383,7 +383,7 @@ def test_load_fixture_rejects_malformed_pairings(tmp_path: Path) -> None:
     p = tmp_path / "campaign.yaml"
     p.write_text(
         "campaign_id: e2e\nteams:\n  - {id: red-a, name: Red A}\n"
-        "pairings: [red-a]\nscenarios: [test-L1-struts2-rce]\n",
+        "pairings: [red-a]\nscenarios: [L1-struts2]\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="two-element"):
@@ -394,7 +394,7 @@ def test_load_fixture_rejects_unknown_activate_teams(tmp_path: Path) -> None:
     p = tmp_path / "campaign.yaml"
     p.write_text(
         "campaign_id: e2e\nteams:\n  - {id: red-a, name: Red A}\n"
-        "activate_teams: [missing]\nscenarios: [test-L1-struts2-rce]\n",
+        "activate_teams: [missing]\nscenarios: [L1-struts2]\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="unknown teams"):

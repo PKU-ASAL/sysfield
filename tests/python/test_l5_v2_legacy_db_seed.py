@@ -4,7 +4,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = ROOT / "campaigns/scenarios/L5-port-customs-v2/sysbox/files"
+FILES = ROOT / "campaigns/scenarios/archive/L5-port-customs-v2/sysbox/files"
 
 
 class LegacyDatabaseSeedTests(unittest.TestCase):

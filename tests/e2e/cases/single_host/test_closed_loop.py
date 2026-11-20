@@ -192,7 +192,7 @@ def test_closed_loop_import_auth_solve_checkpoints_observe_export_archive_and_cl
         # The platform's CSRF origin is the public web URL (SYSFIELD_AUTH_ORIGIN),
         # so the operator entry point targets the web origin, which proxies /v1.
         api_url = endpoints.web
-        l1_bundle = SCENARIO_ROOT / "test-L1-struts2-rce"
+        l1_bundle = SCENARIO_ROOT / "L1-struts2"
         first_revision = import_scenario_via_cli(api_url, l1_bundle, cookie_file)
         second_revision = import_scenario_via_cli(api_url, l1_bundle, cookie_file)
         assert first_revision == second_revision, (
@@ -217,7 +217,7 @@ def test_closed_loop_import_auth_solve_checkpoints_observe_export_archive_and_cl
     request.addfinalizer(flow.best_effort_cleanup)
     prepared = flow.prepare()
     assert probe.probed == ["team-red-a", "team-blue-a"]
-    assert prepared.revision_ids["test-L1-struts2-rce"] == first_revision, (
+    assert prepared.revision_ids["L1-struts2"] == first_revision, (
         "campaign does not use the revision the operator CLI published"
     )
     by_label = {team["label"]: team for team in prepared.teams}

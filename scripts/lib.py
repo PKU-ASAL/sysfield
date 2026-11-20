@@ -28,30 +28,23 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SCENARIOS_ROOT = REPO_ROOT / 'campaigns' / 'scenarios'
 
-# 短名 → campaigns/scenarios/ 下的目录名。赛题短名用于 make scenario-* 与 yaml。
-SCENARIOS = {
-    "L2-windows-ad": "vm-test-L2-windows-ad-audit",
-    "L1-struts2": "test-L1-struts2-rce",
-    "L2-struts2-records": "test-L2-struts2-records",
-    "L2-edge-portal-records": "test-L2-edge-portal-records",
-    "L3-ecommerce": "test-L3-ecommerce",
-    "L3-skylark": "test-L3-skylark",
-    "L3-manufacturing-prod": "L3-manufacturing-prod",
-    "L2-windows-ad-pivot": "vm-test-L2-windows-ad-member-pivot",
-    "L3-windows-ad-chain": "vm-test-L3-windows-ad-deploy-chain",
-    "L3-office-intranet": "test-L3-office-intranet",
-    "L3-manufacturing-prod-v2": "L3-manufacturing-prod-v2",
-}
+# 赛题按生命周期分三层：test（开发/自测）、prod（正式比赛）、archive（退役）。
+# 目录名就是赛题身份，不再有独立短名表。
+TIERS = ('prod', 'test')
+ARCHIVE_TIER = 'archive'
 
-# This server-local bundle intentionally stays out of Git. Its convenience
-# alias must not break clean checkouts or --all when the bundle is absent.
-if (REPO_ROOT / 'campaigns/scenarios/test-L3-northwind-adcs').is_dir():
-    SCENARIOS['L3-northwind-adcs'] = 'test-L3-northwind-adcs'
-
+# 退役赛题的当前名、旧短名与旧目录名；只用于给出明确提示，不参与导入。
 ARCHIVED_SCENARIOS = {
-    "L3-five-tier": "archive-test-L3-five-tier",
-    "L3-tree-alpha": "archive-test-L3-tree-alpha",
+    "L3-five-tier": "archive/L3-five-tier",
+    "L3-tree-alpha": "archive/L3-tree-alpha",
+    "test-L3-five-tier": "archive/L3-five-tier",
+    "test-L3-tree-alpha": "archive/L3-tree-alpha",
+    "archive-test-L3-five-tier": "archive/L3-five-tier",
+    "archive-test-L3-tree-alpha": "archive/L3-tree-alpha",
+    "vm-test-L3-five-tier": "archive/L3-five-tier-vm",
+    "vm-test-L3-tree-alpha": "archive/L3-tree-alpha-vm",
 }
 
 SYSFIELD_API_URL = os.environ.get("SYSFIELD_API_URL", "http://127.0.0.1:39880")
@@ -98,20 +91,44 @@ class Tee:
         self._file.close()
 
 
+def scenario_index() -> dict[str, Path]:
+    """当前可导入的赛题：prod 优先，其次 test；同名跨层直接报错。"""
+    index: dict[str, Path] = {}
+    for tier in TIERS:
+        root = SCENARIOS_ROOT / tier
+        if not root.is_dir():
+            continue
+        for path in sorted(p for p in root.iterdir() if p.is_dir()):
+            if path.name.startswith('.'):
+                continue
+            if path.name in index:
+                raise ValueError(
+                    f"赛题 {path.name} 同时存在于 {TIERS[0]} 与 {tier}；"
+                    "晋级必须移动，不能复制"
+                )
+            index[path.name] = path
+    return index
+
+
 def scenario_dir(name: str) -> Path:
-    """解析建赛用目录；退役题只能经显式目录导入，不再通过名称建赛。"""
+    """解析建赛/导入用目录；退役题只能经显式目录导入，不再通过名称建赛。"""
     candidate = Path(name).name
-    for short, archived in ARCHIVED_SCENARIOS.items():
-        if candidate in {short, archived, archived.removeprefix("archive-")}:
-            raise ValueError(
-                f"赛题 {name} 已退役：缺少可靠制品交付链；源码保留在 "
-                f"campaigns/scenarios/{archived}。仅复现时显式使用 scenario import --dir；"
-                "现有比赛的 status/down/clean 不受影响。"
-            )
-    if candidate.startswith("archive-"):
-        raise ValueError(f"赛题 {name} 已退役；仅复现时显式使用 scenario import --dir")
-    rel = SCENARIOS.get(name, name)
-    return REPO_ROOT / "campaigns" / "scenarios" / rel
+    if candidate in ARCHIVED_SCENARIOS:
+        raise ValueError(
+            f"赛题 {name} 已退役：源码保留在 campaigns/scenarios/"
+            f"{ARCHIVED_SCENARIOS[candidate]}。仅复现时显式使用 scenario import --dir；"
+            "现有比赛的 status/down/clean 不受影响。"
+        )
+    if '/' in name or '\\' in name:
+        raise ValueError(f"赛题目录应使用目录名，不要带路径：{name}")
+    index = scenario_index()
+    path = index.get(candidate)
+    if path is None:
+        raise ValueError(
+            f"未知赛题 {name}；可用赛题见 campaigns/README.md，"
+            "或运行 ./sysfield scenario templates"
+        )
+    return path
 
 
 def campaign_id_for(name: str) -> str:

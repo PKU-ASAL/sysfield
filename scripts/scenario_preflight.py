@@ -20,6 +20,34 @@ import xml.etree.ElementTree as ET
 CATALOG = Path(__file__).with_name('scenario-requirements.json')
 
 
+SCENARIOS_ROOT = CATALOG.parents[1] / 'campaigns' / 'scenarios'
+TIERS = ('test', 'prod', 'archive')
+
+
+def scenario_key(bundle: Path) -> str:
+    """The catalog key of a bundle: its tier-relative path, e.g. prod/L1-struts2."""
+    resolved = bundle.resolve()
+    for tier in TIERS:
+        root = (SCENARIOS_ROOT / tier).resolve()
+        try:
+            relative = resolved.relative_to(root)
+        except ValueError:
+            continue
+        return f'{tier}/{relative.as_posix()}'
+    raise ValueError(f'{bundle.name}: bundle is not under campaigns/scenarios/{{test,prod,archive}}')
+
+
+def catalog_tiers(catalog: dict) -> dict[str, str]:
+    """Map each catalog key to its tier, rejecting keys that are not tier-relative."""
+    tiers = {}
+    for key in catalog:
+        tier, _, name = key.partition('/')
+        if tier not in TIERS or not name or '/' in name:
+            raise ValueError(f'artifact inventory key must be <tier>/<bundle>: {key}')
+        tiers[key] = tier
+    return tiers
+
+
 def load_catalog() -> dict:
     """Supplement public inventory with explicitly local-only scenario entries.
 
@@ -42,13 +70,16 @@ def load_catalog() -> dict:
 
 def requirements(bundle: Path) -> dict:
     catalog = load_catalog()
-    plan = catalog.get(bundle.name)
+    key = scenario_key(bundle)
+    if key.startswith('archive/'):
+        raise ValueError(f'{key}: archived bundles have no artifact inventory and are not preflighted')
+    plan = catalog.get(key)
     if plan is None:
-        raise ValueError(f'{bundle.name}: missing reviewed artifact inventory')
+        raise ValueError(f'{key}: missing reviewed artifact inventory')
     actual = {p.relative_to(bundle).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in sorted((bundle / 'sysbox').rglob('*.hcl'))}
     if actual != plan['hcl_sha256']:
-        raise ValueError(f'{bundle.name}: HCL changed; review and update artifact inventory before deployment')
+        raise ValueError(f'{key}: HCL changed; review and update artifact inventory before deployment')
     return plan
 
 
