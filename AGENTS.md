@@ -25,6 +25,7 @@ changing a subsystem; update that reference in the same PR.
 | Multiple workers, placement, gateways, subnet inventory | [distributed-runtime](docs/distributed-runtime.md) |
 | Observation storage, authorization, export | [observation](docs/observation.md) |
 | Verification layers, real-stack rules, cleanup | [testing](docs/testing.md), [E2E map](tests/e2e/README.md) |
+| CI evidence, workflow triggers, runner operation | [CI](docs/ci/README.md) |
 | A production incident and its regression | [incidents](docs/incidents/README.md) |
 
 ## Two authorities

@@ -1,6 +1,6 @@
 # 测试与验收
 
-本文说明**验证能证明什么、不能证明什么，以及如何选择层次**。具体套件、前置条件与命令见[E2E 测试地图](../tests/e2e/README.md)；真实事故与回归对照见[事故记录](incidents/README.md)。
+本文帮助你在本地选择验证层、准备真实环境并安全清理资源。CI 的触发、证据判定与 runner 运维见 [CI 指南](ci/README.md)；具体套件、前置条件与命令见[E2E 测试地图](../tests/e2e/README.md)，真实事故与回归对照见[事故记录](incidents/README.md)。
 
 ## 原则
 
@@ -52,7 +52,7 @@
 
 ## CI 与显式套件
 
-PR 工作流串行运行核心流程、接入、观测与恢复；其余套件是否启用以 [Makefile](../Makefile)、[.gitea/workflows](../.gitea/workflows/) 和测试地图为准。私有 daemon、容量采样、soak、VM 与 live 套件只在显式启用时运行；它们的通过只对那次运行有效。
+CI 事件、job 依赖和当前自动执行范围统一见[工作流说明](ci/workflows.md)，结果如何解释见[验证标准](ci/verification.md)。私有 daemon、容量采样、soak、VM 与 live 套件只在显式启用时运行；它们的通过只对那次运行有效。
 
 ## 数据库与 B 榜闭环
 
