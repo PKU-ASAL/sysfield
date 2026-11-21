@@ -1,0 +1,78 @@
+# 独立告警服务
+
+`services/detection/src/detection` 是独立 Python 服务。使用比赛级
+`analysis:observations:read` 凭据发现 Assignment 和历史 generation，经
+gateway 读取规范归档。`core` 包含规则与告警模型，`app` 编排逐代消费，
+`adapter` 提供 HTTP、归档客户端、业务日志和 SQLite。入口为 `python -m detection`。
+
+## 输入与恢复
+
+请求 `Prefer: sysfield-incremental`，逐行解析 NDJSON。完整 checkpoint 到达后，
+在同一 SQLite 事务保存检测结果与游标。中断页不提交，重读按事件 ID 去重。
+gateway 和 worker reader 均需增量协议。每轮每代最多读取八页再轮转，
+未追到末尾标记 `catching_up`。评分器等待新鲜且无错误的数据源。
+
+## 环境接入状态
+
+只读取受信任 generation 目录（`/observations/generations`）列出的代；目录未列出的代
+是 `pending`（尚未部署，不是错误，也不请求导出），目录里新出现的代下一轮接入。
+`GET /v1/sources` 每行带 `state`：
+
+| state | 含义 | 轮询 |
+| --- | --- | --- |
+| `pending` | 目录未列出，没有任何数据 | 每轮只复查目录 |
+| `active` | 代未结束 | 每轮 |
+| `draining` | 代已结束（目录写了 `ended_at`，或环境已退役）但未释放，或尚未读到完整检查点 | 每轮 |
+| `sealed` | 轮询开始前已观察到代已结束（同上）且已释放，并读到一次完整检查点 | 不再读取，历史仍可查询 |
+
+`error` 是有界类别：`not_found`、`forbidden`、`unavailable`、`unreachable`、`protocol`、
+`malformed`、`rejected`，`catching_up` 表示尚未追到末尾。`pending` 没有 `updated_at`，评分器
+对有运行证据的代仍视为缺数据而不是零告警。`sealed` 的检查点按设计不再更新，所以评分器不对它检查
+新鲜度，但仍要求无错误且有检查点。旧数据库首次打开时自动补 `state` 列，已有检查点的行视为 `active`。
+退役来自环境目录的 `retired`：管理员归档单个环境或下线赛题时置位，重置才会写 `ended_at`。整场比赛归档
+目前不会让任何一代进入已结束状态，分析凭据也读不到比赛状态，所以归档后最后一代仍是 `active`。
+业务日志仍对非 `pending` 的代每轮读取，因为采集器可能在观测封存之后才落盘。
+
+环境身份来自授权目录及明确 generation。告警 ID 与去重键包含比赛、Assignment、
+generation 和规则身份。不同代次即使容器名相同也保持独立。
+
+数据库保存与规则相关的事件和窗口索引，每批只重算发生变化的窗口。
+无关遥测不复制到数据库。相关事件随比赛增长，暂未实现自动回收；蜜罐长交互段
+仍需历史重算。内存受单页及窗口事件密度影响。三天 10 GB 容量尚待实际回放验收。
+
+数据目录由单实例文件锁保护。规则摘要写入数据库，升级规则需要新数据目录重放，
+避免混用旧结果。备份时停止服务，复制整个数据目录并保留游标签名密钥。
+
+## 业务日志
+
+设置 `DETECTION_BUSINESS_ROOT`，只读挂载规范化 JSONL，路径为
+`<root>/<campaign>/<assignment>/<generation>/*.jsonl`。记录包含稳定
+`event_id`、带时区 `time` 和 `record`。源采集器在容器删除前保存日志。
+每个文件独立游标，只提交完整行。截断或读取期间轮转报错；新 inode 从头
+读取并按事件 ID 去重。原生日志通过 #99 迁入的场景解析器转换，本服务尚未
+自动部署 worker 采集器。仅连接 Tetragon 时覆盖范围为主机遥测。
+
+## 查询
+
+API 使用独立 Bearer token，限定单场比赛。`GET /v1/alerts` 支持
+`campaign_id`、`assignment_id`、`generation`、`from`、`to`、`limit`、`after`。
+首次查询固定最高变更序号，分页返回该版本的当前告警。末页 `next_cursor`
+用于后续变更续读，记录带 `upsert/delete` 和 revision。游标签名并绑定全部过滤条件。
+时间采用半开区间，返回相交的告警窗口；严格按交接时刻重算需原始事件过滤。
+
+`GET /healthz` 表示进程响应，`GET /v1/sources` 返回逐代消费状态。
+来源错误和积压不能解释为零告警。接口见
+[OpenAPI](../services/detection/api/detection.v1.yaml)。
+
+## 评分与验证
+
+`scripts.blue_team.detection_bscore` 周期读取告警及平台目标、奖励和代次目录，
+按历史 Assignment 别名合并进度，使用 v2 策略计算赛题比例，逐笔取整。档位、上限和计数口径见
+[扣分契约](blue-team-penalty-contract.md#分项扣分标准)。
+发布使用单调版本及稳定 request ID，平台异步应用。缺证据、目标冲突或存在
+objective 覆盖时保留原比例并记录错误。管理员读取 session 过期后需要更新。
+`accepted` 只表示指令接受，实际成绩以平台 `applied_version` 与净分为准。
+
+单元入口为 `python3 -m pytest services/detection/tests tests/python/test_detection_bscore.py -q`。
+`make e2e-multihost-detection` 验证三队三题真实 dsh、每队一次重置、逐代告警、
+A/B 榜及归档后的历史证据和资源释放。详见 [E2E 地图](../tests/e2e/README.md)。

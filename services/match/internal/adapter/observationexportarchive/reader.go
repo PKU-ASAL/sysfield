@@ -112,14 +112,22 @@ func (e *ExportReader) Open(ctx context.Context, topology string, snapshot *obse
 			return nil, observationexport.ErrChanged
 		}
 		previous = s.Sequence
-		if snapshot != nil && s.Sequence > snapshot.TailSequence {
+		if snapshot != nil && !snapshot.Extend && s.Sequence > snapshot.TailSequence {
 			continue
 		}
 		if snapshot != nil && s.Sequence == snapshot.TailSequence {
 			if s.Bytes < snapshot.TailBytes || snapshot.TailBytes < 0 {
 				return nil, observationexport.ErrChanged
 			}
-			s.Bytes = snapshot.TailBytes
+			pinnedTail := s
+			pinnedTail.Bytes = snapshot.TailBytes
+			prefix := append(segments, pinnedTail)
+			if manifestSnapshot(prefix).PrefixDigest != snapshot.PrefixDigest {
+				return nil, observationexport.ErrChanged
+			}
+			if !snapshot.Extend {
+				s = pinnedTail
+			}
 			tailFound = true
 		}
 		if err := e.resolver.Check(ctx, root, topology, s); err != nil {
@@ -131,13 +139,7 @@ func (e *ExportReader) Open(ctx context.Context, topology string, snapshot *obse
 	if !tailFound || len(segments) == 0 {
 		return nil, observationexport.ErrChanged
 	}
-	encoded, _ := json.Marshal(segments)
-	digest := sha256.Sum256(encoded)
-	tail := segments[len(segments)-1]
-	actual := observationexport.Snapshot{TailSequence: tail.Sequence, TailBytes: tail.Bytes, PrefixDigest: hex.EncodeToString(digest[:])}
-	if snapshot != nil && actual != *snapshot {
-		return nil, observationexport.ErrChanged
-	}
+	actual := manifestSnapshot(segments)
 	s := &exportStream{root: root, topology: topology, resolver: e.resolver, snapshot: actual, segments: segments}
 	if position.Sequence != 0 {
 		found := false
@@ -161,6 +163,13 @@ func (e *ExportReader) Open(ctx context.Context, topology string, snapshot *obse
 	success = true
 	return s, nil
 }
+func manifestSnapshot(segments []observationarchive.Segment) observationexport.Snapshot {
+	encoded, _ := json.Marshal(segments)
+	digest := sha256.Sum256(encoded)
+	tail := segments[len(segments)-1]
+	return observationexport.Snapshot{TailSequence: tail.Sequence, TailBytes: tail.Bytes, PrefixDigest: hex.EncodeToString(digest[:])}
+}
+
 func (s *exportStream) Snapshot() observationexport.Snapshot { return s.snapshot }
 func (s *exportStream) Close() error {
 	var e error

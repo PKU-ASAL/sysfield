@@ -105,7 +105,10 @@ def prepare_package(
         assignments = me.get("assignments") or []
         if not assignments:
             raise RuntimeError("contestant has no assignments")
-        assignment_id = assignments[0]["assignment_id"]
+        # The team's own active red assignment: after a scenario switch the
+        # first ordinal is suspended and the platform refuses to provision it.
+        active = [item for item in assignments if item.get("active") and item.get("seat_role") != "blue"]
+        assignment_id = (active or assignments)[0]["assignment_id"]
     provisioned = client.post(f"/v1/contestant/assignments/{assignment_id}/provision")
     extract_package(provisioned["bundle_zip_base64"], workspace)
     credential = client.post(

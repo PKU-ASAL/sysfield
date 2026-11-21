@@ -73,6 +73,9 @@ func (h *Handler) records(w http.ResponseWriter, r *http.Request) {
 	defer stream.Close()
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
+	if snapshot != nil && snapshot.Extend {
+		w.Header().Set("X-Sysfield-Archive-Extended", "1")
+	}
 	out := bufio.NewWriter(w)
 	encoder := json.NewEncoder(out)
 	pinned := stream.Snapshot()
@@ -128,7 +131,7 @@ func parseQuery(r *http.Request) (observationexport.Position, *observationexport
 	if !q.Has("tail_sequence") && !q.Has("tail_bytes") && !q.Has("prefix_digest") {
 		return position, nil, nil
 	}
-	snapshot := &observationexport.Snapshot{PrefixDigest: q.Get("prefix_digest")}
+	snapshot := &observationexport.Snapshot{PrefixDigest: q.Get("prefix_digest"), Extend: q.Get("extend") == "1"}
 	if snapshot.TailSequence, err = strconv.ParseUint(q.Get("tail_sequence"), 10, 64); err != nil {
 		return position, nil, err
 	}

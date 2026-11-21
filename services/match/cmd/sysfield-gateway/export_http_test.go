@@ -48,7 +48,7 @@ func exportHTTP(t *testing.T, reader observationexport.Reader) (*httptest.Server
 	t.Cleanup(server.Close)
 	return server, assignments, handler
 }
-func exportRequest(t *testing.T, server *httptest.Server, cursor, team string) *http.Response {
+func exportRequest(t *testing.T, server *httptest.Server, cursor, team string, preference ...string) *http.Response {
 	t.Helper()
 	url := server.URL + "/v1/assignments/asg-1/observations/export"
 	if cursor != "" {
@@ -56,6 +56,9 @@ func exportRequest(t *testing.T, server *httptest.Server, cursor, team string) *
 	}
 	request, e := http.NewRequest("GET", url, nil)
 	require.NoError(t, e)
+	if len(preference) != 0 {
+		request.Header.Set("Prefer", preference[0])
+	}
 	request.AddCookie(&http.Cookie{Name: "sysfield_session", Value: "campaign-1/" + team})
 	response, e := server.Client().Do(request)
 	require.NoError(t, e)
@@ -66,6 +69,7 @@ type exportFrame struct {
 	Type     string                     `json:"type"`
 	Complete bool                       `json:"complete"`
 	Cursor   string                     `json:"next_cursor"`
+	Resume   string                     `json:"resume_cursor"`
 	Count    int                        `json:"count"`
 	Snapshot observationexport.Snapshot `json:"snapshot"`
 	Event    struct {
@@ -127,7 +131,7 @@ func TestArchiveExportHTTPFixedPrefixAcrossLargeSameTimestampChunks(t *testing.T
 	}
 	cursor := trailer.Cursor
 	for !trailer.Complete {
-		ids, next := exportFrames(t, exportRequest(t, server, cursor, "team-a"))
+		ids, next := exportFrames(t, exportRequest(t, server, cursor, "team-a", "sysfield-incremental"))
 		for _, n := range ids {
 			require.False(t, seen[n])
 			seen[n] = true
@@ -138,6 +142,13 @@ func TestArchiveExportHTTPFixedPrefixAcrossLargeSameTimestampChunks(t *testing.T
 	}
 	require.Len(t, seen, 6000)
 	require.False(t, seen[6000])
+	require.NotEmpty(t, trailer.Resume)
+	delta, advanced := exportFrames(t, exportRequest(t, server, trailer.Resume, "team-a", "sysfield-incremental"))
+	require.Equal(t, []int{6000}, delta)
+	require.True(t, advanced.Complete)
+	empty, unchanged := exportFrames(t, exportRequest(t, server, advanced.Resume, "team-a", "sysfield-incremental"))
+	require.Empty(t, empty)
+	require.Equal(t, advanced.Resume, unchanged.Resume)
 	bad := exportRequest(t, server, replayed.Cursor+"x", "team-a")
 	require.Equal(t, 400, bad.StatusCode)
 	bad.Body.Close()

@@ -14,12 +14,13 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
 from tests.e2e.harness.cleanup import CleanupAssertions, _count_rows
-from tests.e2e.harness.stack import COMPOSE_FILE, ROOT, Endpoints, Stack
+from tests.e2e.harness.stack import COMPOSE_FILE, PLATFORM_DIAGNOSTIC_SQL, ROOT, Endpoints, Stack
 from tests.e2e.infrastructure.lab import LabConfig, LabWorker, WorkerLab
 
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -152,11 +153,49 @@ class MultiHostStack:
         for name, guest in self.lab.guests.items():
             try:
                 logs = guest.run("for c in $(docker ps -a --format '{{.Names}}'); do echo \"== $c\"; "
-                                 "docker logs --tail 200 $c 2>&1; done; echo '== dmesg'; sudo dmesg | tail -60",
+                                 "docker logs --tail 2000 $c 2>&1; done; echo '== dmesg'; sudo dmesg | tail -60",
                                  check=False, timeout=60)
                 (self.stack.artifact_dir / "diagnostics" / f"{name}.log").write_bytes(logs.stdout)
             except Exception:  # noqa: BLE001 - diagnostics must not mask the failure
                 pass
+
+    def capture_live_evidence(self, label: str, campaign_id: str) -> Path:
+        """Snapshot what the workers hold *now*, before cleanup destroys it.
+
+        ``capture_diagnostics`` runs after the test's cleanup finalizer has
+        archived the campaign, so a topology that failed to converge is already
+        gone by then. Call this at the moment of failure. It records the
+        platform database, each worker's own Sysbox view of this campaign's
+        topologies and the worker container logs with timestamps. It never
+        raises, and each section keeps its own error.
+        """
+        target = self.stack.artifact_dir / "diagnostics" / f"live-{label}"
+        target.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            self.stack._capture_sql(target / "platform-postgres.sql", "postgres", "sysfield", PLATFORM_DIAGNOSTIC_SQL)
+        except Exception as error:  # noqa: BLE001 - see docstring
+            (target / "platform-postgres.error").write_text(str(error), encoding="utf-8")
+        for worker in self.lab.config.workers:
+            lines: list[str] = []
+            try:
+                for name in self.topologies(worker.name, f"cf-{campaign_id}-"):
+                    try:
+                        lines.append(json.dumps(self.sysbox(worker.name, f"/v1/topologies/{urllib.parse.quote(name)}"),
+                                                ensure_ascii=False, indent=2))
+                    except Exception as error:  # noqa: BLE001
+                        lines.append(json.dumps({"topology": name, "error": str(error)}))
+            except Exception as error:  # noqa: BLE001
+                lines.append(json.dumps({"worker": worker.name, "error": str(error)}))
+            (target / f"{worker.name}-topologies.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            try:
+                logs = self.lab.guests[worker.name].run(
+                    "for c in $(docker ps -a --format '{{.Names}}'); do echo \"== $c\"; "
+                    "docker logs --timestamps --tail 3000 $c 2>&1; done; echo '== dmesg'; sudo dmesg | tail -100",
+                    check=False, timeout=90)
+                (target / f"{worker.name}.log").write_bytes(logs.stdout)
+            except Exception as error:  # noqa: BLE001
+                (target / f"{worker.name}-log.error").write_text(str(error), encoding="utf-8")
+        return target
 
     # ── each worker's own Sysbox, on the management address ────────────
 

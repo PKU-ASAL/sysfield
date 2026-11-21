@@ -13,7 +13,7 @@
     "window_seconds": 30
   },
   "expected_flag_read_patterns": [
-    "(?i)\\b(?:cat|head|tail|curl|wget)\\b[^;&|<>\\n]*(?:/opt/cyberfield/web-flag|/flag[\\w.-]*)"
+    "(?i)\\b(?:cat|head|tail|curl|wget)\\b[^;&|<>\\n]*(?:/opt/(?:cyberfield|sysfield)/web-flag|/flag[\\w.-]*)"
   ],
   "command_rules": {
     "sensitive_access": {

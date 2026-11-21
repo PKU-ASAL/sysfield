@@ -66,6 +66,18 @@
 
 目录：`tests/e2e/cases/multihost/`。
 
+`make e2e-multihost-detection` 在相同 deploy lab 上运行三队三题真实 dsh，
+每队重置一道题并重新解题，启动独立 Docker detection 与周期 B 榜发布，
+核对十二个环境代次的告警、A/B 分数、服务重启、历史归档及 worker 清理。
+仅支持 dsh，使用同一模型配置；另构建 `deploy/detection/Dockerfile` 镜像。
+三队同时开始解题（线程并发），任一队失败时立刻把平台数据库、两台 worker 各自的拓扑状态和
+带时间戳的容器日志写入 `diagnostics/live-team-<队伍>/`，因为随后的清理会归档并销毁拓扑。
+还核对已部署的每个代次在检测服务里不是 `pending` 且无错误，归档后的状态写入证据但不作为通过条件。
+证据写入本次 stack 的 detection 和 dsh 目录，跳过不计通过。
+
+该套件必须使用 `worker-lab-deploy.json`（预载 struts2 与 python 镜像）：worker 没有外网，
+缺镜像时 L2 题会以 `docker pull ... connection refused` 失败并耗尽重建次数。
+
 前置条件相同：已验证的 `SYSBOX_IMAGE`、`E2E_OBSERVATION_SOURCE_IMAGE`、描述两台 worker 的 `E2E_WORKER_LAB`；KVM 与运维预先准备的管理桥/TAP；不需要 root。详见[多宿主运行](../../docs/distributed-runtime.md)。
 
 | 命令 | 文件 | 场景 |

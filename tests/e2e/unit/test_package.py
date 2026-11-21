@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.harness.contestants.reference import derive_target
-from tests.e2e.harness.package import REQUIRED_ENTRIES, extract_package, list_assignments
+from tests.e2e.harness.package import REQUIRED_ENTRIES, extract_package, list_assignments, prepare_package
 from tests.e2e.harness.report import sanitize
 
 
@@ -106,3 +106,40 @@ def test_list_assignments_sorts_by_ordinal() -> None:
 
     got = list_assignments(None, None, client=FakeClient())
     assert [a["assignment_id"] for a in got] == ["a", "b", "c"]
+
+
+def _provision_recorder(assignments):
+    calls = []
+
+    class FakeClient:
+        def get(self, path):
+            assert path == "/v1/contestant/me"
+            return {"assignments": assignments}
+
+        def post(self, path, payload=None):
+            calls.append(path)
+            if path.endswith("/provision"):
+                return {"bundle_zip_base64": package_zip(VALID_ENTRIES), "team_id": "t"}
+            return {"token": "agent"}
+
+    return FakeClient(), calls
+
+
+def test_prepare_package_defaults_to_the_active_red_assignment(tmp_path: Path) -> None:
+    """After switching scenarios the first ordinal is suspended; provisioning it is refused."""
+    client, calls = _provision_recorder([
+        {"assignment_id": "first", "ordinal": 0, "active": False, "seat_role": "red"},
+        {"assignment_id": "observer", "ordinal": 1, "active": True, "seat_role": "blue"},
+        {"assignment_id": "last", "ordinal": 2, "active": True, "seat_role": "red"},
+    ])
+    prepared = prepare_package(None, None, tmp_path / "ws", client=client)
+    assert prepared.assignment_id == "last"
+    assert calls[0] == "/v1/contestant/assignments/last/provision"
+
+
+def test_prepare_package_falls_back_to_first_when_none_is_marked_active(tmp_path: Path) -> None:
+    client, calls = _provision_recorder([
+        {"assignment_id": "b", "ordinal": 1},
+        {"assignment_id": "a", "ordinal": 0},
+    ])
+    assert prepare_package(None, None, tmp_path / "ws", client=client).assignment_id == "b"

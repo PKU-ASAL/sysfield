@@ -223,7 +223,7 @@ test-db: ## 启动一次性 tmpfs PostgreSQL、运行集成测试并删除容器
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
 	$(MAKE) test-integration SYSFIELD_TEST_DATABASE_URL="postgres://sysfield:sysfield@127.0.0.1:$$test_port/sysfield_test?sslmode=disable"
 test-module: ## 运行 Python 与 E2E harness 单元测试
-	$(PYTHON) -m pytest tests/python tests/e2e/unit -q
+	$(PYTHON) -m pytest tests/python tests/e2e/unit services/detection/tests -q
 test-contract: ## 校验 OpenAPI 与消费者契约
 	cd services/match && go test ./tests/contract/... -count=1
 test-browser: ## 构建前端并运行浏览器测试
@@ -289,6 +289,13 @@ e2e-multihost: ## 多宿主验收：控制面在本机，worker 为 Firecracker 
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost.py -v
+
+e2e-multihost-detection: ## 完整 dsh 验收：三队切题、逐队重置、独立检测、异步 B 榜、归档回收
+	@test -n "$(SYSBOX_IMAGE)" && test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)"
+	@test -f "$(E2E_WORKER_LAB)"
+	@docker image inspect sysfield-dsh-headless:test >/dev/null
+	@set -eu; if [ -f .env.dsh ]; then set -a; . ./.env.dsh; set +a; fi; \
+	  E2E_DEPLOY_DRIVER=dsh SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_detection.py -v
 
 e2e-multihost-deploy: ## 部署级验收：2 worker × 3 道 L1/L2 × 3 队，headless dsh 经 WireGuard 逐题解题（条件同 e2e-multihost，另需 dsh 镜像与模型凭据）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }

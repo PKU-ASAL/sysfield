@@ -52,7 +52,7 @@ func (h *handler) parseExport(token string) (exportCursor, error) {
 	if !hmac.Equal(sig, mac.Sum(nil)) {
 		return c, errors.New("invalid export cursor")
 	}
-	if json.Unmarshal(raw, &c) != nil || c.Kind != "archive-export-v1" || len(c.Snapshot.PrefixDigest) != 64 || c.Snapshot.TailSequence == 0 || c.Snapshot.TailBytes < 0 || c.Position.Offset < 0 {
+	if json.Unmarshal(raw, &c) != nil || (c.Kind != "archive-export-v1" && c.Kind != "archive-resume-v1") || len(c.Snapshot.PrefixDigest) != 64 || c.Snapshot.TailSequence == 0 || c.Snapshot.TailBytes < 0 || c.Position.Offset < 0 {
 		return c, errors.New("invalid export cursor")
 	}
 	return c, nil
@@ -81,6 +81,8 @@ func (h *handler) handleObservationExport(w http.ResponseWriter, r *http.Request
 			return
 		}
 		snapshot = &cursor.Snapshot
+		snapshot.Extend = cursor.Kind == "archive-resume-v1"
+		cursor.Kind = "archive-export-v1"
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
@@ -144,16 +146,22 @@ func (h *handler) handleObservationExport(w http.ResponseWriter, r *http.Request
 		return
 	}
 	next := ""
-	if !complete {
+	resume := ""
+	if complete && r.Header.Get("Prefer") == "sysfield-incremental" {
+		cursor.Kind = "archive-resume-v1"
+		cursor.Position = observationexport.Position{Sequence: cursor.Snapshot.TailSequence, Offset: cursor.Snapshot.TailBytes}
+		resume = h.signExport(cursor)
+	} else if !complete {
 		next = h.signExport(cursor)
 	}
 	trailer := struct {
-		Type       string                     `json:"type"`
-		Complete   bool                       `json:"complete"`
-		NextCursor string                     `json:"next_cursor,omitempty"`
-		Count      int                        `json:"count"`
-		Snapshot   observationexport.Snapshot `json:"snapshot"`
-	}{"checkpoint", complete, next, budget.Records, cursor.Snapshot}
+		Type         string                     `json:"type"`
+		Complete     bool                       `json:"complete"`
+		NextCursor   string                     `json:"next_cursor,omitempty"`
+		ResumeCursor string                     `json:"resume_cursor,omitempty"`
+		Count        int                        `json:"count"`
+		Snapshot     observationexport.Snapshot `json:"snapshot"`
+	}{"checkpoint", complete, next, resume, budget.Records, cursor.Snapshot}
 	if e = json.NewEncoder(w).Encode(trailer); e != nil {
 		return
 	}

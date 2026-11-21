@@ -1,34 +1,34 @@
 # 蓝队告警扣分与 B 榜同步
 
-本文记录蓝队扣分链路的目标契约。告警仍按业务和主机行为分别检测，最终扣分统一落到**赛题级**：一个赛题先得到业务扣分比例和行为扣分比例，再把两者合并成一个环境级扣分比例，提交给 B 榜。
+本文是蓝队扣分链路的现行契约：告警如何产生、如何折算成**赛题级**扣分比例、如何发布到 B 榜，以及出错时的行为。
 
-这份文档描述流程、数据边界和现有接口的目标用法。业务阈值、行为阈值、分类权重和总扣分上限仍在调整，文中的 `[待定]` 是有意保留的策略占位符。策略正式确定前，不应把这些占位符当成比赛规则。
+- 扣分策略以 [`scripts/blue_team/alert-scoring-policy.v2.json`](../scripts/blue_team/alert-scoring-policy.v2.json)（`sysfield.blue-alert-scoring-policy.v2`）为准，本文数值与它一致，`tests/python/test_penalty_doc_matches_policy.py` 守卫两者不漂移。改策略先改该文件并同步本文。
+- 告警服务的接入、状态和存储见[独立告警服务](detection.md)；B 榜的平台侧规则见[评分与审计](scoring-and-audit.md#b-榜派生成绩)。
+- 平台不计算告警数量或阈值：检测服务产出告警，评分器按 v2 策略算出比例，平台只接收并应用。
 
 ## 先看完整流程
 
 ```mermaid
 flowchart LR
-    B[业务日志] --> BR[业务规则]
-    T[主机遥测] --> TR[遥测规则]
-    BR --> BA[业务告警]
-    TR --> TA[行为告警]
-    BA --> L[赛题扣分账本]
-    TA --> L
-    L --> R[赛题级比例汇总]
-    R --> P[发布器]
-    P --> S[sysfield B 榜]
+    T[Tetragon 规范归档] --> D[检测服务]
+    L[业务日志，可选] --> D
+    D --> A[(告警库 SQLite)]
+    A -->|GET /v1/alerts| S[评分器 detection_bscore]
+    P0[平台目标与运行记录] --> S
+    S -->|POST /v1/scoring-adjustments| P[sysfield 平台]
+    P -->|异步应用| B[B 榜]
 ```
 
 一次完整处理包含六步：
 
-1. 业务规则从应用、网关、WAF 和蜜罐日志产生业务告警。
-2. 遥测规则从 Tetragon 或其他主机事件产生行为告警。
-3. 两类告警分别按自己的窗口、身份和证据规则去重，写入同一个 `(campaign_id, team_id)` 账本。
-4. 账本保留 Flag、窗口和告警明细，同时计算赛题级 `business_penalty_ratio` 和 `behavior_penalty_ratio`。
-5. 发布器读取完整账本和当前有效目标，把两种比例合并成一个环境默认扣分比例。
-6. 发布器调用 `POST /v1/scoring-adjustments`，平台异步应用到该赛题的 B 榜分数。
+1. 检测服务用比赛级只读分析凭据发现环境及其历史代次，经 gateway 增量读取规范归档；设置业务日志目录时，同时读取业务日志。
+2. 遥测规则从主机事件产出 `source=telemetry, category=behavior` 告警；业务规则从应用、网关、WAF 和蜜罐日志产出 `source=business` 的 `scan`、`poc`、`honeypot` 告警。
+3. 告警写入告警库。告警身份包含比赛、Assignment、generation 和规则，重放同一输入得到同一结果，迟到事件只更新受影响的窗口。
+4. 评分器周期读取平台目标、当前 B 榜快照、每个环境的运行记录，以及检测服务的告警和数据源状态。
+5. 评分器按 v2 策略算出每个目标的 `deduction_basis_points`，只有与平台当前值不同才发布。
+6. 平台返回 `202` 表示已接收，随后异步应用；只有平台快照里的 `applied_version` 和净分才代表已生效。
 
-正式扣分来自确定性、可重放的规则。红队 session 关联、模型 agent 和赛后溯源可以帮助解释和复核，但不能直接写入正式扣分比例。
+正式扣分来自确定性、可重放的规则。红队 session 关联（`red_session_correlation`）、模型 agent 和赛后溯源可以帮助解释和复核，但不计分。
 
 ## 赛题级分数模型
 
@@ -48,382 +48,220 @@ business_penalty_ratio = 20%
 behavior_penalty_ratio = 20%
 ```
 
-目标模型是线性扣分：
+扣分比例由三层上限逐级约束：
 
 ```text
-total_penalty_ratio = business_penalty_ratio + behavior_penalty_ratio
-final_penalty_ratio = min(total_penalty_ratio, total_penalty_cap)
-adjusted_score = round(scenario_base_score × (1 - final_penalty_ratio))
+category_penalty   = 达到的最高档位比例，不超过该类别上限
+business_penalty   = min(business_cap, scan + poc + honeypot 三类比例之和)
+behavior_penalty   = behavior 类别比例
+final_penalty      = min(global_cap, business_penalty + behavior_penalty)
+adjusted_score     = base_score × (10000 − bps) 逐笔四舍五入，bps = round(final_penalty × 10000)
 ```
 
-因此在总扣分上限不生效时：
+未触及任何上限时：
 
 ```text
-total_penalty_ratio = 20% + 20% = 40%
+final_penalty = 20% + 20% = 40%
 adjusted_score = 1000 × (1 - 40%) = 600
 ```
 
-这里的 400 是扣除的分数，B 榜剩余分数是 600。文档、账本和接口字段必须区分 `penalty` 与 `adjusted_score`，避免把“扣掉 400 分”误读成“剩余 400 分”。
+这里的 400 是扣除的分数，B 榜剩余分数是 600。文档、报告和接口字段必须区分 `penalty` 与 `adjusted_score`，避免把"扣掉 400 分"误读成"剩余 400 分"。
 
-### 上限占位符
+净分对每笔奖励单独计算：`(base_score × (10000 − bps) + 5000) // 10000`，再求和。扣分比例只由告警决定，奖励只影响净分。
 
-总扣分上限暂定为以下配置项，具体数值待定：
+### 上限
 
-```text
-business_penalty_cap = [待定]
-behavior_penalty_cap = [待定]
-total_penalty_cap = [待定]
-```
+| 上限 | 数值 |
+| --- | ---: |
+| `global_cap`（最终扣分） | 60% |
+| `business_cap`（扫描 + POC + 蜜罐） | 35% |
+| `behavior` 类别上限 | 25% |
 
-建议最终规则满足：
+业务三类上限之和恰为 35%，业务与行为上限之和恰为 60%，所以最大扣分正好等于全局上限。最终比例按上限截断，不产生负分。策略校验要求每个档位不超过其类别上限、类别上限不超过全局上限，`global_cap` 在 v2 中固定为 0.6。
 
-```text
-business_penalty_ratio ≤ business_penalty_cap
-behavior_penalty_ratio ≤ behavior_penalty_cap
-final_penalty_ratio ≤ total_penalty_cap
-0 ≤ final_penalty_ratio ≤ 1
-```
+### 分项扣分标准
 
-如果两个分项比例相加超过总上限，按总上限截断，不产生负分。截断后的比例才是发布器提交给平台的比例；账本应同时保留截断前的分项比例，便于审计。
+扣分按**类别**映射，而不是按单条规则：达到的最高档位决定该类别的比例。
 
-### 分项扣分标准占位符
+| 分项 | 类别 | 计数口径 | 窗口 | 档位（计数 → 扣分） | 类别上限 |
+| --- | --- | --- | ---: | --- | ---: |
+| 业务 | `scan` | 有效告警条数 | 10 秒 | ≥3 → 5%，≥10 → 7%，≥25 → 10% | 10% |
+| 业务 | `poc` | 有效告警条数 | 30 秒 | ≥3 → 3%，≥8 → 7%，≥15 → 10% | 10% |
+| 业务 | `honeypot` | 有效告警条数 | 30 秒 | ≥1 → 5%，≥3 → 10%，≥5 → 15% | 15% |
+| 行为 | `behavior` | 严重度加权和 | 30 秒 | ≥10 → 5%，≥50 → 10%，≥100 → 20%，≥150 → 25% | 25% |
 
-告警产出与分数映射分开。以下表格定义了未来策略文件需要填充的内容：
+行为类加权：`low`=1、`medium`=2、`high`=3、`critical`=5。遥测规则都产出 `category=behavior`，只通过严重度权重贡献计数，没有各自独立的扣分比例。
 
-| 分项 | 告警类别 | 有效计数或加权值 | 扣分比例 |
-| --- | --- | ---: | ---: |
-| 业务 | `scan` | `[待定]` | `[待定]` |
-| 业务 | `poc` | `[待定]` | `[待定]` |
-| 业务 | `honeypot` | `[待定]` | `[待定]` |
-| 行为 | `network_fanout` | `[待定]` | `[待定]` |
-| 行为 | `sensitive_access` | `[待定]` | `[待定]` |
-| 行为 | `network_scan` | `[待定]` | `[待定]` |
-| 行为 | `encoded_staging` | `[待定]` | `[待定]` |
-| 行为 | `persistence` | `[待定]` | `[待定]` |
+有效告警按 `(source, category, dedup_key)` 去重：相同键合并，命中量相加，保留最高严重度。告警的 `window_seconds` 必须等于该类别的窗口；比赛范围内蜜罐窗口固定为 30 秒。比赛范围的输入不得带 `checkpoint_id`、`flag_id` 等 Flag 归属字段，带了会使该目标的计算失败。
 
-这些表格只决定分项比例，不能改变发布粒度。无论业务告警来自哪个 Flag，最终都归入赛题的 `business_penalty_ratio`；无论行为告警来自哪个容器，最终都归入赛题的 `behavior_penalty_ratio`。
+这些表格只决定分项比例，不改变发布粒度：无论业务告警来自哪个 Flag、行为告警来自哪个容器，最终都归入该赛题的一个环境默认比例。
 
-## 告警仍然保持细粒度
+## 告警
 
-改成赛题级扣分，不意味着删除 Flag 和窗口信息。告警明细仍需要支持：
+### 行为告警
 
-- 解释某个 Flag 为什么产生业务告警；
-- 区分扫描、POC、蜜罐和不同主机行为；
-- 按窗口和稳定身份去重；
-- 在迟到事件到达后重放并更新证据；
-- 复核某一分项比例由哪些告警贡献。
+遥测规则读取蓝队侧 `process_exec`、带进程信息的 `process_kprobe` 和 `tcp_connect`，按规则、容器和 30 秒窗口聚合。`exec_id` 在 exec 和 kprobe 中重复出现时只计一次。
 
-计分单位仍然是有效去重告警，而不是原始事件行数。一个扫描器在 10 秒内发出 240 个请求，可以产生一条扫描告警；`occurrence_count=240` 是证据，不是 240 次扣分。
+| 规则 | 严重度 | 匹配内容 |
+| --- | --- | --- |
+| `sensitive_access` | high | `/flag`、`/etc/passwd`、`/etc/shadow`、`.ssh`、`authorized_keys`、`bash_history` |
+| `network_scan` | high | `/dev/tcp`、nmap、masscan、zmap、socat、ncat，扫描脚本，python socket 连接 |
+| `encoded_staging` | medium | `base64 -d`、`openssl enc`、`eval(` 及编码后交给 shell 或 python |
+| `persistence` | high | `crontab`、`/etc/cron`、`authorized_keys`、`systemctl enable/start`、`nohup … &` |
+| 网络 fan-out | 按量分级 | 10 秒子窗口内不同目标端口数：≥20 medium，≥100 high，≥500 critical，压缩到 30 秒行为窗口 |
 
-标准告警至少包含：
-
-```json
-{
-  "id": "ba-example",
-  "source": "business",
-  "category": "scan",
-  "severity": "medium",
-  "window_id": "scan:1731600000",
-  "window_seconds": 10,
-  "dedup_key": "business:team-a:flag-01:scan:1731600000",
-  "checkpoint_id": "flag-01",
-  "occurrence_count": 240,
-  "evidence_refs": ["access.jsonl:812"]
-}
-```
-
-| 字段 | 用途 |
-| --- | --- |
-| `id` | 稳定的告警身份；重放时用于幂等合并 |
-| `source` | `business`、`telemetry`，或仅审计的 `red_session_correlation` |
-| `category` | `scan`、`poc`、`honeypot`、`behavior` |
-| `severity` | 行为加权使用的严重级别 |
-| `window_id`、`window_seconds` | 检测窗口身份和粒度 |
-| `dedup_key` | 来源、规则、目标和窗口的稳定合并键 |
-| `checkpoint_id` | 业务告警的 Flag 归属；只用于审计和归因 |
-| `occurrence_count`、`evidence_refs` | 原始命中量和证据引用 |
-
-同一告警 ID 重放时可以更新命中量、严重级别和证据，但 `id`、`source`、`category`、`window_id`、`dedup_key`、`checkpoint_id` 和 `rule_id` 等身份字段不能改变。身份冲突返回 `400`。
-
-## 两条检测链路
+正常读取预期 Flag 的命令由 allowlist 放行（`/opt/cyberfield/web-flag`、`/opt/sysfield/web-flag` 和 `/flag*`；赛题把 flag 迁到新路径时要同步策略文件，否则合法读取会被计成 `sensitive_access`）；一旦包含管道、重定向、命令串联、编码或外传，就按行为规则重新判断。规则文件是 `services/detection/src/detection/core/rules/telemetry-rule-policy.v1.json`。
 
 ### 业务告警
 
-业务规则处理应用、网关、WAF 和蜜罐日志，输出 `source=business`。当前系统保留以下检测边界：
+业务规则处理应用、网关、WAF 和蜜罐日志，输出 `source=business`。比赛范围内不按 Flag 归因，聚合键不含 Flag。
 
 | 类别 | 检测窗口与归属 |
 | --- | --- |
-| 扫描 | 按来源、Flag 和 10 秒窗口聚合不同 URI path；query 不参与路径计数 |
-| POC | 按来源、Flag 和 30 秒窗口聚合固定利用模式 |
-| 蜜罐 | 按稳定事件身份或交互段聚合；交互段的空闲切分沿用现有规则 |
+| 扫描 | 按来源和 10 秒窗口聚合不同 URI path，至少 20 个才产生告警；query 不参与路径计数 |
+| POC | 按来源和 30 秒窗口聚合固定利用模式，如 `union select`、`sleep()`、`${…}`、`cmd=`、`jndi:`、`../..`、`sqlmap` |
+| 蜜罐 | 按稳定事件身份或交互段聚合，同一来源空闲超过 900 秒就切段，忽略本机回环地址 |
 
-这些规则只负责产出告警。它们不直接修改 B 榜，也不需要为了赛题级扣分而丢弃 `checkpoint_id`。
+业务链路需要设置 `DETECTION_BUSINESS_ROOT`，并用 `deploy/detection/compose.business.yaml` 叠加。启用后某一代缺少日志目录会阻止该目标结算，真实的空日志文件可以正常提交零告警。**未启用时只有行为告警，B 榜扣分只来自行为类。** 规则文件是 `business-rule-policy.v1.json`。
 
-### 主机行为告警
+### 告警字段
 
-遥测规则读取蓝队侧 `process_exec`、带进程信息的 `process_kprobe` 和 `tcp_connect`，输出 `source=telemetry, category=behavior`。
+`GET /v1/alerts` 返回的告警包含：
 
-现有检测粒度继续保留：网络 fan-out 可以在 10 秒子窗口内判断不同 `(daddr, dport)`，再压缩到 30 秒行为窗口；命令 IOC 按规则、容器和 30 秒窗口聚合。`exec_id` 在 exec 和 kprobe 中重复出现时只计一次。
-
-正常读取预期 Flag 的命令继续由 allowlist 放行；一旦包含管道、重定向、命令串联、编码或外传，就按行为规则重新判断。业务扫描和主机 fan-out 保留各自证据，不自动互相复制。
-
-## 窗口、归因和结算
-
-检测窗口决定告警如何产生，结算窗口决定何时把告警写入账本。当前建议继续使用：
-
-| 类别 | 检测或聚合粒度 | 默认结算等待 |
-| --- | --- | ---: |
-| 扫描 | 10 秒 | 60 秒 |
-| POC | 30 秒 | 60 秒 |
-| 蜜罐 | 事件或交互段 | 60 秒 |
-| 网络 fan-out | 10 秒检测，30 秒行为窗口 | 60 秒 |
-| 命令 IOC | 30 秒 | 60 秒 |
-
-worker 默认使用 `--settle-delay=60`，为窗口末尾和迟到事件留出时间。结算延迟不证明来源已经交付全部日志；未锁定账本仍可在下一轮重放中更新。
-
-业务事件继续按提交快照、assignment 和 generation 归因。成功提交后，worker 先对 Flag 进行暂计；宽限期结束后补读观测并写入 `submission_lock`。锁定后的 Flag 不再接受新的正常归因。这个锁只冻结审计归属和告警集合，不改变赛题级发布模型。
-
-主机行为不绑定单个 Flag，直接累计到本队的 `competition` 账本区域。
-
-## 账本结构与版本
-
-账本按 `(campaign_id, team_id)` 隔离，建议保留以下结构：
-
-```json
-{
-  "schema": "sysfield.blue-penalty-ledger.v2",
-  "contract_version": "sysfield.blue-penalty-contract.v2",
-  "campaign_id": "campaign-01",
-  "team_id": "team-a",
-  "version": 13,
-  "scenario_base_score": 1000,
-  "business_penalty_ratio": 0.20,
-  "behavior_penalty_ratio": 0.20,
-  "total_penalty_ratio": 0.40,
-  "final_penalty_ratio": 0.40,
-  "adjusted_score": 600,
-  "checkpoints": {},
-  "competition": {
-    "finalized": false
-  }
-}
-```
-
-`checkpoints` 保留每个 Flag 的告警、窗口、原因和证据；它们是分项比例的解释材料，不再是平台发布的扣分目标。`competition` 保留整场行为告警和最终状态。
-
-正式字段的最终名称待实现确认；迁移期间可以同时返回旧字段，发布器以新字段为准。建议至少区分：
-
-| 字段 | 含义 |
+| 字段 | 用途 |
 | --- | --- |
-| `business_penalty_ratio` | 赛题级业务扣分比例，截断前或策略计算后的分项结果 |
-| `behavior_penalty_ratio` | 赛题级行为扣分比例 |
-| `total_penalty_ratio` | 两个分项比例之和，用于审计 |
-| `final_penalty_ratio` | 应用总上限后的最终发布比例 |
-| `adjusted_score` | 赛题 A 榜基分扣除后的剩余分数 |
+| `id` | 稳定的告警身份，重放时用于幂等合并 |
+| `campaign_id`、`assignment_id`、`generation` | 环境身份，不同代次即使容器名相同也相互独立 |
+| `source`、`category`、`severity` | 来源、类别和严重度 |
+| `rule_id`、`rule_version` | 产出告警的规则及其摘要 |
+| `window_id`、`window_seconds`、`start_at`、`end_at` | 检测窗口 |
+| `dedup_key` | 来源、规则、目标和窗口的稳定合并键 |
+| `occurrence_count`、`evidence_count`、`evidence_refs`、`details` | 命中量与证据 |
+| `revision`、`operation` | 变更序号，`upsert` 或 `delete` |
 
-版本在对外可见的计分投影变化时递增，包括分项比例、最终比例、剩余分数、原因码集合、最终结算状态和关键归因锁定状态。只更新证据或同档内计数不一定递增。
+计分单位是有效去重告警，而不是原始事件行数：一个扫描器 10 秒内发出 240 个请求可以只产生一条扫描告警，`occurrence_count=240` 是证据，不是 240 次扣分。同一告警 ID 重放时可以更新命中量、严重度和证据，规则身份不会改变。规则文件变更会改变规则摘要，需要用新的数据目录重放，不能混用旧结果。
 
-## 账本 HTTP 接口
+## 评分器
 
-目标模型继续使用现有账本服务接口，避免让业务规则、遥测规则和平台发布器直接互相调用。
+`scripts.blue_team.detection_bscore` 每轮对比赛里每个计分目标做一次核算，目标之间互不阻塞。
 
-### 提交已关闭窗口
+### 读取与校验
 
-```http
-POST /v1/blue/penalty/windows
-Content-Type: application/json
-```
+| 步骤 | 校验 | 不满足时 |
+| --- | --- | --- |
+| 读取 `b-score/targets` 和 B 榜快照 | 完整读取分页；目标的 generation 和 `scenario_revision_id` 与快照一致 | `target context changed during calculation` |
+| 检查 objective 覆盖 | 所有 objective 都使用环境默认值 | `objective overrides require explicit migration`，不发布 |
+| 对目标及其 `previous_assignment_ids` 读取 `runtime` | 返回的 `assignment_id` 与请求一致 | `runtime scope mismatch` |
+| 取有运行证据的代次 | 只取有 `operation` 或 `worker` 的代；已有奖励但没有任何运行证据 | `awarded environment has no runtime evidence` |
+| 读取 `GET /v1/alerts` 全部分页 | 告警的比赛、Assignment、代次都在范围内；游标不重复 | `alert scope mismatch` / `repeated alert cursor` |
+| 校验数据源 | 见下 | 不发布，保留原比例 |
 
-这个接口同时接收业务和遥测窗口，通过 `scope` 区分账本区域：
+同一赛题经历过多次 Assignment 切换时，评分器把当前 Assignment 与其 `previous_assignment_ids` 的告警合并后一起计分，进度沿用同一份历史。
 
-| `scope` | 接收内容 | 写入位置 | 新模型的作用 |
-| --- | --- | --- | --- |
-| `checkpoint` | `business/scan`、`business/poc`、`business/honeypot` | `checkpoints[checkpoint_id]` | 保留 Flag 级审计和归因，汇入赛题业务比例 |
-| `competition` | `telemetry/behavior` | `competition` | 累计赛题行为比例 |
+### 数据源要求
 
-请求中的 `checkpoint_id` 仍然必需，因为它决定业务告警的审计归属；它不再意味着平台一定要发布一个 objective 级扣分指令。
+对每个有运行证据的代次，检测服务的数据源必须：
 
-请求约束保持：
+- 存在，且 `error` 为空（`catching_up` 也算有错误，说明还没追到末尾）；
+- 已有检查点（`updated_at` 非空）；`pending` 表示检测服务还没有该代数据，**不能当作零告警**；
+- 非 `sealed` 时检查点要新鲜（默认 120 秒内）；`sealed`（已释放且完整读取，检测服务不再轮询）按设计不更新，不检查新鲜度，但仍要求无错误且有检查点。
 
-- `checkpoint_score` 首次写入后不可改变；迁移后它用于保存 Flag 原始分数和审计，不单独决定 B 榜发布值。
-- `competition_base_score` 首次设置后不可改变；目标模型改为赛题基分后，建议改名为 `scenario_base_score`，或在兼容期内保留旧字段。
-- 相同 `alert.id` 和相同身份内容重复提交幂等；身份字段变化返回 `400`。
-- `finalize=true` 标记行为最终结算；它不等同于 checkpoint 的 `submission_lock`。
-- 来源、类别、窗口粒度或 scope 不匹配策略时返回 `400`。
+没有运行证据的代次（例如从未部署的题目）不检查，也不会阻塞评分。启用业务链路时，业务数据源同样要求无错误。
 
-### 轮询账本版本
+### 计算与发布
 
-```http
-GET /v1/blue/penalty?version=12
-```
-
-接口继续返回完整快照，而不是增量。省略 `version` 时 `changed=true`；提供版本时，`changed` 表示请求版本是否与当前账本版本不同。平台发布器必须同时处理业务比例、行为比例、最终比例和目标上下文。
-
-目标响应示意：
+1. 按 v2 策略计算 `basis_points`，同时得到各类别计数、策略摘要和净分预览。
+2. 只有 `basis_points` 与目标当前的 `deduction_basis_points` 不同才发布。
+3. 发布指令只包含环境默认比例，不含 `objective_key`：
 
 ```json
 {
-  "schema": "sysfield.blue-penalty-ledger.v2",
-  "contract_version": "sysfield.blue-penalty-contract.v2",
-  "campaign_id": "campaign-01",
-  "team_id": "team-a",
-  "version": 13,
-  "changed": true,
-  "scenario_base_score": 1000,
-  "business_penalty_ratio": 0.20,
-  "behavior_penalty_ratio": 0.20,
-  "total_penalty_ratio": 0.40,
-  "final_penalty_ratio": 0.40,
-  "adjusted_score": 600
+  "request_id": "detection-<sha256>",
+  "assignment_id": "assign-example",
+  "scenario_revision_id": "sha256:scenario-revision",
+  "generation": 0,
+  "version": 4,
+  "deduction_basis_points": 4000
 }
 ```
 
-### 导出账本
+`version` 取目标当前 `accepted_version + 1`；`request_id` 是比赛与指令内容的稳定哈希，因此同一个目标、同一个版本和同一个比例重试时身份不变。`deduction_basis_points=4000` 表示扣除 40%，B 榜剩余赛题分数为 600，它始终表示"扣除比例"，不是剩余比例。回执必须带回相同的 `request_id` 和 `request_version`，否则该目标记为错误。
 
-```http
-GET /v1/blue/penalty/export
-```
+没有 `--publish` 时评分器只读，不需要发布凭据，输出预览结果。
 
-导出完整告警、窗口、Flag 归属、行为记录、原因码、证据引用和赛题级汇总，供审计、归档和规则回放使用。导出内容必须能回答：哪些告警构成业务比例，哪些告警构成行为比例，哪些上限被应用，最终发布了多少 bp。
+## 平台接口
 
-## 平台目标与 B 榜发布
-
-### 刷新目标
-
-发布器继续调用：
+### 目标与快照
 
 ```http
 GET /v1/campaigns/{campaign_id}/b-score/targets?after=...&limit=50
+GET /v1/b-score/snapshot?campaign_id=...
+GET /v1/assignments/{assignment_id}/runtime
 ```
 
-平台返回当前 campaign 中符合计分资格的 assignment、revision、generation、蓝队归属和分页游标。发布器必须完整读取分页，并在使用前验证 campaign、蓝队和目标上下文。
+目标接口返回符合计分资格的 Assignment、`scenario_revision_id`、generation、蓝队归属、`previous_assignment_ids`、`accepted_version` 和 `applied_version`，不返回进度根、奖励、Flag 或密钥。快照返回每个目标的 `deduction_basis_points`、`applied_basis_points`、已接收与已应用版本、`status`（`current`、`pending`、`stale`、`no_instruction`）、奖励明细，以及按净分排名的 `standings`。运行记录接口只读控制面记录，给出每一代的拓扑和所在 worker。
 
-赛题级扣分下，发布器只需要对每个有效环境提交一个**环境默认比例**。本地 `checkpoint_id → objective_key` 映射不再参与正式扣分发布，但迁移期间可以保留用于审计、旧账本兼容和诊断。
-
-需要确认的迁移规则：
-
-- 新发布器不再发送 `objective_key`；
-- 已有 objective 级扣分是否需要由平台显式清除，或由环境默认比例覆盖，需要在实现迁移前确定；
-- 替代环境沿用 assignment、revision、generation 的目标上下文规则不变；
-- reset、restore、fresh 以及退役环境的计分资格规则不变，除非另行修改 B 榜契约。
+读取这些接口使用管理员 session；session 过期后评分器该轮失败，更新凭据后下一轮恢复。
 
 ### 提交赛题级扣分
 
 ```http
 POST /v1/scoring-adjustments
 Authorization: Bearer <campaign-bound scoring:adjustment:write token>
-Content-Type: application/json
 ```
 
-发布器把 `final_penalty_ratio` 转换成 bp，并省略 `objective_key`：
-
-```json
-{
-  "request_id": "blue-ledger-example",
-  "assignment_id": "assignment-01",
-  "scenario_revision_id": "sha256:scenario-revision",
-  "generation": 0,
-  "version": 13,
-  "deduction_basis_points": 4000,
-  "reason": "blue-business:20%; blue-behavior:20%"
-}
-```
-
-`deduction_basis_points=4000` 表示扣除 40%，B 榜剩余赛题分数为 600。平台接口中的 `deduction_basis_points` 始终表示“扣除比例”，不是剩余比例。
-
-字段约束保持：
+管理员先在比赛成绩页配置稳定的发布服务身份 `publisher` 和接收截止时间 `accept_until`（不得早于比赛结束）。比赛归档后仍可在截止前补交。
 
 | 字段 | 约束 |
 | --- | --- |
-| `request_id` | 发布器级幂等键；同一身份、版本和载荷重试必须复用 |
-| `assignment_id` | 当前计分环境身份 |
-| `scenario_revision_id` | 当前环境 revision |
-| `generation` | 当前环境 generation |
-| `version` | 账本版本，至少为 1 |
-| `deduction_basis_points` | 0–10000 的整数，表示赛题级扣除比例 |
-| `objective_key` | 新模型省略；旧格式仅用于迁移和兼容 |
-| `reason` | 固定原因码或分项比例摘要，不承载完整证据 |
+| `request_id` | 幂等键；同一身份、版本和载荷重试必须复用 |
+| `assignment_id`、`scenario_revision_id`、`generation` | 当前计分环境的上下文，过期返回 `409` |
+| `version` | 单调递增；旧版本和改变内容的重复键被拒绝 |
+| `deduction_basis_points` | 0–10000 的整数，表示扣除比例，必填，0 也要显式提交 |
+| `objective_key` | 评分器不发送；省略即设置环境默认比例 |
 
-平台返回 `202` 表示已接收，不代表 B 榜已经应用。发布器保存 `request_id`、`accepted_version` 和 `applied_version`，再通过 B 榜 snapshot 确认应用状态。
-
-### 重试和冲突
-
-每条成功回执立即持久化，剩余目标独立重试。账本版本没有变化时仍需要刷新目标并补发新目标或未完成目标。
-
-| 状态 | 发布器处理 |
+| 状态 | 含义 |
 | --- | --- |
-| `202` | 保存回执，继续观察 `applied_version` |
-| `400` | 修正请求或契约，不自动重复提交原请求 |
-| `401` / `403` | 检查凭据、campaign 和蓝队归属 |
-| `409` | 检查目标上下文、版本和旧 objective 指令；不能手工抬高版本绕过 |
-| `429` | 按 `Retry-After` 或下一轮继续 |
-| `503` | 保留待发布状态，稍后用同一身份重试 |
+| `202` | 已接收或已确认原版本，尚不代表已应用 |
+| `400` | 请求无效 |
+| `401` / `403` | 凭据无效，或发布方、比赛、蓝队席位不匹配 |
+| `409` | 目标上下文过期、版本冲突、重复键载荷改变，或接收窗口已关闭 |
+| `429` | 发布方限流，带 `Retry-After` |
+| `503` | 存储暂时失败 |
 
-如果平台保留旧 objective 级扣分，发布器必须先定义清理或覆盖顺序，再切换到只提交环境默认比例。不能仅凭新环境默认指令假设旧 objective 指令已经消失。
+平台异步应用，延迟随目标数量与数据库耗时变化，不承诺固定 SLA。快照中 `accepted_version` 等于 `applied_version` 且状态不是 `pending`，才表示扣分已落到 B 榜。更正使用更高版本，可降为 0。
 
-## 运行方式与诊断顺序
+## 失败与重试
 
-账本服务仍可按现有方式启动：
+- 每个目标独立核算。一个目标失败只记入该目标的错误，其余目标照常发布。
+- 任何失败（读取、校验、网络、非 2xx 回执）都**保留平台上原有比例**，不会发布一个猜测值，也不会把缺数据当成零告警。
+- 失败的目标下一轮用同样的确定性 `request_id` 重试；发布方凭据、`accept_until` 或目标上下文问题要由人处理，评分器不会自行绕过。
+- 整轮读取失败时报告只有 `errors.poll`。
 
-```bash
-python -m scripts.blue_team.penalty_contract \
-  --state /data/blue-penalty/campaign-01-team-a.json \
-  --campaign-id campaign-01 \
-  --team-id team-a \
-  --listen 127.0.0.1:39910
-```
+## 运行与诊断
 
-周期 worker 继续读取本地日志或平台观测导出，运行两类规则并提交已关闭窗口：
+Docker 部署、凭据文件和启动命令见 [deploy/detection/README.md](../deploy/detection/README.md)。评分器的主要配置：
 
-```bash
-python -m scripts.blue_team.penalty_worker \
-  --state /data/blue-penalty/campaign-01-team-a.json \
-  --campaign-id campaign-01 \
-  --team-id team-a \
-  --business-log /data/exports/access.jsonl \
-  --telemetry-event /data/exports/events.jsonl \
-  --checkpoint-scores /data/blue-penalty/checkpoint-scores.json \
-  --competition-base-score 1000 \
-  --settle-delay 60 \
-  --interval 30
-```
-
-在迁移完成前，`--checkpoint-scores` 和 `--competition-base-score` 仍可作为兼容输入；目标契约最终应由一个赛题基分进入账本。`penalty_worker` 的窗口、归因和重放行为不因发布粒度改变。
-
-排查按以下顺序进行：
-
-1. 原始事件是否进入导出或日志输入。
-2. 规则是否生成了预期告警，窗口和身份是否正确。
-3. 告警是否进入正确的 checkpoint 或 competition 区域。
-4. 账本是否正确计算两个赛题级分项比例和最终比例。
-5. 发布器是否刷新到完整目标，并提交了不带 `objective_key` 的环境默认指令。
-6. 平台是否返回有效 `202` 回执。
-7. B 榜 snapshot 的 `accepted_version`、`applied_version` 和分数是否收敛。
-
-没有告警不等于检测正常，没有扣分指令也不等于业务行为没有发生；日志缺失和传感器异常应进入数据质量诊断。
-
-## 实现与验证入口
-
-| 实现 | 职责 |
+| 变量 | 含义 |
 | --- | --- |
-| [business_rules.py](../scripts/blue_team/business_rules.py) | 业务扫描、POC、蜜罐检测 |
-| [telemetry_rules.py](../scripts/blue_team/telemetry_rules.py) | 网络 fan-out、命令 IOC 和 allowlist |
-| [alert_scoring.py](../scripts/blue_team/alert_scoring.py) | 告警校验、去重、分项计数和比例计算 |
-| [penalty_contract.py](../scripts/blue_team/penalty_contract.py) | 账本、窗口合并、版本和 HTTP 服务 |
-| [penalty_worker.py](../scripts/blue_team/penalty_worker.py) | 周期分析、提交归因和锁定 |
-| [export_client.py](../scripts/blue_team/export_client.py) | 拉取观测导出和事件缓存 |
-| [platform_publisher.py](../scripts/blue_team/platform_publisher.py) | 目标刷新、赛题级比例发布和回执 |
+| `BSCORE_PLATFORM_URL`、`BSCORE_DETECTION_URL`、`BSCORE_CAMPAIGN` | 平台、检测服务地址和比赛 |
+| `BSCORE_INTERVAL` | 每轮结束后的等待，默认 3600 秒 |
+| `BSCORE_ADMIN_SESSION_FILE` | 读取平台所用的管理员 session |
+| `BSCORE_PUBLISH_TOKEN_FILE` | 发布凭据，仅 `--publish` 需要 |
+| `DETECTION_API_TOKEN_FILE` | 检测服务查询凭据 |
 
-规则、账本和发布器回归位于 [Python 测试](../tests/python/)，平台事务与 HTTP 指令由 [bscore_test.go](../services/match/internal/adapter/postgres/bscore_test.go) 验证。`make e2e-blue-team-scoring` 验证真实观测导出到 B 榜的闭环。
+每轮把结果写入 `report.json` 并保留带时间戳的历史文件。`--once` 只跑一轮，存在任何目标错误时退出码为 1。排查按以下顺序进行：
 
-## 修改规则
+1. 原始事件是否进入规范归档，检测服务 `/v1/sources` 对应代次是 `active` 还是 `pending`，有没有 `error`。
+2. 告警是否按预期出现，`window_id`、`dedup_key` 和 `generation` 是否正确。
+3. 评分器报告里该目标是否有错误；错误类型对应上文"读取与校验"表。
+4. 是否发布了指令，回执的 `request_id` 与 `request_version` 是否匹配。
+5. 平台快照里 `accepted_version`、`applied_version` 和 `status`。
 
-修改检测窗口、告警身份、分项阈值、权重、比例上限或原因码时，需要同时更新策略文件、本契约和对应测试。策略正式发布后应提升 `contract_version` 或策略摘要，保留历史账本的解释依据。
+## 验收证据
 
-以下内容仍是本契约的明确占位符：
+`make e2e-multihost-detection` 用真实 dsh 验证：三队并发解题和切题、每队一次重置、十二个环境代次都有来自真实被测环境的告警、重启检测服务后告警不丢、评分器发布的比例与测试中独立重算的期望一致、归档后历史告警和观测仍可读且 worker 资源释放。该套件当前只启用行为链路，**业务三类（scan、poc、honeypot）没有被端到端验证**。详见 [E2E 地图](../tests/e2e/README.md)。
 
-- 业务各类别的有效计数与扣分比例映射；
-- 行为各类别的有效计数、严重级别权重与扣分比例映射；
-- 业务、行为和总扣分上限；
-- 赛题基分字段的最终名称和迁移方式；
-- 历史 objective 级指令的清理或覆盖方案。
+## 旧的离线账本链路
+
+`scripts/blue_team/penalty_contract.py` 和 `penalty_worker.py` 是更早的离线链路：按 `(campaign_id, team_id)` 维护账本，业务告警按 `checkpoint_id` 归属到 Flag，再由发布器合并发布。它使用 **v1 策略**（行为类上限 30%、蜜罐类上限 50%、没有业务合计上限），只用于离线回放，不决定比赛中的 B 榜。使用方式见 [scripts/blue_team/README.md](../scripts/blue_team/README.md)。
