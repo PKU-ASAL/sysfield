@@ -170,6 +170,7 @@ test("late history from another assignment cannot replace the selected assignmen
   await page.clock.fastForward(16000);
   await expect.poll(() => !!release).toBe(true);
   await page.getByRole("link", { name: "返回赛题", exact: true }).click();
+  await page.getByRole("button", { name: "卡片", exact: true }).click();
   await page.locator('a[href="/campaigns/l1/challenges/a2"]').click();
   await expect(page.getByText("暂无提交记录")).toBeVisible();
   const lateResponse = page.waitForResponse((response) =>

@@ -175,6 +175,7 @@ test("agent progress refreshes prerequisite availability without a page reload",
   await page.clock.fastForward(16000);
   await expect.poll(() => refreshed).toBe(true);
   await page.getByRole("link", { name: "返回赛题", exact: true }).click();
+  await page.getByRole("button", { name: "卡片", exact: true }).click();
   await expect(page.getByText("请先完成此对局的全部前置赛题")).toHaveCount(0);
   await expect(page.getByText("红队席位 · 可切换环境")).toBeVisible();
 });

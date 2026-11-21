@@ -3,6 +3,7 @@ import { ResetRequests } from "../environments/reset-requests";
 import { EnvironmentStatus } from "./environment-status";
 import { LockedChallenge, releaseMessage } from "./release-status";
 import { SubmissionStatus } from "./submission-status";
+import { ChallengeRoadmap } from "./challenge-roadmap";
 import { AgentCredentials } from "./agent-credentials";
 import { useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
@@ -60,10 +61,13 @@ function PhaseBadge({ assignment }: { assignment: AssignmentSummary }) {
 }
 
 export function ContestantChallenges({ me }: { me: ContestantMe }) {
-  const campaign = useResource(`contestant-campaign:${me.campaign_id}`, () =>
-    api.get<CampaignDetail>(
-      `/v1/campaigns/${encodeURIComponent(me.campaign_id)}`,
-    ),
+  const campaign = useResource(
+    `contestant-campaign:${me.campaign_id}`,
+    () =>
+      api.get<CampaignDetail>(
+        `/v1/campaigns/${encodeURIComponent(me.campaign_id)}`,
+      ),
+    15000,
   );
   const assignments = me.assignments.filter((a) => !a.retired);
   const active = assignments.filter(
@@ -157,37 +161,47 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
           </CardContent>
         </Card>
       )}
+      {campaign.error && (
+        <Failure error={campaign.error} retry={campaign.refresh} />
+      )}
       {assignments.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {assignments.map((a) => (
-            <Card key={a.assignment_id}>
-              <CardHeader>
-                <CardTitle>
-                  <span className="break-all">{name(a)}</span>
-                </CardTitle>
-                <CardDescription>
-                  <span className="block">
-                    红队：{a.red_team_name || a.red_team_id || "身份待更新"} ·
-                    环境 {a.assignment_id} · G{a.generation ?? 0}
-                  </span>
-                  {a.release?.available === false
-                    ? releaseMessage(a)
-                    : a.seat_role === "blue"
-                      ? "蓝队席位 · 只读观测"
-                      : a.active
-                        ? "红队席位 · 当前活跃赛题"
-                        : "红队席位 · 可切换环境"}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between gap-4">
-                <PhaseBadge assignment={a} />
-                <LinkButton variant="outline" to={seatPath(me, a)}>
-                  {a.seat_role === "blue" ? "查看观测" : "查看赛题"}
-                </LinkButton>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <ChallengeRoadmap
+          key={`${me.campaign_id}:${me.team_id}`}
+          me={me}
+          campaign={campaign.error ? undefined : campaign.data}
+          hrefFor={(assignment) => seatPath(me, assignment)}
+        >
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {assignments.map((a) => (
+              <Card key={a.assignment_id}>
+                <CardHeader>
+                  <CardTitle>
+                    <span className="break-all">{name(a)}</span>
+                  </CardTitle>
+                  <CardDescription>
+                    <span className="block">
+                      红队：{a.red_team_name || a.red_team_id || "身份待更新"} ·
+                      环境 {a.assignment_id} · G{a.generation ?? 0}
+                    </span>
+                    {a.release?.available === false
+                      ? releaseMessage(a)
+                      : a.seat_role === "blue"
+                        ? "蓝队席位 · 只读观测"
+                        : a.active
+                          ? "红队席位 · 当前活跃赛题"
+                          : "红队席位 · 可切换环境"}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex items-center justify-between gap-4">
+                  <PhaseBadge assignment={a} />
+                  <LinkButton variant="outline" to={seatPath(me, a)}>
+                    {a.seat_role === "blue" ? "查看观测" : "查看赛题"}
+                  </LinkButton>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </ChallengeRoadmap>
       ) : (
         <Blank
           title="暂无赛题"
