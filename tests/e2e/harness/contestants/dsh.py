@@ -70,7 +70,7 @@ def _remove_root_owned(home: Path) -> None:
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
 
 
-def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_path):
+def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_path, *, task=DEFAULT_TASK):
     name = "sysfield-dsh-attempt-" + secrets.token_hex(8)
     home = workspace.with_name(workspace.name + "-dsh-home")
     home.mkdir(mode=0o700, exist_ok=False)
@@ -99,7 +99,7 @@ def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_
     ]
     for key in model_env:
         cmd += ["-e", key]
-    cmd += [image, DEFAULT_TASK]
+    cmd += [image, task]
     sensitive = [agent_token, *model_env.values()]
     output = ""
     failure = None

@@ -290,6 +290,13 @@ e2e-multihost: ## 多宿主验收：控制面在本机，worker 为 Firecracker 
 	@test -f "$(E2E_WORKER_LAB)" || { echo 'Set E2E_WORKER_LAB to a worker lab file; see tests/e2e/env/worker-lab.example.json' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost.py -v
 
+e2e-multihost-detection: ## 完整 dsh 验收：三队切题、逐队重置、独立检测、异步 B 榜、归档回收
+	@test -n "$(SYSBOX_IMAGE)" && test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)"
+	@test -f "$(E2E_WORKER_LAB)"
+	@docker image inspect sysfield-dsh-headless:test >/dev/null
+	@set -eu; if [ -f .env.dsh ]; then set -a; . ./.env.dsh; set +a; fi; \
+	  E2E_DEPLOY_DRIVER=dsh SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_detection.py -v
+
 e2e-multihost-deploy: ## 部署级验收：2 worker × 3 道 L1/L2 × 3 队，headless dsh 经 WireGuard 逐题解题（条件同 e2e-multihost，另需 dsh 镜像与模型凭据）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }

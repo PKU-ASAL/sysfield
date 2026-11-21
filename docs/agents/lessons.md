@@ -154,6 +154,37 @@ merging a harness-wide change.
 Evidence: `test_tap_is_looked_up_by_device_name`,
 `test_network_namespace_assigns_each_address_to_its_veth_device`.
 
+**Capture failure evidence before the cleanup that destroys it.**
+A suite's cleanup finalizer archives the campaign and removes the topologies, so
+diagnostics taken at fixture teardown see an empty worker. Snapshot the
+platform database, each worker's own topology view and timestamped container
+logs at the moment a team fails (`MultiHostStack.capture_live_evidence`), and
+keep enough log tail to cover the failing Apply.
+Evidence: `tests/e2e/cases/multihost/test_multihost_detection.py`.
+
+**A worker VM has no egress: preload what every scenario pulls.**
+`worker-lab.json` preloads only the struts2 image; scenarios that need
+`library/python` fail with `action outcome uncertain: docker pull ...
+connection refused` and then `rebuild_exhausted`. Deployment and detection
+suites use `worker-lab-deploy.json`. Read the topology condition on the worker
+before blaming the platform.
+Evidence: [E2E map](../../tests/e2e/README.md#多宿主).
+
+**A harness helper that defaults to "the first" is wrong after a scenario switch.**
+`prepare_package` provisioned `assignments[0]` while `solve()` promised the
+active assignment; after a switch the first ordinal is suspended and the
+platform correctly refuses it (403/409). Default to the active red assignment.
+The same field was also misread (`total`) in two places; search for siblings.
+Evidence: `tests/e2e/unit/test_package.py`.
+
+**Do not poll what cannot change, and do not call "not deployed" an error.**
+Reading every generation of every environment forever turned an undeployed
+environment into hundreds of 404s reported as `HTTPError`. Use the trusted
+generation catalog: unlisted is `pending`, released and fully read is `sealed`,
+and a scorer must not require freshness from a sealed source.
+Evidence: `services/detection/tests/test_discovery.py`,
+`tests/python/test_detection_bscore.py`.
+
 ## Docs and review
 
 **One fact, one owner.**
