@@ -1,6 +1,6 @@
 # 独立检测与多宿主完整验收
 
-状态：实施中。服务位于 `services/detection/src/detection`，部署位于
+状态：已实现并通过真实多宿主验收；生产发布和整场归档封存待办。服务位于 `services/detection/src/detection`，部署位于
 `deploy/detection`。复用蓝队检测规则，持久化告警及消费检查点，评分通过
 HTTP 读取告警并发布现有 B 榜调整。告警服务与比赛资源生命周期独立。
 
