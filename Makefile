@@ -223,7 +223,7 @@ test-db: ## 启动一次性 tmpfs PostgreSQL、运行集成测试并删除容器
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
 	$(MAKE) test-integration SYSFIELD_TEST_DATABASE_URL="postgres://sysfield:sysfield@127.0.0.1:$$test_port/sysfield_test?sslmode=disable"
 test-module: ## 运行 Python 与 E2E harness 单元测试
-	$(PYTHON) -m pytest tests/python tests/e2e/unit -q
+	$(PYTHON) -m pytest tests/python tests/e2e/unit services/detection/tests -q
 test-contract: ## 校验 OpenAPI 与消费者契约
 	cd services/match && go test ./tests/contract/... -count=1
 test-browser: ## 构建前端并运行浏览器测试

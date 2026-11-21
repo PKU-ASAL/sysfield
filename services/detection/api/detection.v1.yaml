@@ -1,0 +1,69 @@
+openapi: 3.0.3
+info:
+  title: Sysfield Detection
+  version: 0.1.0
+security:
+  - bearer: []
+paths:
+  /healthz:
+    get:
+      security: []
+      responses:
+        '200': {description: Process responds; inspect sources for consumption health}
+  /v1/sources:
+    get:
+      responses:
+        '200':
+          description: >-
+            Environment generation source status. state is pending (not deployed), active, draining or sealed
+            (released and fully read, no longer polled). error is null, catching_up or a bounded class:
+            not_found, forbidden, unavailable, unreachable, protocol, malformed, rejected.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        assignment_id: {type: string}
+                        campaign_id: {type: string}
+                        generation: {type: integer, minimum: 0}
+                        source: {type: string}
+                        state: {type: string, enum: [pending, active, draining, sealed, unknown]}
+                        updated_at: {type: string, format: date-time, nullable: true}
+                        error: {type: string, nullable: true}
+        '401': {description: Invalid token}
+  /v1/alerts:
+    get:
+      description: Fixed snapshot pagination followed by ordered upsert/delete changes. Cursors bind filters. Time selects overlapping windows.
+      parameters:
+        - {name: campaign_id, in: query, schema: {type: string}}
+        - {name: assignment_id, in: query, schema: {type: string}}
+        - {name: generation, in: query, schema: {type: integer, minimum: 0}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: after, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
+      responses:
+        '200':
+          description: Alert page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts, has_more, next_cursor, snapshot_revision]
+                properties:
+                  alerts: {type: array, items: {type: object, additionalProperties: true}}
+                  has_more: {type: boolean}
+                  next_cursor: {type: string}
+                  snapshot_revision: {type: integer}
+                  sources: {type: array, items: {type: object, additionalProperties: true}}
+        '400': {description: Invalid filter or cursor}
+        '401': {description: Invalid token}
+        '403': {description: Campaign outside token scope}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
