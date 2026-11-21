@@ -60,7 +60,7 @@ func TestExportOfAnEnvironmentOnAWorkerKeepsTheFixedPrefixContract(t *testing.T)
 	}
 	cursor := trailer.Cursor
 	for !trailer.Complete {
-		ids, next := exportFrames(t, exportRequest(t, gateway, cursor, "team-a"))
+		ids, next := exportFrames(t, exportRequest(t, gateway, cursor, "team-a", "sysfield-incremental"))
 		for _, n := range ids {
 			require.False(t, seen[n], "record %d delivered twice", n)
 			seen[n] = true
@@ -70,6 +70,10 @@ func TestExportOfAnEnvironmentOnAWorkerKeepsTheFixedPrefixContract(t *testing.T)
 	}
 	require.Len(t, seen, 6000)
 	require.False(t, seen[6000])
+	require.NotEmpty(t, trailer.Resume)
+	ids, next := exportFrames(t, exportRequest(t, gateway, trailer.Resume, "team-a", "sysfield-incremental"))
+	require.True(t, next.Complete)
+	require.Equal(t, []int{6000}, ids)
 }
 
 func TestExportMatchesALocalReadOfTheSameArchiveByteForByte(t *testing.T) {

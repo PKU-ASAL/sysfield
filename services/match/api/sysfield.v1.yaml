@@ -2942,10 +2942,14 @@ paths:
         record limit and occupies its own chunk; envelope bytes are additional.
         Snapshot digest covers normalized manifest metadata, not a content hash.
         Later appends are ignored; unsupported non-manifest archives fail explicitly.
+        Prefer sysfield-incremental adds resume_cursor to completed checkpoints.
+        Pass it as cursor to verify the earlier manifest prefix and read subsequent appends.
+        Gateway and worker readers must both support extension.
       parameters:
       - $ref: '#/components/parameters/AssignmentID'
       - {name: generation, in: query, schema: {type: integer, minimum: 0}, description: Explicit authorized historical generation; omitted selects the current generation}
       - {name: cursor, in: query, schema: {type: string, maxLength: 4096}}
+      - {name: Prefer, in: header, schema: {type: string, enum: [sysfield-incremental]}}
       responses:
         '200':
           description: One JSON object per line; event frames then one mandatory checkpoint frame
@@ -4046,6 +4050,7 @@ components:
         type: {type: string, enum: [checkpoint]}
         complete: {type: boolean, description: True only when the fixed snapshot is exhausted}
         next_cursor: {type: string, maxLength: 4096, description: Required when complete is false; absent when complete is true}
+        resume_cursor: {type: string, maxLength: 4096, description: Incremental continuation after a completed snapshot}
         count: {type: integer, minimum: 0, maximum: 4096}
         snapshot: {$ref: '#/components/schemas/ArchiveExportSnapshot'}
     AdminInvite:

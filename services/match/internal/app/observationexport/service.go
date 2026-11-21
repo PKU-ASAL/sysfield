@@ -12,6 +12,7 @@ var ErrUnsupported = errors.New("archive has no supported manifest")
 var ErrChanged = errors.New("archive snapshot changed")
 
 type Snapshot struct {
+	Extend       bool   `json:"-"`
 	TailSequence uint64 `json:"tail_sequence"`
 	TailBytes    int64  `json:"tail_bytes"`
 	PrefixDigest string `json:"prefix_digest"`

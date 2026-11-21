@@ -16,6 +16,11 @@
 
 ## 当前边界
 
+独立消费者可请求 `Prefer: sysfield-incremental`。完成页返回 `resume_cursor`，
+作为下一轮 `cursor` 使用。读取端校验旧 manifest 前缀后扩展到新提交边界，
+每页重新授权。gateway 和 worker reader 均须支持此协议；旧 reader 显式拒绝扩展。
+缺失或截断 checkpoint 时消费者不得推进。检测消费见[独立告警服务](detection.md)。
+
 | 能力 | 当前状态 |
 | --- | --- |
 | 规范写入 | 固定版本 Tetragon 是 `campaigns/observations` 的唯一 writer |

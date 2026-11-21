@@ -79,6 +79,9 @@ func (s *stream) request(ctx context.Context, pin *observationexport.Snapshot) e
 		query.Set("tail_sequence", strconv.FormatUint(pin.TailSequence, 10))
 		query.Set("tail_bytes", strconv.FormatInt(pin.TailBytes, 10))
 		query.Set("prefix_digest", pin.PrefixDigest)
+		if pin.Extend {
+			query.Set("extend", "1")
+		}
 	}
 	target := *s.client.base
 	target.Path = "/v1/archives/" + url.PathEscape(s.topology) + "/records"
@@ -110,7 +113,11 @@ func (s *stream) request(ctx context.Context, pin *observationexport.Snapshot) e
 		s.Close()
 		return errors.New("observation link: response did not start with a snapshot")
 	}
-	if pin != nil && *first.Snapshot != *pin {
+	if pin != nil && pin.Extend && resp.Header.Get("X-Sysfield-Archive-Extended") != "1" {
+		s.Close()
+		return observationexport.ErrUnsupported
+	}
+	if pin != nil && !pin.Extend && *first.Snapshot != *pin {
 		s.Close()
 		return observationexport.ErrChanged
 	}
