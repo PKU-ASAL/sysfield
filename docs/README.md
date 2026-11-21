@@ -52,7 +52,7 @@
 
 ## 契约与局部资料
 
-- [蓝队告警扣分契约](blue-team-penalty-contract.md)：窗口结算、B 榜分数范围、版本轮询和扣分导出接口。
+- [蓝队告警扣分契约](blue-team-penalty-contract.md)：独立检测服务到 B 榜的现行链路、v2 扣分档位与上限、评分器校验与发布、失败与重试。
 
 - [比赛 API](../services/match/api/sysfield.v1.yaml)、[Sysbox 契约](../services/match/api/sysbox.v1.yaml)：字段、操作和协议。
 - [UI 组件](../apps/match/src/components/ui/README.md)：组件来源与局部 API。

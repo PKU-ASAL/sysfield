@@ -1,6 +1,6 @@
 # 蓝队告警与扣分工具
 
-规则检测器和 B 榜扣分账本已迁移到 `sysfield`。完整接入契约见 [`docs/blue-team-penalty-contract.md`](../../docs/blue-team-penalty-contract.md)。
+本目录同时含现行评分器（`detection_bscore.py`，v2 策略）和更早的离线账本链路（v1 策略）。现行接入契约见 [`docs/blue-team-penalty-contract.md`](../../docs/blue-team-penalty-contract.md)。
 
 离线规则链路：
 
@@ -10,7 +10,7 @@
 主机 JSONL ──> telemetry_rules.py ─┘
 ```
 
-行为类别的最大扣分为 30%。业务告警必须带 `checkpoint_id` 才能写入检查点账本；行为告警只能写入 `competition` 累计账本。
+本离线链路使用 v1 策略，行为类别的最大扣分为 30%；比赛中的 B 榜由独立告警服务和 `detection_bscore` 按 v2 策略计算（行为类 25%、业务合计 35%、总计 60%），见契约文档。业务告警必须带 `checkpoint_id` 才能写入检查点账本；行为告警只能写入 `competition` 累计账本。
 
 启动轮询服务：
 
