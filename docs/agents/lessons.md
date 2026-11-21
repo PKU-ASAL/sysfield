@@ -4,6 +4,16 @@ Each entry is a rule extracted from a real bug, incident or review that was
 missed once. The rule should be checkable during code review; the evidence
 links the test or record that keeps it true.
 
+## JSON presence and visibility
+
+**A false value must not disappear when consumers distinguish it from absence.**
+For administrator-only boolean fields, preserve both explicit values in admin
+responses and omit the field for other identities. Test raw JSON presence as
+well as value: decoding a missing field into a Go bool silently produces false.
+Browser fixtures must reflect the serialized API, not just the database state.
+Evidence: `TestCampaignTeamActivationStateVisibility`,
+[team activation incident](../incidents/2026-11-21-team-activation-selection.md).
+
 ## Classification and retry
 
 **A worker refusing admission is not a payload conflict.**

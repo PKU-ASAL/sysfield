@@ -221,7 +221,7 @@ type campaignList struct {
 type campaignTeam struct {
 	Email     string `json:"email,omitempty"`
 	UserID    string `json:"user_id,omitempty"`
-	Activated bool   `json:"activated,omitempty"`
+	Activated *bool  `json:"activated,omitempty"`
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 }

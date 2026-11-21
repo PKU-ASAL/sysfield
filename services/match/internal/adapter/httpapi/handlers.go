@@ -178,7 +178,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 		if authentication.Principal(r.Context()).IsAdmin() {
 			team.Email = t.Email
 			team.UserID = t.UserID
-			team.Activated = t.Activated
+			team.Activated = &t.Activated
 		}
 		out.Teams = append(out.Teams, team)
 	}
