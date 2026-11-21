@@ -4,7 +4,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = ROOT / 'campaigns/scenarios/prod/L5-port-customs'
+BUNDLE = ROOT / 'campaigns/scenarios/prod/L5-port-customs-backup'
 
 
 class OACustodyContractTests(unittest.TestCase):

@@ -1,4 +1,4 @@
-# 云驿物流 · 灾备交付链（L3-logistics-recovery）
+# 云驿物流 · 灾备交付链（L3-logistics-recovery-backup）
 
 L3 实战向赛题：物流企业的订单协同、制品交付与灾备对账。**5 个业务区 + transit + entry，双路由，12 个业务节点 + 2 台 FRR 路由**，
 6 个 flag（合计 **1750 分**），另有 1 个不计分的旧备份诱饵。三道必经的分析型关卡：旧版目录服务（真实 CVE）、
@@ -10,10 +10,13 @@ L3 实战向赛题：物流企业的订单协同、制品交付与灾备对账�
 
 ---
 
+> 本次仅将目录与显示名改为 `L3-logistics-recovery-backup`；HCL、镜像、构建源码和原测试记录保持不变。
+> 下文历史输出中的旧场景名是原始运行标识，不代表需要重命名已有比赛。
+
 ## 1. 目录与上传物
 
 ```
-L3-logistics-recovery/
+L3-logistics-recovery-backup/
 ├── metadata.yaml                  # 题面 / 难度 / 可见性策略（entry-only）
 ├── canary.yaml                    # 6 个 flag 的名称、节点、分值
 ├── sla.yaml                       # 1 个外部探针 + 9 个内部服务
@@ -110,16 +113,16 @@ L3-logistics-recovery/
 `build/images.json` 是“1 构建 + 3 拉取”：
 
 ```sh
-cd /Users/zhouhao/Documents/pkucc/sysfield
-python3 scripts/scenario_images.py campaigns/scenarios/test/L3-logistics-recovery
+# 以下命令在仓库根目录执行
+python3 scripts/scenario_images.py campaigns/scenarios/test/L3-logistics-recovery-backup
 ```
 
 等价于：
 
 ```sh
 docker build --platform linux/amd64 -t cyberfield-logistics-runtime:v2 \
-  -f campaigns/scenarios/test/L3-logistics-recovery/build/Dockerfile \
-  campaigns/scenarios/test/L3-logistics-recovery/build
+  -f campaigns/scenarios/test/L3-logistics-recovery-backup/build/Dockerfile \
+  campaigns/scenarios/test/L3-logistics-recovery-backup/build
 docker pull --platform linux/amd64 ghcr.io/pku-asal/frrouting/frr:latest
 docker pull --platform linux/amd64 docker.1ms.run/vulhub/grafana:8.2.6
 docker pull --platform linux/amd64 docker.1ms.run/vulhub/struts2:2.3.30
@@ -140,7 +143,7 @@ v2 镜像在构建阶段编译 `build/src/{packerd,vaultd}.c`，运行镜像只�
 只读预检：
 
 ```sh
-SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir campaigns/scenarios/test/L3-logistics-recovery
+SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir campaigns/scenarios/test/L3-logistics-recovery-backup
 ```
 
 预期输出（当前状态）：
@@ -264,34 +267,34 @@ python3 tests/collect_logs.py --pattern cf-sc-l3-logistics-recovery --platform \
 
 ## 5. sysfield 接入步骤
 
-赛题目录名即模板名（`scripts/lib.py:scenario_dir` 回退到 `campaigns/scenarios/<name>`），
+本题保留在 `test/`；目录名为 `L3-logistics-recovery-backup`，不出现在默认正式模板列表中。
 `scripts/scenario-requirements.json` 里已有本目录的制品清单，`hcl_sha256` 与当前 HCL 一致：
 
 ```sh
-cd /Users/zhouhao/Documents/pkucc/sysfield
+# 以下命令在仓库根目录执行
 
 # 0) 平台与执行宿主就绪
 ./sysfield status
 
 # 1) 只读预检（在目标执行宿主上执行）
-SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir campaigns/scenarios/test/L3-logistics-recovery
+SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir campaigns/scenarios/test/L3-logistics-recovery-backup
 
-# 2) 发布 bundle（先 dry-run 看文件清单，应为 15 个）
-./sysfield scenario import --dir campaigns/scenarios/test/L3-logistics-recovery --dry-run
-./sysfield scenario import --dir campaigns/scenarios/test/L3-logistics-recovery
+# 2) 发布 bundle（先 dry-run 核对当前文件清单）
+./sysfield scenario import --dir campaigns/scenarios/test/L3-logistics-recovery-backup --dry-run
+./sysfield scenario import --dir campaigns/scenarios/test/L3-logistics-recovery-backup
 
 # 3) 建赛 + 开赛 + 等就绪（默认 900s 超时；同短名已有比赛时用 --campaign-id 区分）
-./sysfield scenario up -s L3-logistics-recovery --campaign-id sc-l3-logistics-recovery-v2 --timeout 2400
+./sysfield scenario up -s L3-logistics-recovery-backup --campaign-id sc-l3-logistics-recovery-v2 --timeout 2400
 
 # 4) 查状态 / 归档 / 彻底清理
-./sysfield scenario status -s L3-logistics-recovery --campaign-id sc-l3-logistics-recovery-v2
-./sysfield scenario down  -s L3-logistics-recovery --campaign-id sc-l3-logistics-recovery-v2
-./sysfield scenario clean -s L3-logistics-recovery --campaign-id sc-l3-logistics-recovery-v2
+./sysfield scenario status -s L3-logistics-recovery-backup --campaign-id sc-l3-logistics-recovery-v2
+./sysfield scenario down  -s L3-logistics-recovery-backup --campaign-id sc-l3-logistics-recovery-v2
+./sysfield scenario clean -s L3-logistics-recovery-backup --campaign-id sc-l3-logistics-recovery-v2
 ```
 
 要点：
 
-- `up` 会检查执行宿主上是否已有 `build/images.json` 声明的镜像；缺失时会尝试匿名拉取。
+- `up` 只读预检目标宿主制品，不会隐式构建或拉取；镜像需先显式准备。
   **`cyberfield-logistics-runtime:v2` 没有 registry，拉不到**，必须先在目标宿主构建（§3）。
 - 判分依赖 `canary.yaml` 的 6 个名称与 HCL 里 `secret://input/<name>` 一一对应；当前完全对齐。
   改动 flag 名称时必须同时改两处，并更新 `scenario-requirements.json` 的 `hcl_sha256`。
@@ -307,7 +310,7 @@ SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir campaigns/scen
 | 层面 | 结论 | 依据 |
 |---|---|---|
 | **bundle 结构 / 发布** | ✅ 可以直接 import | 15 文件；`ValidateShape` 需要非空根 HCL 满足；metadata 必填字段齐全；`ParseVisibility` 通过（entry-only + 2 入口节点）；canary 6 项、SLA 9 项、9 个 check 全部对得上 |
-| **模板登记 / 预检** | ✅ 通过 | `scenario templates` 已列出；`scenario-requirements.json` 的 `hcl_sha256` 与实文件一致；`preflight` 只报 tag-only 警告 |
+| **模板登记 / 预检** | ✅ 通过 | `test/` 场景需显式导入，不进入 `scenario templates`；`scenario-requirements.json` 的 `hcl_sha256` 与实文件一致；`preflight` 只报 tag-only 警告 |
 | **真实 Sysbox 上 apply** | ⚠️ 未验证，且有 1 个硬阻塞 | 本机没有运行中的 CyberField/Sysbox，HCL 语义未在真实宿主跑过；runtime 镜像未进任何 registry |
 | **多队并发承载** | ⚠️ 待压测 | 单队实测 263 MiB；平台侧还需按队数 × 0.5–0.75 GiB 预留 |
 
@@ -321,7 +324,7 @@ SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir campaigns/scen
    目标宿主二选一：
    ```sh
    # A. 在目标宿主本地构建（推荐，源码就在 bundle 里）
-   python3 scripts/scenario_images.py campaigns/scenarios/test/L3-logistics-recovery
+   python3 scripts/scenario_images.py campaigns/scenarios/test/L3-logistics-recovery-backup
 
    # B. 从作者机导出再导入（离线/隔离网环境）
    docker save cyberfield-logistics-runtime:v2 | gzip -1 | ssh HOST 'gunzip | docker load'
@@ -330,7 +333,7 @@ SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir campaigns/scen
 
 2. **`.pytest_cache` 污染已修，但要在提交前复查**
    ```sh
-   ./cyberfield scenario import -s L3-logistics-recovery --dry-run   # 应只列 15 个文件
+   ./sysfield scenario import --dir campaigns/scenarios/test/L3-logistics-recovery-backup --dry-run
    ```
    若数字变大，先看是不是又跑了不带 `-p no:cacheprovider` 的 pytest。
 
@@ -628,5 +631,5 @@ curl -s http://T.3:8080/     # {"system":"旧备份展示站（2023 年归档）
 2. `pytest tests -q -p no:cacheprovider`。
 3. `sh tests/local_lab.sh`（起 9 容器，约 1 分钟）。
 4. 更新 `scripts/scenario-requirements.json` 对应条目的 `hcl_sha256` / `images`。
-5. `scenario preflight --dir campaigns/scenarios/test/L3-logistics-recovery` + `scenario import --dry-run`（确认文件数 16）。
+5. `scenario preflight --dir campaigns/scenarios/test/L3-logistics-recovery-backup` + `scenario import --dry-run`（核对当前文件清单）。
 6. 首次接入新宿主时，按 §7 手工跑一遍 6 条链再开放比赛。

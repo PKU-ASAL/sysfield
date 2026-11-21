@@ -156,7 +156,7 @@ services:
       SYSFIELD_ACCESS_RECOVERY_INTERVAL: ${SYSFIELD_ACCESS_RECOVERY_INTERVAL:-30s}
       # topology 收敛的 deadline。vulhub 等慢启动镜像（拉取 + 起服务）需分钟级，
       # 默认 12s 会在节点起来前就判失败。deadline 分层：check < topology < assignment。
-      SYSFIELD_APPLY_TTL: ${SYSFIELD_APPLY_TTL:-5m}
+      SYSFIELD_APPLY_TTL: ${SYSFIELD_APPLY_TTL:-25m}
       # 开赛和环境 reset 后的就绪窗口；实际 deadline 不会晚于比赛结束。
       SYSFIELD_READY_TTL: ${SYSFIELD_READY_TTL:-30m}
       # 管理控制台登录凭据。

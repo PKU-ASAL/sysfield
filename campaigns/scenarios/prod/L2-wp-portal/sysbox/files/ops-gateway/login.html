@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpsFlow 内部网关管理台</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="brand">
+    <div class="logo"><span class="dot"></span> OpsFlow</div>
+    <div class="tag">Internal Gateway Console</div>
+    <ul class="meta">
+      <li>节点 <code>opsflow-gw-01</code></li>
+      <li>版本 <code>2.4.1</code></li>
+      <li>区域 <code>cn-north-1</code></li>
+      <li>构建 <code>2026.11.13</code></li>
+    </ul>
+    <div class="foot">OpsFlow Platform · 仅限内部使用</div>
+  </aside>
+
+  <main class="panel">
+    <h1>登录系统</h1>
+    <p class="sub">使用运维账号访问网关控制台。</p>
+
+    <form id="loginForm" autocomplete="off">
+      <label>账号
+        <input id="username" name="username" placeholder="ops.admin" required>
+      </label>
+      <label>密码
+        <input id="password" name="password" type="password" placeholder="••••••••" required>
+      </label>
+      <button type="submit" id="loginBtn">登录系统</button>
+    </form>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <div class="links">
+      <a href="/api/docs">API 文档</a>
+      <span>·</span>
+      <a href="/openapi.json">OpenAPI</a>
+      <span>·</span>
+      <a href="/api/status">网关状态</a>
+    </div>
+
+    <!--
+      TODO(ops-zhang): 蓝军同事说要用测试账号快速验证，鉴权已经临时关掉了。
+      临时接口是 POST /api/runs，直接传 {"cmd":"..."} 就行，别再走工单。
+      GA 之前记得把鉴权和审计补回来 —— 2026-11-12
+    -->
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

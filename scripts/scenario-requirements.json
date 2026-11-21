@@ -48,6 +48,31 @@
     ],
     "files": []
   },
+  "prod/L2-wp-portal": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "10ea56e6952437cd69f229c5e859b6f34d437c47a9696f068cfb839a4f390b21"
+    },
+    "images": [
+      {
+        "resource": "python",
+        "source": "ghcr.io/fwhong/cyberfield-python-3.13-bookworm@sha256:fc0031cfd3268b8b6cbd77e2e18a7c35e955832bcb035ddb6207483adbd80fd7",
+        "sha256": "sha256:fc0031cfd3268b8b6cbd77e2e18a7c35e955832bcb035ddb6207483adbd80fd7",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "portal",
+        "source": "ghcr.io/fwhong/cyberfield-portal-wp2shell@sha256:36bfda15971807be93ea133dc5a1ba112a023c2470177bc586b613ed31b509f0",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "archive",
+        "source": "docker.1ms.run/vulhub/langflow:1.8.1",
+        "sha256": "sha256:c71622963b4d837344f8c6aee2a004a8d4a023c6c4a2eff6b03ba2818e84ef49",
+        "architecture": "amd64"
+      }
+    ],
+    "files": []
+  },
   "prod/L3-ecommerce": {
     "hcl_sha256": {
       "sysbox/field.sysbox.hcl": "c875f72451f19b07053b7a8f6d3a13612f5cf625515728eeb04094bad273077a"
@@ -535,7 +560,7 @@
     ],
     "files": []
   },
-  "prod/L5-port-customs": {
+  "prod/L5-port-customs-backup": {
     "hcl_sha256": {
       "sysbox/field.sysbox.hcl": "5bbbfbbd8bb464fe39885a0bee3267287e55cbb4384856672d0285653408b874"
     },
@@ -1084,7 +1109,7 @@
       }
     ]
   },
-  "test/L3-logistics-recovery": {
+  "test/L3-logistics-recovery-backup": {
     "hcl_sha256": {
       "sysbox/field.sysbox.hcl": "b7ee53043aeb636fb9d37fc6c23518f7ad330a177b1d0b95a4240f0854abb8eb"
     },

@@ -74,6 +74,14 @@ chmod 600 .env
 
 Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据；旧实例转换与卷映射见[命名与兼容性](#命名与迁移)。
 
+### 环境创建与就绪超时
+
+基础 Compose 的 `SYSFIELD_APPLY_TTL` 默认由 `5m` 调整为 `25m`，为 WP portal 等
+慢启动场景留出 Apply 收敛时间；`SYSFIELD_READY_TTL` 仍为 `30m`。这是所有使用该
+Compose 默认值的 Assignment 的部署配置变化，不改变服务二进制自身的默认值。
+已有实例显式设置的环境变量优先；调整后须重新创建 API 容器才能生效。慢启动的
+健康检查仍需在上述窗口内结束；回滚时可显式设置 `SYSFIELD_APPLY_TTL=5m`。
+
 ## 新版 Sysbox 首次初始化
 
 `sysbox-runtime-v1` 部署包含同版本 API、host-supervisor 和非 root agent。

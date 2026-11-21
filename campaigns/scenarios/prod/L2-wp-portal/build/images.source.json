@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "images": [
+    {
+      "tag": "sysfield/portal-wp2shell:local-source",
+      "context": "sysbox/build/portal",
+      "dockerfile": "sysbox/build/portal/Dockerfile"
+    }
+  ]
+}
