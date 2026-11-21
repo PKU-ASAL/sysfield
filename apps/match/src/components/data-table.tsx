@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -8,10 +8,12 @@ import {
   type ColumnDef,
   type ColumnFiltersState,
   type SortingState,
+  type Table as TableInstance,
   useReactTable,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "cn";
 import { Choice } from "./page";
 import { Input } from "@/components/ui/input";
 import {
@@ -45,8 +47,9 @@ type DataTableProps<TData, TValue> = {
   pageSize?: number;
   getRowId?: (row: TData) => string;
   resizable?: boolean;
-  toolbarActions?: ReactNode;
+  toolbarActions?: ReactNode | ((table: TableInstance<TData>) => ReactNode);
   minTableWidth?: number;
+  fillHeight?: boolean;
 };
 
 export function DataTable<TData, TValue>({
@@ -60,9 +63,11 @@ export function DataTable<TData, TValue>({
   resizable = false,
   toolbarActions,
   minTableWidth,
+  fillHeight = false,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const scrollRegion = useRef<HTMLDivElement>(null);
   const table = useReactTable({
     data,
     columns,
@@ -86,6 +91,10 @@ export function DataTable<TData, TValue>({
     initialState: { pagination: { pageSize } },
   });
   const pageIndex = table.getState().pagination.pageIndex;
+  const currentPageSize = table.getState().pagination.pageSize;
+  useEffect(() => {
+    if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
+  }, [pageIndex, currentPageSize, sorting, columnFilters]);
   const lastPageIndex = Math.max(0, table.getPageCount() - 1);
   useEffect(() => {
     if (pageIndex > lastPageIndex) table.setPageIndex(lastPageIndex);
@@ -93,11 +102,16 @@ export function DataTable<TData, TValue>({
   const hasFilters = columnFilters.length > 0;
   const visibleRows = table.getRowModel().rows;
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2.5">
+    <div
+      className={cn(
+        "flex w-full min-w-0 flex-col gap-2.5",
+        fillHeight && "min-h-80 flex-1",
+      )}
+    >
       {(filters.length > 0 || toolbarActions) && (
         <div
           data-slot="data-table-toolbar"
-          className="flex flex-wrap items-center gap-2"
+          className="flex shrink-0 flex-wrap items-center gap-2"
         >
           {filters.length > 0 && (
             <ListFilter aria-hidden="true" className="text-muted-foreground" />
@@ -144,18 +158,25 @@ export function DataTable<TData, TValue>({
           )}
           {toolbarActions && (
             <div className="ml-auto flex items-center gap-2">
-              {toolbarActions}
+              {typeof toolbarActions === "function"
+                ? toolbarActions(table)
+                : toolbarActions}
             </div>
           )}
         </div>
       )}
       <div
-        className="overflow-x-auto rounded-md border"
-        tabIndex={minTableWidth ? 0 : undefined}
-        role={minTableWidth ? "region" : undefined}
-        aria-label={minTableWidth ? "数据表格" : undefined}
+        ref={scrollRegion}
+        className={cn(
+          "overflow-auto rounded-md border",
+          fillHeight && "min-h-40 flex-1 basis-0",
+        )}
+        tabIndex={minTableWidth || fillHeight ? 0 : undefined}
+        role={minTableWidth || fillHeight ? "region" : undefined}
+        aria-label={minTableWidth || fillHeight ? "数据表格" : undefined}
       >
         <Table
+          containerClassName={fillHeight ? "overflow-visible" : undefined}
           style={
             resizable
               ? {
@@ -168,7 +189,11 @@ export function DataTable<TData, TValue>({
                 : undefined
           }
         >
-          <TableHeader>
+          <TableHeader
+            className={
+              fillHeight ? "sticky top-0 z-10 bg-background" : undefined
+            }
+          >
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
@@ -250,13 +275,25 @@ export function DataTable<TData, TValue>({
           </TableBody>
         </Table>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
         <span>
           共 {table.getFilteredRowModel().rows.length} 项 · 第{" "}
           {table.getState().pagination.pageIndex + 1} /{" "}
           {Math.max(1, table.getPageCount())} 页
         </span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span>每页</span>
+          <Choice
+            label="每页记录数"
+            value={String(table.getState().pagination.pageSize)}
+            options={Array.from(new Set([10, 25, 50, 100, pageSize]))
+              .sort((left, right) => left - right)
+              .map((size) => ({ value: String(size), label: `${size} 条` }))}
+            onChange={(value) => {
+              table.setPageSize(Number(value));
+              table.resetPageIndex();
+            }}
+          />
           <Button
             variant="outline"
             size="sm"

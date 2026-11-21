@@ -323,13 +323,16 @@ function AdminShell({ logout }: { logout: () => void }) {
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="min-w-0">
+      <SidebarInset className="min-w-0 has-[[data-fill-height]]:h-dvh has-[[data-fill-height]]:overflow-y-auto">
         {isMobile && !openMobile && (
           <div className="px-4 pt-2">
             <SidebarTrigger title="打开导航" />
           </div>
         )}
-        <main id="main-content" className="w-full min-w-0 flex-1 p-4 md:px-6">
+        <main
+          id="main-content"
+          className="w-full min-w-0 flex-1 p-4 md:px-6 has-[[data-fill-height]]:flex has-[[data-fill-height]]:min-h-0 has-[[data-fill-height]]:flex-col"
+        >
           <Routes>
             <Route index element={<PlatformOverviewPage />} />
             <Route path="campaigns" element={<CampaignListPage />} />

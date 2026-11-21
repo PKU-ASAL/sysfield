@@ -242,7 +242,6 @@ function ParticipantsContent() {
               .filter((r) => r.original.activated === false)
               .map((r) => r.original.id);
           const pageIDs = eligible(table.getRowModel().rows);
-          const filteredIDs = eligible(table.getFilteredRowModel().rows);
           return (
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -261,19 +260,7 @@ function ParticipantsContent() {
                   }))
                 }
               />
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!!pending || !filteredIDs.length}
-                onClick={() =>
-                  setSelected((current) => ({
-                    ...current,
-                    ...Object.fromEntries(filteredIDs.map((id) => [id, true])),
-                  }))
-                }
-              >
-                选择全部筛选结果（{filteredIDs.length}）
-              </Button>
+              <span>当前页</span>
             </div>
           );
         },
@@ -452,6 +439,7 @@ function ParticipantsContent() {
 
   return (
     <Page
+      fillHeight
       title="队伍"
       description="管理本场比赛的参赛队伍与激活邀请。"
       actions={
@@ -511,13 +499,6 @@ function ParticipantsContent() {
         500
         队。导出会重新签发所选未激活队伍的邀请，旧链接失效；已激活和未选队伍不受影响。
       </p>
-      <Button
-        variant="ghost"
-        disabled={!!pending || !selectedIDs.length}
-        onClick={() => setSelected({})}
-      >
-        清空选择
-      </Button>
       {exportTargets && (
         <ActionConfirmation
           title="生成新邀请并导出"
@@ -539,10 +520,42 @@ function ParticipantsContent() {
       )}
       <AccessPanel />
       <DataTable<CampaignTeam, unknown>
+        fillHeight
         data={teams}
         getRowId={(row) => row.id}
         columns={columns}
         filters={[{ id: "name", label: "队伍", placeholder: "筛选队伍名称" }]}
+        toolbarActions={(table) => {
+          const filteredIDs = table
+            .getFilteredRowModel()
+            .rows.filter((row) => row.original.activated === false)
+            .map((row) => row.original.id);
+          return (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!pending || !filteredIDs.length}
+                onClick={() =>
+                  setSelected((current) => ({
+                    ...current,
+                    ...Object.fromEntries(filteredIDs.map((id) => [id, true])),
+                  }))
+                }
+              >
+                选择全部筛选结果（{filteredIDs.length}）
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!!pending || !selectedIDs.length}
+                onClick={() => setSelected({})}
+              >
+                清空选择
+              </Button>
+            </>
+          );
+        }}
         emptyTitle="没有匹配的参赛队伍"
         emptyDescription="导入名单或新建队伍后，即可在这里发放登录凭证。"
       />

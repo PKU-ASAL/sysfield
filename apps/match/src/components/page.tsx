@@ -31,20 +31,29 @@ import {
 } from "@/components/ui/alert-dialog";
 import { notify } from "../lib/notify";
 import { errorMessage } from "../lib/errors";
+import { cn } from "cn";
 
 export function Page({
   title,
   description,
   actions,
   children,
+  fillHeight = false,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
   children: ReactNode;
+  fillHeight?: boolean;
 }) {
   return (
-    <section className="flex min-w-0 flex-col gap-5">
+    <section
+      data-fill-height={fillHeight || undefined}
+      className={cn(
+        "flex min-w-0 flex-col gap-5",
+        fillHeight && "min-h-[36rem] flex-1 [&>*]:shrink-0",
+      )}
+    >
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <h1 tabIndex={-1} className="text-2xl font-semibold outline-none">
