@@ -8,6 +8,7 @@
 
 | 日期 | 事故 | 组件 | 状态 | 回归入口 |
 | --- | --- | --- | --- | --- |
+| 2026-11-21 | [未激活队伍无法选择或导出邀请](2026-11-21-team-activation-selection.md) | 比赛详情 HTTP 序列化 | 代码修复，待发布 | `TestCampaignTeamActivationStateVisibility` |
 | 2026-11-16 | [选手重置长时间卡住](2026-11-16-reset-stuck.md) | Sysbox 策略证据与失败收尾；sysfield 恢复闭环 | 已修复 | `make e2e-failure-recovery`；Sysbox `make test-incident-e2e` |
 | 2026-11-19 | [worker 容量准入被误判为 payload 冲突](2026-11-19-worker-admission-refused.md) | sysfield 适配与放置；部署容量 | 已修复 | `make e2e-worker-admission`；Go 适配器/reconcile 单测 |
 

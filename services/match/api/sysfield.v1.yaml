@@ -4593,7 +4593,7 @@ components:
           description: 仅管理员可见
         activated:
           type: boolean
-          description: 仅管理员可见
+          description: 仅管理员可见；管理员响应始终返回明确的 true 或 false，非管理员响应省略此字段
     UpdateCampaignScenariosRequest:
       type: object
       required: [expected_revision_ids, scenarios]

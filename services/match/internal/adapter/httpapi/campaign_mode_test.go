@@ -85,3 +85,42 @@ func TestCampaignContactDetailsAreAdministratorOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestCampaignTeamActivationStateVisibility(t *testing.T) {
+	for _, role := range []string{"admin", "contestant"} {
+		for _, activation := range []struct {
+			name  string
+			value bool
+		}{{name: "unactivated", value: false}, {name: "activated", value: true}} {
+			t.Run(role+"/"+activation.name, func(t *testing.T) {
+				server := &Server{campaigns: scenarioOrdinalReader{detail: campaignquery.Detail{
+					Campaign: campaign.Campaign{ID: "camp"},
+					Teams: []campaignquery.Team{{
+						ID: "team", Name: "Visible", Activated: activation.value,
+					}},
+				}}}
+				request := httptest.NewRequest("GET", "/v1/campaigns/camp", nil)
+				request.SetPathValue("campaign_id", "camp")
+				request = request.WithContext(authentication.WithPrincipal(request.Context(), identity.Principal{
+					Kind: identity.User, SubjectID: "viewer", Role: role,
+				}))
+				response := httptest.NewRecorder()
+				server.handleGetCampaign(response, request)
+				require.Equal(t, 200, response.Code)
+				var body struct {
+					Teams []map[string]json.RawMessage `json:"teams"`
+				}
+				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+				require.Len(t, body.Teams, 1)
+				if role != "admin" {
+					require.NotContains(t, body.Teams[0], "activated")
+					return
+				}
+				require.Contains(t, body.Teams[0], "activated")
+				expected, err := json.Marshal(activation.value)
+				require.NoError(t, err)
+				require.JSONEq(t, string(expected), string(body.Teams[0]["activated"]))
+			})
+		}
+	}
+}
