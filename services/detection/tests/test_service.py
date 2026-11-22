@@ -187,3 +187,45 @@ def test_database_from_before_source_state_is_upgraded_in_place(tmp_path):
     row = store.sources()[0]
     assert row["state"] == "active"
     assert store.checkpoint(scope()) == "one"
+
+
+def _within(seconds, call):
+    """Run ``call`` on another thread; return (finished, result)."""
+    import threading
+    box = {}
+    thread = threading.Thread(target=lambda: box.setdefault("value", call()), daemon=True)
+    thread.start()
+    thread.join(seconds)
+    return not thread.is_alive(), box.get("value")
+
+
+def test_reads_do_not_wait_for_a_long_running_write(tmp_path):
+    """A slow ingest batch must not stall /v1/sources or /v1/alerts."""
+    import threading
+    store = store_at(tmp_path / "state.db")
+    store.consume(scope(), [event(1)], "cursor-1")
+    release, entered = threading.Event(), threading.Event()
+
+    def slow_batch():
+        yield event(2)
+        entered.set()
+        release.wait(30)
+        yield event(3)
+
+    writer = threading.Thread(target=lambda: store.consume(scope(), slow_batch(), "cursor-2"), daemon=True)
+    writer.start()
+    assert entered.wait(10)
+    try:
+        done, sources = _within(3, store.sources)
+        assert done, "sources() blocked behind the open write transaction"
+        assert [item["state"] for item in sources] == ["active"]
+        done, page = _within(3, lambda: store.query(scope()))
+        assert done, "query() blocked behind the open write transaction"
+        # Readers see the last committed state, never the half-written batch.
+        assert page["alerts"][0]["occurrence_count"] == 1
+        assert store.checkpoint(scope()) == "cursor-1"
+    finally:
+        release.set()
+        writer.join(10)
+    assert store.query(scope())["alerts"][0]["occurrence_count"] == 3
+    assert store.checkpoint(scope()) == "cursor-2"

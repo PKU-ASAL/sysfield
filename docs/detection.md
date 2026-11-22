@@ -71,7 +71,7 @@ API 使用独立 Bearer token，限定单场比赛。`GET /v1/alerts` 支持
 用于后续变更续读，记录带 `upsert/delete` 和 revision。游标签名并绑定全部过滤条件。
 时间采用半开区间，返回相交的告警窗口；严格按交接时刻重算需原始事件过滤。
 
-`GET /healthz` 表示进程响应，`GET /v1/sources` 返回逐代消费状态。
+`GET /healthz` 表示进程响应，`GET /v1/sources` 返回逐代消费状态。查询接口读取最近一次已提交的快照，不等待正在进行的入库批次。
 来源错误和积压不能解释为零告警。接口见
 [OpenAPI](../services/detection/api/detection.v1.yaml)。
 
