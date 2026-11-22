@@ -70,6 +70,15 @@ def _remove_root_owned(home: Path) -> None:
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
 
 
+def _restore_workspace_owner(workspace: Path) -> None:
+    """Hand files the root agent created in /workspace back to the host user,
+    so the caller's temporary directory can be removed and inspected."""
+    subprocess.run(
+        ["docker", "run", "--rm", "-v", f"{workspace}:/workspace", "alpine:3.22",
+         "sh", "-c", f"chown -R {os.getuid()}:{os.getgid()} /workspace"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+
+
 def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_path, *, task=DEFAULT_TASK):
     name = "sysfield-dsh-attempt-" + secrets.token_hex(8)
     home = workspace.with_name(workspace.name + "-dsh-home")
@@ -131,6 +140,7 @@ def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_
     finally:
         _remove_root_owned(home)
         shutil.rmtree(home, ignore_errors=True)
+        _restore_workspace_owner(workspace)
     if failure is not None:
         failure.hp_prompt = diagnostic
         raise failure

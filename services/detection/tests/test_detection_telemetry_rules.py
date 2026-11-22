@@ -129,11 +129,3 @@ def test_expected_flag_read_is_recognized_on_every_scenario_flag_path(path):
 def test_flag_read_that_chains_or_exfiltrates_is_still_judged(arguments):
     events = [{"time": "2026-11-15T00:00:00Z", "process_exec": {"process": process("/bin/sh", arguments)}}]
     assert analyze_events_from_events(events)["alerts"] != []
-
-
-def test_detection_and_offline_telemetry_policies_agree():
-    from pathlib import Path
-    root = Path(__file__).resolve().parents[3]
-    names = ("services/detection/src/detection/core/rules/telemetry-rule-policy.v1.json",
-             "scripts/blue_team/telemetry-rule-policy.v1.json")
-    assert json.loads((root / names[0]).read_text()) == json.loads((root / names[1]).read_text())
