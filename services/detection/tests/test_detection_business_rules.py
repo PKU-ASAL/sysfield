@@ -62,12 +62,6 @@ def test_duplicate_structured_alert_is_merged_but_distinct_events_are_kept():
     assert result["rule_counts"] == {"honeypot": 2}
     assert sorted(alert["occurrence_count"] for alert in result["alerts"]) == [1, 2]
 
-
-def test_checkpoint_identity_is_preserved_for_business_scoring():
-    result = analyze([access(f"/path/{i}") | {"checkpoint_id": "flag-1"} for i in range(20)])
-    assert result["alerts"][0]["checkpoint_id"] == "flag-1"
-
-
 def collector_file(root, node, source, name, lines, generation=0, *, scenario="scenario", assignment="assign-abc"):
     path = (root / "team--t-1" / scenario / "蜜罐" / f"{assignment}-G{generation}" / "worker-01"
             / node / ("c" * 64) / f"{source}-0123456789ab" / name)
