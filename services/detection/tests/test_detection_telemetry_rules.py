@@ -129,3 +129,26 @@ def test_expected_flag_read_is_recognized_on_every_scenario_flag_path(path):
 def test_flag_read_that_chains_or_exfiltrates_is_still_judged(arguments):
     events = [{"time": "2026-11-15T00:00:00Z", "process_exec": {"process": process("/bin/sh", arguments)}}]
     assert analyze_events_from_events(events)["alerts"] != []
+
+
+JENKINS_START = '/bin/sh -c "echo "$JENKINS_FLAG" > /var/jenkins_home/flag && chmod 644 /var/jenkins_home/flag"'
+
+
+def _exec(command, exec_id):
+    binary, _, arguments = command.partition(" ")
+    return {"time": "2026-11-15T00:00:00Z", "process_exec": {"process": {
+        "binary": binary, "arguments": arguments, "docker": "container-a", "exec_id": exec_id}}}
+
+
+def test_scenario_startup_flag_provisioning_is_not_sensitive_access():
+    events = [_exec(JENKINS_START, "start"), _exec("/bin/chmod 644 /var/jenkins_home/flag", "chmod")]
+    assert analyze_events_from_events(events)["alerts"] == []
+
+
+@pytest.mark.parametrize("command", [
+    JENKINS_START + " && cat /etc/shadow",                       # a payload appended to the startup command
+    '/bin/sh -c "echo "$JENKINS_FLAG" > /tmp/x && chmod 644 /var/jenkins_home/flag"',  # different target
+    "/bin/chmod 777 /var/jenkins_home/flag",                      # different mode
+])
+def test_only_the_exact_startup_commands_are_exempt(command):
+    assert analyze_events_from_events([_exec(command, "x")])["rule_counts"] == {"sensitive_access": 1}

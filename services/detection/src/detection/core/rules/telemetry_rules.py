@@ -70,6 +70,11 @@ def load_policy(path: Path = POLICY) -> dict[str, Any]:
         raise ValueError("expected_flag_read_patterns must contain strings")
     for pattern in flag_patterns:
         re.compile(pattern)
+    provision = policy.get("expected_flag_provision_patterns")
+    if not isinstance(provision, list) or any(not isinstance(pattern, str) or not pattern for pattern in provision):
+        raise ValueError("expected_flag_provision_patterns must contain strings")
+    for pattern in provision:
+        re.compile(pattern)
     allowlist = policy.get("allowlist", {}).get("exact_or_substring")
     if not isinstance(allowlist, list) or any(not isinstance(item, str) or not item for item in allowlist):
         raise ValueError("allowlist must contain strings")
@@ -154,6 +159,18 @@ def _allowlisted_command(text: str, allowlist: list[str]) -> bool:
     """Allow known health/flag lifecycle commands without hiding appended payloads."""
     normalized = re.sub(r"\s+", " ", text).strip()
     return any(item in normalized for item in allowlist) and not HIGH_SIGNAL.search(normalized)
+
+
+def compile_expected_flag(policy: dict[str, Any]) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
+    """Patterns for the flag access the platform itself performs: standalone reads and exact startup commands."""
+    return ([re.compile(pattern, re.IGNORECASE) for pattern in policy["expected_flag_read_patterns"]],
+            [re.compile(pattern) for pattern in policy["expected_flag_provision_patterns"]])
+
+
+def _expected_flag_access(text: str, expected: tuple[list[re.Pattern[str]], list[re.Pattern[str]]]) -> bool:
+    """A standalone expected read, or exactly a scenario's own flag-provisioning command (full match)."""
+    reads, provisions = expected
+    return _expected_flag_read(text, reads) or any(pattern.fullmatch(text) for pattern in provisions)
 
 
 def _expected_flag_read(text: str, patterns: list[re.Pattern[str]]) -> bool:
@@ -241,8 +258,7 @@ def analyze_records(
     network_scoring_window = policy["network_fanout"]["scoring_window_seconds"]
     compiled_rules = {rule_id: re.compile(rule["pattern"], re.IGNORECASE)
                       for rule_id, rule in policy["command_rules"].items()}
-    expected_flag_patterns = [re.compile(pattern, re.IGNORECASE)
-                              for pattern in policy["expected_flag_read_patterns"]]
+    expected_flag_patterns = compile_expected_flag(policy)
     for reference, event in records:
         event_count += 1
         timestamp = _parse_time(event.get("time"))
@@ -277,7 +293,7 @@ def analyze_records(
             for rule_id, matcher in compiled_rules.items():
                 if not matcher.search(text):
                     continue
-                if rule_id == "sensitive_access" and _expected_flag_read(text, expected_flag_patterns):
+                if rule_id == "sensitive_access" and _expected_flag_access(text, expected_flag_patterns):
                     continue
                 exec_id = process.get("exec_id")
                 hit_key = (rule_id, str(process["docker"]),

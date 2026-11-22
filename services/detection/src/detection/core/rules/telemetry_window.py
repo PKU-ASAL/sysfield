@@ -20,8 +20,8 @@ import re
 from typing import Any
 
 from .telemetry_rules import (
-    _allowlisted_command, _command, _expected_flag_read, _parse_time, _socket,
-    command_alert, load_policy, network_fanout_alert,
+    _allowlisted_command, _command, _expected_flag_access, _parse_time, _socket,
+    command_alert, compile_expected_flag, load_policy, network_fanout_alert,
 )
 
 REFS = 20
@@ -62,7 +62,7 @@ class WindowState:
         if self._matchers is None:
             self._matchers = (
                 {rule_id: re.compile(rule["pattern"], re.IGNORECASE) for rule_id, rule in self.policy["command_rules"].items()},
-                [re.compile(pattern, re.IGNORECASE) for pattern in self.policy["expected_flag_read_patterns"]])
+                compile_expected_flag(self.policy))
         return self._matchers
 
     def add(self, event_id: str, event: dict[str, Any]) -> None:
@@ -96,7 +96,7 @@ class WindowState:
         for rule_id, matcher in rules.items():
             if not matcher.search(text):
                 continue
-            if rule_id == "sensitive_access" and _expected_flag_read(text, expected):
+            if rule_id == "sensitive_access" and _expected_flag_access(text, expected):
                 continue
             exec_id = process.get("exec_id")
             hit = _key([rule_id, str(process["docker"]), str(exec_id) if exec_id else f"{self.start}:{text}"])

@@ -1,5 +1,13 @@
 # 重要变化
 
+## 未发布：赛题启动时写 flag 的命令不再算作敏感访问
+
+只影响 `services/detection` 的遥测规则策略，不改平台接口。**规则摘要随策略文件变化，需要新数据目录重放，和窗口聚合状态的上线合并成一次重放。**
+
+- 现象：Jenkins 赛题启动时执行 `echo "$JENKINS_FLAG" > /var/jenkins_home/flag && chmod 644 /var/jenkins_home/flag`，被 `sensitive_access` 判成敏感访问。生产上 3 个环境各出现一次，发生在环境刚创建时，对扣分档位没有影响，但是误报。
+- 策略新增 `expected_flag_provision_patterns`：对 `sensitive_access` 按整条命令完全匹配放行赛题自己的启动命令，追加载荷、改变目标或权限都会重新判定；策略校验要求它是字符串列表。
+- 顺带发现（未改）：`expected_flag_read_patterns` 里的 `[^;&|<>\n]*` 允许任意前缀，`cat /etc/shadow /flag` 这类同时读多个文件的命令会被当作预期读取而放行。这是原有行为，需要单独收紧。
+
 ## 未发布：检测服务按固定窗口保存聚合状态，不再保存原始遥测事件
 
 只影响 `services/detection`，不改平台接口、告警字段和评分器。**状态库表结构变了、规则目录文件也变了，规则摘要随之改变，需要用新数据目录重放归档，不能原地升级旧库。**

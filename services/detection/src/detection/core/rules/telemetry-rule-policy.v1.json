@@ -15,6 +15,10 @@
   "expected_flag_read_patterns": [
     "(?i)\\b(?:cat|head|tail|curl|wget)\\b[^;&|<>\\n]*(?:/opt/(?:cyberfield|sysfield)/web-flag|/flag[\\w.-]*)"
   ],
+  "expected_flag_provision_patterns": [
+    "/bin/sh -c \"echo \"\\$JENKINS_FLAG\" > /var/jenkins_home/flag && chmod 644 /var/jenkins_home/flag\"",
+    "/bin/chmod 644 /var/jenkins_home/flag"
+  ],
   "command_rules": {
     "sensitive_access": {
       "severity": "high",
