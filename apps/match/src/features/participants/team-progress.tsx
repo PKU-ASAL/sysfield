@@ -178,13 +178,15 @@ function Audit({ campaignId, teamId }: { campaignId: string; teamId: string }) {
     </ResourceState>
   );
 }
-export function TeamProgress() {
+export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
   const { campaign } = useCampaign();
-  const [input, setInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [input, setInput] = useState(initialTeam);
+  const [search, setSearch] = useState(initialTeam);
   const [cursors, setCursors] = useState<string[]>([""]);
   const after = cursors[cursors.length - 1] ?? "";
-  const [expanded, setExpanded] = useState<string>();
+  const [expanded, setExpanded] = useState<string | undefined>(
+    initialTeam || undefined,
+  );
   const [auditTeam, setAuditTeam] = useState<Team>();
   const [goalRef, setGoalRef] = useState<{
     team: string;
