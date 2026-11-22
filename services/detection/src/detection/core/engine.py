@@ -58,7 +58,7 @@ def detect(scope, window, records, version):
         result = analyze_log_events(
             ((event["event_id"], event, event.get("record", event),
               _time(event, event.get("record", event), occurrence_only=True)) for event in records),
-            honeypot_window_seconds=30, competition_scope=True)
+            honeypot_window_seconds=30)
     alerts = []
     for alert in result["alerts"]:
         start = int(alert["window_id"].rsplit(":", 1)[1])

@@ -1,5 +1,16 @@
 # 重要变化
 
+## 未发布：业务规则只保留赛题级归因，去掉按 Flag 归因的分支
+
+只影响 `services/detection` 的业务规则，不改平台接口和数据库。
+
+- `analyze_log_events` 原来有两种归因模式：`competition_scope=True`（服务实际使用）不按 Flag 归因，`competition_scope=False`（**默认值**）会读 `checkpoint_id`、`flag_id`、`flag_key`、`objective_key`，把 Flag 编进扫描、POC、蜜罐的分组键和去重键，并在告警里输出 `checkpoint_id`。服务运行时只有 `core/engine.detect` 调用它且固定传 `True`，`False` 分支只被命令行入口和测试走到，而且作为默认值容易被误用。现在删除参数、`_checkpoint_id()` 和所有按 Flag 的分组，只剩一种口径。
+- 同样 20 条事件、路径分属两个 Flag：赛题级口径产出 1 条扫描告警，按 Flag 拆开则一条也没有（每边 10 个路径，低于阈值 20）。
+- 规则测试此前有 10 个用例经 `analyze_logs` 走默认的 `False`，没有按服务实际口径验证。现在只有一种口径，所有规则测试都按服务实际使用的口径运行；新增 `test_business_scope.py` 钉住该口径，删除断言"Flag 归因被保留"的用例。
+- 告警的 `dedup_key` 和 `id` 的组成去掉了 Flag 段，规则版本摘要随源码变化。**已有的检测状态库按规则版本校验，升级后需要用新的数据目录重放**（状态库拒绝在规则版本变化后继续使用）。
+- 评分器侧 `validate_no_flag_attribution` 保留，作为输入含 Flag 归因字段时的最后一道拒绝。
+- 未处理：业务规则里的离线采集器文件解析（`iter_log_events`、`honeypot_sources`）只被命令行和测试使用，服务运行时不经过，是否保留取决于是否要部署 worker 采集器。
+
 ## 未发布：修复 observability 夹具把队伍标签当作队伍 ID
 
 只影响测试夹具。

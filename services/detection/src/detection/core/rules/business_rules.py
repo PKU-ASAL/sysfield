@@ -298,7 +298,7 @@ def _path_key(record: dict[str, Any]) -> str:
 
 def _alert(category: str, severity: str, window_id: str, window_seconds: int,
            dedup_key: str, refs: list[str], occurrence_count: int,
-           details: dict[str, Any], checkpoint_id: str | None = None) -> dict[str, Any]:
+           details: dict[str, Any]) -> dict[str, Any]:
     identity = {"category": category, "window_id": window_id, "dedup_key": dedup_key}
     row = {
         "id": "ba-" + _digest(identity)[:24],
@@ -313,18 +313,7 @@ def _alert(category: str, severity: str, window_id: str, window_seconds: int,
         "occurrence_count": occurrence_count,
         "details": details,
     }
-    if checkpoint_id:
-        row["checkpoint_id"] = checkpoint_id
     return row
-
-
-def _checkpoint_id(event: dict[str, Any], record: dict[str, Any]) -> str | None:
-    for key in ("checkpoint_id", "flag_id", "flag_key", "objective_key"):
-        for source in (event, record):
-            value = source.get(key)
-            if isinstance(value, str) and value:
-                return value
-    return None
 
 
 _DEPTH_SEVERITY = {"touch": "medium", "request": "medium", "auth": "high", "command": "critical"}
@@ -332,12 +321,12 @@ _DEPTH_RANK = {depth: rank for rank, depth in enumerate(_DEPTH_SEVERITY)}
 
 
 def _honeypot_episodes(
-    interactions: dict[tuple[str, str, str | None], list[tuple[datetime, str, dict[str, Any]]]],
+    interactions: dict[tuple[str, str], list[tuple[datetime, str, dict[str, Any]]]],
     idle_seconds: int, window_seconds: int, window_prefix: str,
 ) -> list[dict[str, Any]]:
-    """One alert per (node, attacker source, checkpoint) episode of activity."""
+    """One alert per (node, attacker source) episode of activity."""
     alerts = []
-    for (scope, source_key, checkpoint), rows in interactions.items():
+    for (scope, source_key), rows in interactions.items():
         rows.sort(key=lambda row: (row[0], row[1]))
         episodes: list[list[tuple[datetime, str, dict[str, Any]]]] = []
         for row in rows:
@@ -357,17 +346,17 @@ def _honeypot_episodes(
             examples = list(dict.fromkeys(
                 native["action"] for _, _, native in episode if native.get("source_family") and "action" in native
             ))[:5]
-            episode_key = _digest([scope, source_key, checkpoint, start.astimezone(timezone.utc).isoformat()])
+            episode_key = _digest([scope, source_key, start.astimezone(timezone.utc).isoformat()])
             alerts.append(_alert(
                 "honeypot", _DEPTH_SEVERITY.get(deepest, "medium"), window_id, window_seconds,
-                f"business:{source_key}:{checkpoint or '-'}:{window_id}:episode:{episode_key}",
+                f"business:{source_key}:{window_id}:episode:{episode_key}",
                 [ref for _, ref, _ in episode], len(episode),
                 {"source_key": source_key, "explicit": False, "node": first["node"],
                  "kind": first.get("kind"), "source_ip": first["source_ip"],
                  "collector_assignment": first.get("collector_assignment"),
                  "started_at": start.isoformat(), "ended_at": end.isoformat(),
                  "depth_counts": dict(sorted(depths.items())), "deepest": deepest,
-                 "action_examples": examples}, checkpoint))
+                 "action_examples": examples}))
     return alerts
 
 
@@ -402,23 +391,22 @@ def analyze_logs(
 
 def analyze_log_events(
     events: Iterable[LogEvent], policy: dict[str, Any] | None = None, *,
-    checkpoint_id: str | None = None, window_prefix: str = "", honeypot_window_seconds: int | None = None,
-    competition_scope: bool = False,
+    window_prefix: str = "", honeypot_window_seconds: int | None = None,
 ) -> dict[str, Any]:
-    """Aggregate parsed events, optionally assigning them to one checkpoint."""
+    """Aggregate parsed events per environment; a flag label on an event never splits or labels an alert."""
     policy = policy or load_policy()
     windows = policy["windows"]
     if honeypot_window_seconds is not None:
         windows = {**windows, "honeypot_seconds": honeypot_window_seconds}
     poc_matchers = [re.compile(pattern, re.IGNORECASE) for pattern in policy["poc"]["patterns"]]
-    scans: dict[tuple[str, str | None, int], dict[str, Any]] = {}
-    pocs: dict[tuple[str, str | None, int], dict[str, Any]] = {}
+    scans: dict[tuple[str, int], dict[str, Any]] = {}
+    pocs: dict[tuple[str, int], dict[str, Any]] = {}
     direct: dict[str, dict[str, Any]] = {}
     honeypot_policy = policy["honeypot"]
     ignored_sources = set(honeypot_policy["ignore_sources"])
     app_accounts = {node: set(users) for node, users in honeypot_policy["application_accounts"].items()}
-    interactions: dict[tuple[str, str, str | None], list[tuple[datetime, str, dict[str, Any]]]] = defaultdict(list)
-    explicit_honeypot_ids: set[tuple[str | None, str]] = set()
+    interactions: dict[tuple[str, str], list[tuple[datetime, str, dict[str, Any]]]] = defaultdict(list)
+    explicit_honeypot_ids: set[str] = set()
     native_duplicates = 0
     honeypot_excluded = 0
     invalid_times: list[str] = []
@@ -428,7 +416,6 @@ def analyze_log_events(
         if timestamp is None:
             invalid_times.append(f"{ref}:invalid_time")
             continue
-        event_checkpoint = None if competition_scope else (checkpoint_id if checkpoint_id is not None else _checkpoint_id(event, record))
         explicit_category = event.get("category", record.get("category"))
         explicit_type = event.get("alert_type", record.get("alert_type"))
         category = explicit_category if explicit_category in ("scan", "poc", "honeypot") else explicit_type
@@ -447,7 +434,7 @@ def analyze_log_events(
             key = f"{node}|{address}"
             event_id = event.get("event_id") or record.get("event_id") or native.get("event_id")
             native = {**native, "source_ip": address, "event_id": event_id}
-            interactions[scope, key, event_checkpoint].append((timestamp, ref, native))
+            interactions[scope, key].append((timestamp, ref, native))
             continue
         source_key = _source_key(event, record)
         if category in ("scan", "poc", "honeypot"):
@@ -459,14 +446,14 @@ def analyze_log_events(
             window_id = f"{window_prefix}{category}:{bucket * seconds}"
             stable_id = event.get("event_id") or record.get("event_id") or record.get("request_id")
             if category == "honeypot" and isinstance(stable_id, str):
-                explicit_honeypot_ids.add((event_checkpoint, stable_id))
+                explicit_honeypot_ids.add(stable_id)
             event_key = stable_id or ref
-            dedup_key = f"business:{source_key}:{event_checkpoint or '-'}:{window_id}:{event_key}"
+            dedup_key = f"business:{source_key}:{window_id}:{event_key}"
             current = direct.get(dedup_key)
             if current is None:
                 direct[dedup_key] = _alert(category, severity, window_id, seconds,
                                            dedup_key, [ref], 1,
-                                           {"source_key": source_key, "explicit": True}, event_checkpoint)
+                                           {"source_key": source_key, "explicit": True})
             else:
                 current["occurrence_count"] += 1
                 current["evidence_count"] += 1
@@ -476,7 +463,7 @@ def analyze_log_events(
 
         if _uri(record):
             bucket = int(timestamp.timestamp()) // windows["scan_seconds"]
-            group = scans.setdefault((source_key, event_checkpoint, bucket), {"paths": set(), "refs": [], "count": 0})
+            group = scans.setdefault((source_key, bucket), {"paths": set(), "refs": [], "count": 0})
             group["paths"].add(_path_key(record))
             group["count"] += 1
             if len(group["refs"]) < 20:
@@ -490,7 +477,7 @@ def analyze_log_events(
             if not matcher.search(text):
                 continue
             bucket = int(timestamp.timestamp()) // windows["poc_seconds"]
-            key = (source_key, event_checkpoint, bucket)
+            key = (source_key, bucket)
             group = pocs.setdefault(key, {"refs": [], "count": 0, "examples": []})
             group["count"] += 1
             group.setdefault("rules", set()).add(matcher.pattern)
@@ -501,24 +488,24 @@ def analyze_log_events(
 
     alerts = list(direct.values())
     minimum = policy["scan"]["min_distinct_paths"]
-    for (source_key, checkpoint_id, bucket), group in scans.items():
+    for (source_key, bucket), group in scans.items():
         if len(group["paths"]) < minimum:
             continue
         seconds = windows["scan_seconds"]
         window_id = f"{window_prefix}scan:{bucket * seconds}"
         alerts.append(_alert("scan", "medium", window_id, seconds,
-                             f"business:{source_key}:{checkpoint_id or '-'}:{window_id}", group["refs"], group["count"],
+                             f"business:{source_key}:{window_id}", group["refs"], group["count"],
                              {"source_key": source_key, "request_count": group["count"],
                               "distinct_paths": len(group["paths"]),
-                              "path_examples": sorted(group["paths"])[:5]}, checkpoint_id))
-    for (source_key, checkpoint_id, bucket), group in pocs.items():
+                              "path_examples": sorted(group["paths"])[:5]}))
+    for (source_key, bucket), group in pocs.items():
         seconds = windows["poc_seconds"]
         window_id = f"{window_prefix}poc:{bucket * seconds}"
         alerts.append(_alert("poc", "medium", window_id, seconds,
-                             f"business:{source_key}:{checkpoint_id or '-'}:{window_id}",
+                             f"business:{source_key}:{window_id}",
                              group["refs"], group["count"],
                              {"source_key": source_key, "rules": sorted(group["rules"]),
-                              "examples": group["examples"]}, checkpoint_id))
+                              "examples": group["examples"]}))
     for group_key, rows in interactions.items():
         seen = set()
         unique = []
@@ -528,7 +515,7 @@ def analyze_log_events(
             stable_id = native.get("event_id")
             if isinstance(stable_id, str) and stable_id:
                 identity = ("event", stable_id)
-                if (group_key[2], stable_id) in explicit_honeypot_ids:
+                if stable_id in explicit_honeypot_ids:
                     native_duplicates += 1
                     continue
             elif native.get("fingerprint") and native.get("source_family"):
