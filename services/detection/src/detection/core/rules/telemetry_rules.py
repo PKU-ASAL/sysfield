@@ -55,6 +55,8 @@ def load_policy(path: Path = POLICY) -> dict[str, Any]:
     windows = policy.get("command_windows", {})
     if not isinstance(windows.get("window_seconds"), int) or windows["window_seconds"] <= 0:
         raise ValueError("invalid command window policy")
+    if windows["window_seconds"] != network["scoring_window_seconds"]:
+        raise ValueError("command and network scoring windows must have the same length")
     rules = policy.get("command_rules")
     if not isinstance(rules, dict) or not rules:
         raise ValueError("command_rules must be non-empty")
@@ -180,6 +182,36 @@ def _alert(rule_id: str, severity: str, window_id: str, window_seconds: int,
     }
 
 
+def network_fanout_alert(policy: dict[str, Any], container: str, start: int, count: int, refs: list[str],
+                         binaries: Iterable[str], distinct: int, targets: int) -> dict[str, Any] | None:
+    """The alert for one container's connections in one scoring window, or None below every threshold."""
+    network = policy["network_fanout"]
+    severity = None
+    for threshold in network["distinct_target_ports"]:
+        if distinct >= threshold["min"]:
+            severity = threshold["severity"]
+    if severity is None:
+        return None
+    window_id = f"network_fanout:{start}"
+    return _alert("network_fanout", severity, window_id, network["scoring_window_seconds"],
+                  f"telemetry:network_fanout:{container}:{window_id}", refs, count,
+                  {"container_id": container, "connect_count": count,
+                   "detection_window_seconds": network["window_seconds"],
+                   "max_distinct_target_ports_10s": distinct,
+                   "distinct_target_ports": distinct,
+                   "distinct_targets": targets,
+                   "binaries": sorted(binaries)})
+
+
+def command_alert(policy: dict[str, Any], rule_id: str, container: str, start: int, refs: list[str],
+                  count: int, examples: list[str]) -> dict[str, Any]:
+    window_id = f"{rule_id}:{start}"
+    return _alert(rule_id, policy["command_rules"][rule_id]["severity"], window_id,
+                  policy["command_windows"]["window_seconds"],
+                  f"telemetry:{rule_id}:{container}:{window_id}", refs, count,
+                  {"container_id": container, "examples": examples, "rule_matches": count})
+
+
 def analyze_events(
     paths: list[Path], policy: dict[str, Any] | None = None, *,
     event_filter: Callable[[dict[str, Any], datetime], bool] | None = None,
@@ -267,30 +299,14 @@ def analyze_records(
     for (container, bucket), group in network_groups.items():
         peak_subwindow = max(group["subwindows"].values(),
                              key=lambda item: len(item["target_ports"]))
-        distinct = len(peak_subwindow["target_ports"])
-        severity = None
-        for threshold in policy["network_fanout"]["distinct_target_ports"]:
-            if distinct >= threshold["min"]:
-                severity = threshold["severity"]
-        if severity is None:
-            continue
-        start = bucket * network_scoring_window
-        window_id = f"network_fanout:{start}"
-        alerts.append(_alert("network_fanout", severity, window_id, network_scoring_window,
-                             f"telemetry:network_fanout:{container}:{window_id}", group["refs"], group["count"],
-                             {"container_id": container, "connect_count": group["count"],
-                              "detection_window_seconds": network_window,
-                              "max_distinct_target_ports_10s": distinct,
-                              "distinct_target_ports": distinct,
-                              "distinct_targets": len(peak_subwindow["targets"]),
-                              "binaries": sorted(group["binaries"])}))
+        alert = network_fanout_alert(policy, container, bucket * network_scoring_window, group["count"],
+                                     group["refs"], group["binaries"], len(peak_subwindow["target_ports"]),
+                                     len(peak_subwindow["targets"]))
+        if alert:
+            alerts.append(alert)
     for (rule_id, container, bucket), group in command_groups.items():
-        start = bucket * command_window
-        window_id = f"{rule_id}:{start}"
-        alerts.append(_alert(rule_id, group["severity"], window_id, command_window,
-                             f"telemetry:{rule_id}:{container}:{window_id}", group["refs"], group["occurrence_count"],
-                             {"container_id": container, "examples": group["examples"],
-                              "rule_matches": group["occurrence_count"]}))
+        alerts.append(command_alert(policy, rule_id, container, bucket * command_window,
+                                    group["refs"], group["occurrence_count"], group["examples"]))
     alerts.sort(key=lambda item: (item["window_id"], item["rule_id"], item["id"]))
     rule_counts = defaultdict(int)
     for alert in alerts:
