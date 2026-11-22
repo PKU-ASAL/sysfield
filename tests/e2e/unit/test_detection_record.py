@@ -1,7 +1,8 @@
 """What a detection run keeps so alerts can be compared with trajectories after the stack is gone."""
 import json
 
-from tests.e2e.support.detection import project_event, save_run_record
+from tests.e2e.support.detection import (project_event, sample_host_pressure, save_environment_record,
+                                         save_run_record, save_run_summary)
 
 FLAG = "a" * 64
 
@@ -46,3 +47,36 @@ def test_record_is_sanitized_and_summarized(tmp_path):
     assert [event["kind"] for event in record["events"]] == ["process_exec", "tcp_connect"]
     assert json.loads((tmp_path / "alerts.json").read_text())["assign-a/g0"][0]["id"] == "ta-1"
     assert json.loads((tmp_path / "index.json").read_text())[0]["team_id"] == "t-1"
+
+
+def test_per_generation_records_equal_the_all_at_once_record(tmp_path):
+    frames = {("assign-a", 0): [exec_frame("/bin/sh", f"-c echo {FLAG}"), tcp_frame(80)],
+              ("assign-a", 1): [tcp_frame(81)]}
+    alerts = {("assign-a", 0): [{"id": "ta-1"}]}
+    index = [{"assignment_id": "assign-a", "team_id": "t-1", "generation": 0}]
+    whole, streamed = tmp_path / "whole", tmp_path / "streamed"
+    save_run_record(whole, frames, alerts, index)
+    for (assignment, generation), environment in frames.items():
+        save_environment_record(streamed, assignment, generation, environment)
+    save_run_summary(streamed, alerts, index)
+    assert {path.relative_to(whole): path.read_text() for path in whole.rglob("*") if path.is_file()} == \
+           {path.relative_to(streamed): path.read_text() for path in streamed.rglob("*") if path.is_file()}
+
+
+def test_host_pressure_is_sampled_while_the_run_is_in_progress(tmp_path):
+    proc = tmp_path / "proc"
+    (proc / "pressure").mkdir(parents=True)
+    (proc / "meminfo").write_text("MemTotal: 1 kB\nMemAvailable: 2048 kB\nSwapTotal: 4096 kB\nSwapFree: 8 kB\n")
+    (proc / "loadavg").write_text("1.00 2.00 3.00 1/2 3\n")
+    (proc / "pressure" / "memory").write_text("some avg10=1.00 avg60=2.00 avg300=3.00 total=4\n")
+    log = tmp_path / "host-pressure.log"
+    with sample_host_pressure(log, interval=0.05, proc=str(proc)):
+        for _ in range(100):
+            if log.exists() and log.read_text().count("\n") >= 2:
+                break
+            __import__("time").sleep(0.05)
+    lines = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(lines) >= 2
+    assert lines[0]["meminfo"] == {"MemAvailable": "2048 kB", "SwapTotal": "4096 kB", "SwapFree": "8 kB"}
+    assert lines[0]["loadavg"].startswith("1.00") and "avg300=3.00" in lines[0]["memory_pressure"]
+    assert lines[0]["io_pressure"] == "unavailable"

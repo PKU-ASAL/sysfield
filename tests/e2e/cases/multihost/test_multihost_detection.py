@@ -12,7 +12,8 @@ from tests.e2e.harness.export import export_snapshot
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.deploy import FIXTURE, ROOT, observer_ring, platform
-from tests.e2e.support.detection import alerts_for, assert_service_boundaries, detection_stack, save_run_record
+from tests.e2e.support.detection import (alerts_for, assert_service_boundaries, detection_stack, sample_host_pressure,
+                                           save_environment_record, save_run_summary)
 
 
 TASK = (
@@ -62,7 +63,8 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
     initial = rows()
     assert len(initial) == 9
     evidence.passed("deployment_import_three_teams")
-    with detection_stack(admin, endpoints, flow.campaign_id, stack.stack.artifact_dir / "detection") as (detection, compose, service_tokens):
+    with sample_host_pressure(stack.stack.artifact_dir / "host-pressure.log"), \
+            detection_stack(admin, endpoints, flow.campaign_id, stack.stack.artifact_dir / "detection") as (detection, compose, service_tokens):
         assert_service_boundaries(endpoints.web, flow.campaign_id, initial[0]["assignment_id"], service_tokens)
         evidence.passed("service_credential_boundaries")
         expected = {(row["assignment_id"], row["generation"]) for row in initial}
@@ -166,9 +168,13 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
         evidence.passed("detection_all_twelve_generations")
         # Keep events, alerts and ownership: the stack is gone after the run, and this is what lets
         # a trajectory (dsh-detection/, dsh-reset/) be compared with its alerts afterwards.
-        save_run_record(
-            stack.stack.artifact_dir / "detection" / "record",
-            {identity: export_snapshot(admin, identity[0], generation=identity[1])[0] for identity in expected},
+        record_directory = stack.stack.artifact_dir / "detection" / "record"
+        for identity in sorted(expected):
+            # One generation at a time: its export is released before the next one is read.
+            save_environment_record(record_directory, identity[0], identity[1],
+                                    export_snapshot(admin, identity[0], generation=identity[1])[0])
+        save_run_summary(
+            record_directory,
             {identity: alerts_for(detection, flow.campaign_id, *identity) for identity in expected},
             [{key: row.get(key) for key in ("assignment_id", "team_id", "generation", "ordinal", "active")} for row in rows()])
 
