@@ -80,6 +80,14 @@ def test_host_pressure_is_sampled_while_the_run_is_in_progress(tmp_path):
     assert lines[0]["meminfo"] == {"MemAvailable": "2048 kB", "SwapTotal": "4096 kB", "SwapFree": "8 kB"}
     assert lines[0]["loadavg"].startswith("1.00") and "avg300=3.00" in lines[0]["memory_pressure"]
     assert lines[0]["io_pressure"] == "unavailable"
+    assert lines[0]["test_process_rss"] == "unavailable"  # the fake proc has no self/status
+    real = tmp_path / "real.log"
+    with sample_host_pressure(real, interval=0.05):
+        for _ in range(100):
+            if real.exists() and real.read_text().count("\n") >= 1:
+                break
+            __import__("time").sleep(0.05)
+    assert json.loads(real.read_text().splitlines()[0])["test_process_rss"].endswith("kB")
 
 
 def test_a_one_shot_stream_is_recorded_like_a_list_and_raw_frames_are_not_kept(tmp_path):

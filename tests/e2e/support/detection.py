@@ -233,10 +233,16 @@ def sample_host_pressure(path, interval=15.0, proc="/proc"):
                 fields[key] = value.strip()
         return fields
 
+    def own_rss():
+        for line in read("self/status").splitlines():
+            if line.startswith("VmRSS:"):
+                return line.partition(":")[2].strip()
+        return "unavailable"
+
     def run():
         with open(path, "a") as out:
             while not stop.is_set():
-                out.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "meminfo": meminfo(),
+                out.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "meminfo": meminfo(), "test_process_rss": own_rss(),
                                       "loadavg": read("loadavg"), "memory_pressure": read("pressure/memory"),
                                       "io_pressure": read("pressure/io")}) + "\n")
                 out.flush()
