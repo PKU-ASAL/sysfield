@@ -28,7 +28,13 @@ class Platform:
         aid = path.split("/")[3]
         self.exports.append((aid, query["generation"]))
         page = self.export.get((aid, query["generation"]), complete_page())
-        return iter(page(len(self.exports)) if callable(page) else page)
+        page = page(len(self.exports)) if callable(page) else page
+        if isinstance(page, Exception):
+            def failing():
+                raise page
+                yield
+            return failing()
+        return iter(page)
 
 
 def complete_page(events=(), cursor="tail"):
@@ -174,3 +180,79 @@ def test_missing_retired_field_is_treated_as_not_retired(tmp_path):
     bare = {"campaign_id": "c", "assignment_id": "a", "generation": 0}
     run(Platform([bare], {"a": [{**RUNNING, "released": True}]}), store)
     assert states(store) == {("a", 0): ("active", None)}
+
+
+def not_captured():
+    """What the gateway answers while the archive holds nothing for a topology (ErrNotCaptured)."""
+    return HTTPError("u", 404, "archive unavailable", {}, None)
+
+
+def test_a_listed_generation_that_was_never_captured_is_pending_not_an_error(tmp_path):
+    """The catalog lists every environment's generation 0 from creation, deployed or not."""
+    store = store_at(tmp_path / "db")
+    platform = Platform([environment("never-started")], {"never-started": [RUNNING]},
+                        {("never-started", 0): not_captured()})
+    run(platform, store)
+    assert states(store) == {("never-started", 0): ("pending", None)}
+    assert store.checkpoint(scope("never-started")) is None
+
+
+def test_it_is_asked_again_every_round_and_becomes_active_once_something_is_captured(tmp_path):
+    store = store_at(tmp_path / "db")
+    platform = Platform([environment("a")], {"a": [RUNNING]},
+                        {("a", 0): lambda call: not_captured() if call == 1 else complete_page([event(1)])})
+    run(platform, store)
+    assert states(store) == {("a", 0): ("pending", None)}
+    run(platform, store)
+    assert states(store) == {("a", 0): ("active", None)}
+    assert len(store.query(scope("a"))["alerts"]) == 1
+
+
+def test_a_404_after_data_was_read_is_an_error_because_the_archive_vanished(tmp_path):
+    store = store_at(tmp_path / "db")
+    platform = Platform([environment("a")], {"a": [RUNNING]},
+                        {("a", 0): lambda call: complete_page([event(1)]) if call == 1 else not_captured()})
+    run(platform, store)
+    run(platform, store)
+    assert states(store) == {("a", 0): ("active", "not_found")}
+    assert store.checkpoint(scope("a")) == "tail"
+    assert len(store.query(scope("a"))["alerts"]) == 1
+
+
+@pytest.mark.parametrize("failure,code", [
+    (HTTPError("u", 403, "x", {}, None), "forbidden"),
+    (HTTPError("u", 409, "x", {}, None), "rejected"),
+    (HTTPError("u", 503, "x", {}, None), "unavailable"),
+    (URLError("refused"), "unreachable"),
+])
+def test_only_not_found_means_not_captured_other_failures_stay_errors(tmp_path, failure, code):
+    store = store_at(tmp_path / "db")
+    run(Platform([environment("a")], {"a": [RUNNING]}, {("a", 0): failure}), store)
+    # No data was ever read, so there is no lifecycle state to report beyond "unknown".
+    assert states(store)[("a", 0)] == ("unknown", code)
+
+
+def test_business_logs_are_not_read_for_a_generation_that_was_never_captured(tmp_path):
+    store = store_at(tmp_path / "db")
+    seen = []
+    platform = Platform([environment("a")], {"a": [RUNNING]}, {("a", 0): not_captured()})
+    run(platform, store, business=seen.append)
+    assert seen == [] and states(store) == {("a", 0): ("pending", None)}
+
+
+def test_business_logs_are_read_once_the_generation_has_been_captured(tmp_path):
+    store = store_at(tmp_path / "db")
+    seen = []
+    run(Platform([environment("a")], {"a": [RUNNING]}, {("a", 0): complete_page([event(1)])}), store, business=seen.append)
+    assert len(seen) == 1
+
+
+def test_mixed_environments_only_the_started_ones_have_data_and_nothing_is_an_error(tmp_path):
+    store = store_at(tmp_path / "db")
+    environments = [environment(f"e{i}") for i in range(5)]
+    catalog = {f"e{i}": [RUNNING] for i in range(5)}
+    export = {(f"e{i}", 0): (complete_page([event(i)]) if i < 2 else not_captured()) for i in range(5)}
+    run(Platform(environments, catalog, export), store)
+    result = states(store)
+    assert sorted(v[0] for v in result.values()) == ["active", "active", "pending", "pending", "pending"]
+    assert all(error is None for _, error in result.values())

@@ -36,9 +36,13 @@ def generation_catalog(rows, assignment, newest):
 def sync(platform, store, campaign, stop, pages_per_source=8, business=None):
     """One discovery round.
 
-    Only generations the trusted catalog lists are read. A generation it does not
-    list is ``pending`` (nothing deployed, not an error). A released generation
-    whose end (catalog ``ended_at`` or a retired environment) was observed before the poll is ``sealed`` after one complete
+    Only generations the trusted catalog lists are read. ``pending`` means nothing has been
+    captured yet and is never an error: either the catalog does not list the generation, or
+    it lists it (the platform creates generation 0 with every environment, deployed or not)
+    but the gateway answers 404 because the archive holds nothing for it and no data was read
+    before. A pending generation is asked again every round. A 404 after data was read is an
+    error: the archive vanished. A released generation whose end (catalog ``ended_at`` or a
+    retired environment) was observed before the poll is ``sealed`` after one complete
     checkpoint and is not read again: its history stays queryable.
     """
     cursor = ""
@@ -59,9 +63,9 @@ def sync(platform, store, campaign, stop, pages_per_source=8, business=None):
                     if entry is None:
                         store.mark_pending(scope)
                         continue
-                    if business:
-                        business(scope)
                     if store.state(scope) == "sealed":
+                        if business:
+                            business(scope)
                         continue
                     # A retired environment (admin archive, scenario retirement) has ended even though the
                     # generation catalog only writes ended_at on reset. Release is still required to seal.
@@ -77,8 +81,15 @@ def sync(platform, store, campaign, stop, pages_per_source=8, business=None):
                                 query["cursor"] = checkpoint
                             if consume_frames(store, scope, platform.frames(path + "/export", **query), ended=ended, final=final):
                                 break
+                    except HTTPError as exc:
+                        if exc.code == 404 and store.checkpoint(scope) is None:
+                            store.mark_pending(scope)
+                            continue
+                        store.failed(scope, classify(exc))
                     except (OSError, ValueError, KeyError, TypeError) as exc:
                         store.failed(scope, classify(exc))
+                    if business:
+                        business(scope)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 store.failed(current, classify(exc))
         following = page.get("next")
