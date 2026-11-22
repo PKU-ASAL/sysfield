@@ -12,7 +12,7 @@ from tests.e2e.harness.export import export_snapshot
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.deploy import FIXTURE, ROOT, observer_ring, platform
-from tests.e2e.support.detection import alerts_for, detection_stack, save_run_record
+from tests.e2e.support.detection import alerts_for, assert_service_boundaries, detection_stack, save_run_record
 
 
 TASK = (
@@ -62,7 +62,9 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
     initial = rows()
     assert len(initial) == 9
     evidence.passed("deployment_import_three_teams")
-    with detection_stack(admin, endpoints, flow.campaign_id, stack.stack.artifact_dir / "detection") as (detection, compose):
+    with detection_stack(admin, endpoints, flow.campaign_id, stack.stack.artifact_dir / "detection") as (detection, compose, service_tokens):
+        assert_service_boundaries(endpoints.web, flow.campaign_id, initial[0]["assignment_id"], service_tokens)
+        evidence.passed("service_credential_boundaries")
         expected = {(row["assignment_id"], row["generation"]) for row in initial}
         def source_rows():
             rows = detection.get("/v1/sources")["sources"]

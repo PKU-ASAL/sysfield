@@ -66,7 +66,9 @@
 目录：`tests/e2e/cases/multihost/`。
 
 `make e2e-multihost-detection` 在相同 deploy lab 上运行三队三题真实 dsh，
-每队重置一道题并重新解题，启动独立 Docker detection 与周期 B 榜发布，
+每队重置一道题并重新解题，启动独立 Docker detection 与常驻评分服务（`BSCORE_MODE=publish`，只带检测和评分两张按画像签发的服务凭据，不使用管理员 session），
+并在真实平台上核对授权矩阵：评分凭据能读 B 榜目标、快照和 runtime 服务视图（不含 worker、拓扑和重置信息），检测凭据读这些都是 403，评分凭据读不了其他比赛，检测凭据不能发布。
+
 核对十二个环境代次的告警、A/B 分数、服务重启、历史归档及 worker 清理。
 仅支持 dsh，使用同一模型配置；另构建 `deploy/detection/Dockerfile` 镜像。
 三队同时开始解题（线程并发），任一队失败时立刻把平台数据库、两台 worker 各自的拓扑状态和

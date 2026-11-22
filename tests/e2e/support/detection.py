@@ -16,24 +16,63 @@ from tests.e2e.harness.wait import wait_until
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def credential(admin, campaign, service, scope):
+# The service profiles of docs/ongoing/service-identity.md: one identity per workload.
+DETECTION_PROFILE = ("detection", ["analysis:observations:read"])
+SCORER_PROFILE = ("scorer", ["scoring:read", "scoring:adjustment:write"])
+
+
+def credential(admin, campaign, profile):
+    service, scopes = profile
     return admin.post("/v1/credentials", {"name": service, "service": service, "campaign_id": campaign,
-        "scopes": [scope], "expires_at": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()})["token"]
+        "scopes": scopes, "expires_at": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()})["token"]
+
+
+def status(base, path, token, method="GET"):
+    """HTTP status of one authenticated request, without raising on 4xx."""
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+    request = Request(base + path, method=method, headers={"Authorization": "Bearer " + token})
+    try:
+        with urlopen(request, timeout=30) as response:
+            return response.status, response.read()
+    except HTTPError as error:
+        return error.code, error.read()
+
+
+def assert_service_boundaries(base, campaign, assignment, tokens):
+    """What each service credential may read on the real platform (the authorization matrix, end to end)."""
+    scorer, detection = tokens["scorer-platform-token"], tokens["detection-platform-token"]
+    targets = f"/v1/campaigns/{campaign}/b-score/targets?limit=1"
+    snapshot = f"/v1/b-score/snapshot?campaign_id={campaign}&limit=1"
+    runtime = f"/v1/assignments/{assignment}/runtime"
+    for path in (targets, snapshot, runtime):
+        code, _ = status(base, path, scorer)
+        assert code == 200, f"scoring:read must read {path}, got {code}"
+        code, _ = status(base, path, detection)
+        assert code == 403, f"an analysis-only credential must not read {path}, got {code}"
+    code, body = status(base, runtime, scorer)
+    view = json.loads(body)
+    assert view["assignment_id"] == assignment and view["generations"], view
+    assert all(isinstance(item.get("has_runtime"), bool) for item in view["generations"]), view
+    leaked = {"worker", "topology", "operation", "placed_at"} & {key for item in view["generations"] for key in item}
+    assert not leaked and "reset" not in view, f"the service view must not expose {sorted(leaked)}"
+    code, _ = status(base, "/v1/campaigns/e2e-other-campaign/b-score/targets?limit=1", scorer)
+    assert code == 403, f"scoring:read is bound to its own campaign, got {code}"
+    code, _ = status(base, "/v1/scoring-adjustments", detection, method="POST")
+    assert code in (400, 401, 403), f"an analysis-only credential must not publish, got {code}"
 
 
 @contextmanager
 def detection_stack(admin, endpoints, campaign, diagnostics):
-    publisher = "e2e-detection-" + secrets.token_hex(5)
-    admin.post(f"/v1/campaigns/{campaign}/b-score/config", {"publisher": publisher,
+    admin.post(f"/v1/campaigns/{campaign}/b-score/config", {"publisher": SCORER_PROFILE[0],
         "accept_until": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()})
     with tempfile.TemporaryDirectory(prefix="sysfield-detection-secrets-") as raw:
         directory = Path(raw)
         directory.chmod(0o750)
         query_token = secrets.token_hex(32)
-        tokens = {"analysis": credential(admin, campaign, "e2e-detection", "analysis:observations:read"),
-                  "publisher": credential(admin, campaign, publisher, "scoring:adjustment:write"),
-                  "query": query_token, "cursor": secrets.token_hex(32),
-                  "admin-session": next(cookie.value for cookie in admin.transport.cookie_jar() if cookie.name == "sysfield_session")}
+        tokens = {"detection-platform-token": credential(admin, campaign, DETECTION_PROFILE),
+                  "scorer-platform-token": credential(admin, campaign, SCORER_PROFILE),
+                  "detection-api-token": query_token, "detection-cursor-key": secrets.token_hex(32)}
         for name, token in tokens.items():
             path = directory / name
             path.write_text(token)
@@ -46,13 +85,13 @@ def detection_stack(admin, endpoints, campaign, diagnostics):
             "DETECTION_PLATFORM_URL": endpoints.web.replace("127.0.0.1", "host.docker.internal"),
             "DETECTION_GATEWAY_URL": endpoints.web.replace("127.0.0.1", "host.docker.internal"),
             "DETECTION_SECRET_DIR": raw, "DETECTION_HOST_PORT": str(port),
-            "DETECTION_INTERVAL": "2", "BSCORE_INTERVAL": "3"}
+            "DETECTION_INTERVAL": "2", "BSCORE_INTERVAL": "3", "BSCORE_MODE": "publish"}
         command = ["docker", "compose", "-p", project, "-f", str(ROOT / "deploy/detection/compose.yaml"), "--profile", "scoring"]
         def compose(*args):
             return subprocess.run([*command, *args], env=environment, cwd=ROOT,
                                   capture_output=True, text=True, timeout=600, check=True)
         diagnostics.mkdir(parents=True, exist_ok=True)
-        client = Client(f"http://127.0.0.1:{port}", {"Authorization": "Bearer " + query_token})
+        client = Client(f"http://127.0.0.1:{port}", query_token)
         try:
             compose("build", "detection")
             compose("up", "-d", "--pull", "never")
@@ -62,7 +101,7 @@ def detection_stack(admin, endpoints, campaign, diagnostics):
                 except OSError:
                     return None
             wait_until("detection container", ready, timeout=90, interval=2)
-            yield client, compose
+            yield client, compose, tokens
         finally:
             try:
                 (diagnostics / "services.log").write_text(sanitize(compose("logs", "--no-color").stdout))
