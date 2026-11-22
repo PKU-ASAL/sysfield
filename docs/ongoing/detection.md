@@ -40,3 +40,32 @@ HTTP 读取告警并发布现有 B 榜调整。告警服务与比赛资源生命
   2. 给 `/runtime` 开放只读的分析范围，评分器就不再需要管理员 session，session 过期问题随之消失。这是平台接口改动，需要先评估 `analysis:observations:read` 能否承载。
   3. 无论哪种，评分器的凭据都要在轮换时有明确流程，并把"本轮读取失败"变成可告警的信号。
 - **不在范围**：按 Flag 结算。契约已经明确按赛题级结算，这不是疏漏。
+
+## 业务日志链路（方案 B）
+
+业务扣分（扫描、POC、蜜罐）需要规范化的业务事件作为输入，目前没有进程生产它们，业务链路在生产里没有输入；
+E2E 只覆盖行为类告警。已查实的现状：
+
+- 仓库里有三套采集或导出，布局互不相同，没有一套产出检测服务读的 `<根>/<比赛>/<Assignment>/<代>/*.jsonl`：
+  L3 常驻采集器 `scripts/export_l3_app_logs.py`（在 Docker 宿主机上跑，直连平台数据库，场景名写死为
+  `L3-manufacturing-prod-v2`，当前仓库里没有这个场景），解析器假定的外部 L5 常驻采集器（代码不在本仓库），
+  以及 `export_l3_forensics`、`export_l5_forensics` 两个一次性取证导出。
+- 解析器里写死的场景名已过期：`SCENARIOS` 里是 `L5-port-customs`，现在叫 `L5-port-customs-backup`；
+  列了 `honeypot-core`，`L5-manufacturing-prod` 的 HCL 节点资源里没找到它。
+- 采集器假设单机，生产是控制节点加 `worker-01`、`worker-02`，容器在 worker 上。
+- 平台只读 `contestant_view`、`contestant_entry_nodes`、`contestant_observation` 几个元数据键，其他键不校验，
+  所以赛题可以新增声明键而不改 Go，校验放在 `scripts/scenario_preflight.py`。
+
+设计原则：规则层纯函数只认规范化事件；赛题声明要采什么，而不是代码写死；采集发生在容器所在的 worker；
+每个 (Assignment, 代次) 一份只追加、带稳定 `event_id` 的规范化记录；检测服务始终只是消费者。
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| 1 | 原生格式解析从 `core/rules` 移到 `adapter/collector`，清死导入，加分层守卫，不改行为 | 已完成 |
+| 2 | 赛题声明键 `business_logs`（节点、路径、解析器），`scenario_preflight` 校验；解析器不再读写死的场景表；提供把一个采集目录转成规范化 JSONL 的命令行转换器 | 待排期，先决定首批场景，以及外部 L5 采集器是否仍在运行、由谁维护 |
+| 3 | worker 上的采集器及其到检测服务的传输 | 需要单独的设计文档 |
+
+阶段 3 的传输有两个方向：复用 gateway 按 Assignment 和代次逐页重新授权的导出通道（符合"每个导出块都要重新
+授权"，业务日志含攻击流量，授权不能放松，但要改 Go 的 worker reader、gateway 和 OpenAPI），或由 worker
+主动推送到检测服务（改动小，但要新增一套认证并绕开现有授权模型）。倾向前者，阶段 3 开始前再定。
+L3 常驻采集器（单机、直连数据库、场景名已失效）是否在方案 B 中退役，也待定。

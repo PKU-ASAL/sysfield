@@ -1,5 +1,16 @@
 # 重要变化
 
+## 未发布：业务日志的原生格式解析移出核心层
+
+只影响 `services/detection` 的代码布局，行为不变，不改平台接口和数据库。
+
+- 业务规则 `core/rules/business_rules.py` 里混着两种东西：对规范化事件的纯聚合，以及读采集器文件的代码（遍历目录、读 gz、各蜜罐的原生格式解析、命令行）。现在拆开：核心层只剩聚合，原生格式解析（`honeypot_sources`）、目录和文件读取、`analyze_logs`、`iter_log_events` 和命令行移到 `adapter/collector/`。
+- `source_ip` 是纯函数，放进 `core/events.py`，聚合逻辑和解析器共用。`_time` 改为公开名 `event_time`，适配层不再跨包导入私有名。
+- 清理未使用的导入（`Counter`、`Iterator`、`argparse`、`gzip`、`urlencode`、`urlunsplit`，以及解析器里的 `NATIVE_*` 常量导入）。
+- 新增 `tests/test_layering.py`：核心层不能依赖适配层和编排层，也不能遍历目录。该守卫对拆分前的 `business_rules.py` 会失败（它用了 `glob` 和 `rglob`）。
+- 命令行入口改为 `python -m detection.adapter.collector.logs`。
+- 解析器仍按外部 L5 采集器的目录布局工作，里面写死的场景名（`SCENARIOS`）已过期，留待后续阶段改为赛题声明。路线和未决事项见[进行中任务](ongoing/detection.md#业务日志链路方案-b)。
+
 ## 未发布：业务规则只保留赛题级归因，去掉按 Flag 归因的分支
 
 只影响 `services/detection` 的业务规则，不改平台接口和数据库。
