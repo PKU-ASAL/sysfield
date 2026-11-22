@@ -1,4 +1,7 @@
 import { Tabs } from "@base-ui/react/tabs";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { overviewQuery } from "./overview-query";
 import { BScoreView } from "./bscore";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -19,16 +22,24 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ScoreTrend } from "../../components/score-trend";
-import { Blank, Choice, Refresh, ResourceState } from "../../components/page";
+import {
+  Blank,
+  Choice,
+  LinkButton,
+  Refresh,
+  ResourceState,
+} from "../../components/page";
 import { useOptionalCampaign } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 
 export default function ScoreboardView({
   campaignId,
   contestant,
+  trendFirst = false,
 }: {
   campaignId?: string;
   contestant?: boolean;
+  trendFirst?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
   const filter = campaignId ?? params.get("campaign") ?? "";
@@ -68,7 +79,15 @@ export default function ScoreboardView({
           </div>
         </ResourceState>
       )}
-      <Tabs.Root key={`${!!contestant}:${filter}`} defaultValue="a">
+      <Tabs.Root
+        key={`${!!contestant}:${filter}`}
+        defaultValue="a"
+        {...(trendFirst && {
+          value: params.get("board") === "b" ? "b" : "a",
+          onValueChange: (value: string) =>
+            setParams(overviewQuery(params, { board: value })),
+        })}
+      >
         <Tabs.List aria-label="成绩榜单" className="flex gap-1 border-b pb-2">
           <Tabs.Tab
             value="a"
@@ -84,7 +103,11 @@ export default function ScoreboardView({
           </Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="a" className="pt-4">
-          <AScoreContent filter={filter} contestant={!!contestant} />
+          <AScoreContent
+            filter={filter}
+            contestant={!!contestant}
+            trendFirst={trendFirst}
+          />
         </Tabs.Panel>
         <Tabs.Panel value="b" className="pt-4">
           {filter || contestant ? (
@@ -104,11 +127,16 @@ export default function ScoreboardView({
 function AScoreContent({
   filter,
   contestant,
+  trendFirst,
 }: {
   filter: string;
   contestant: boolean;
+  trendFirst: boolean;
 }) {
   const endpoint = contestant ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
+  const [params, setParams] = useSearchParams();
+  const search = trendFirst ? (params.get("q") ?? "") : "";
+  const needle = search.trim().toLocaleLowerCase();
   const query =
     !contestant && filter ? `?campaign_id=${encodeURIComponent(filter)}` : "";
   const snapshot = useResource(
@@ -121,6 +149,33 @@ function AScoreContent({
   const series = (snapshot.data?.series ?? [])
     .filter((s) => !filter || s.campaign_id === filter)
     .map((s) => ({ ...s, name: s.team_name || s.name }));
+  const selected =
+    trendFirst && filtered.find((team) => team.team_id === params.get("team"));
+  const visible = filtered.filter(
+    (team) =>
+      !needle ||
+      [team.team_name || team.name, team.team_id].some((value) =>
+        value?.toLocaleLowerCase().includes(needle),
+      ),
+  );
+  const trendCard = (
+    <Card>
+      <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <CardTitle>得分趋势</CardTitle>
+          <CardDescription>
+            队伍累计得分，悬停或使用方向键查看。
+          </CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <ScoreTrend
+          series={series}
+          selectedTeam={selected ? selected.team_id : undefined}
+        />
+      </CardContent>
+    </Card>
+  );
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -133,6 +188,7 @@ function AScoreContent({
       </div>
       <ResourceState resource={snapshot}>
         <div className="flex min-w-0 flex-col gap-4">
+          {trendFirst && trendCard}
           <Card>
             <CardHeader>
               <CardTitle>A 榜 · Flag 成绩</CardTitle>
@@ -143,8 +199,56 @@ function AScoreContent({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {filtered.length === 0 ? (
-                <Blank title="暂无计分数据" />
+              {trendFirst && (
+                <div className="mb-3 flex flex-wrap items-center gap-3">
+                  <Input
+                    type="search"
+                    aria-label="筛选排名队伍"
+                    placeholder="按队名或队伍 ID 筛选"
+                    className="max-w-64"
+                    value={search}
+                    onChange={(event) =>
+                      setParams(
+                        overviewQuery(params, { q: event.target.value }),
+                        { replace: true, preventScrollReset: true },
+                      )
+                    }
+                  />
+                  {selected && (
+                    <>
+                      <span className="text-sm">
+                        已选 {selected.team_name || selected.name}（
+                        {selected.team_id}）
+                      </span>
+                      {!series.some(
+                        (team) =>
+                          team.team_id === selected.team_id &&
+                          team.points.length > 0,
+                      ) && <span role="status">该队暂无得分记录</span>}
+                      <LinkButton
+                        variant="outline"
+                        to={`?${overviewQuery(params, { view: "progress" })}`}
+                      >
+                        查看该队进度
+                      </LinkButton>
+                      <Button
+                        variant="ghost"
+                        onClick={() =>
+                          setParams(overviewQuery(params, { team: "" }))
+                        }
+                      >
+                        清除选择
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+              {visible.length === 0 ? (
+                <Blank
+                  title={
+                    filtered.length ? "暂无符合条件的队伍" : "暂无计分数据"
+                  }
+                />
               ) : (
                 <Table>
                   <TableHeader>
@@ -157,10 +261,32 @@ function AScoreContent({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filtered.map((s, index) => (
+                    {visible.map((s, index) => (
                       <TableRow key={`${s.campaign_id}:${s.team_id ?? index}`}>
                         <TableCell className="tabular-nums">{s.pos}</TableCell>
-                        <TableCell>{s.team_name || s.name}</TableCell>
+                        <TableCell>
+                          {trendFirst ? (
+                            <Button
+                              variant="ghost"
+                              aria-pressed={
+                                !!selected && selected.team_id === s.team_id
+                              }
+                              onClick={() =>
+                                setParams(
+                                  overviewQuery(params, { team: s.team_id }),
+                                  { preventScrollReset: true },
+                                )
+                              }
+                            >
+                              {s.team_name || s.name}
+                              <span className="text-xs text-muted-foreground">
+                                {s.team_id}
+                              </span>
+                            </Button>
+                          ) : (
+                            s.team_name || s.name
+                          )}
+                        </TableCell>
                         {!filter && (
                           <TableCell>{s.campaign_id || "未关联比赛"}</TableCell>
                         )}
@@ -179,19 +305,7 @@ function AScoreContent({
               )}
             </CardContent>
           </Card>
-          <Card>
-            <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-col gap-1">
-                <CardTitle>得分趋势</CardTitle>
-                <CardDescription>
-                  队伍累计得分，悬停或使用方向键查看。
-                </CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <ScoreTrend series={series} />
-            </CardContent>
-          </Card>
+          {!trendFirst && trendCard}
         </div>
       </ResourceState>
     </div>

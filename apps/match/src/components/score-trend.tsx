@@ -21,6 +21,13 @@ const tickFormat = new Intl.DateTimeFormat("zh-CN", {
   minute: "2-digit",
   hour12: false,
 });
+const datedTickFormat = new Intl.DateTimeFormat("zh-CN", {
+  month: "long",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 const detailFormat = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -30,7 +37,13 @@ const detailFormat = new Intl.DateTimeFormat("zh-CN", {
   hour12: false,
 });
 
-export function ScoreTrend({ series }: { series: ScoreSeries[] }) {
+export function ScoreTrend({
+  series,
+  selectedTeam,
+}: {
+  series: ScoreSeries[];
+  selectedTeam?: string;
+}) {
   const { data, config, lines } = useMemo(() => {
     const lines = series
       .filter((s) => s.points.length > 0)
@@ -42,7 +55,7 @@ export function ScoreTrend({ series }: { series: ScoreSeries[] }) {
         label: lines.some(
           (other) => other.key !== s.key && other.name === s.name,
         )
-          ? `${s.name} · ${s.campaign_id}`
+          ? `${s.name} · ${s.campaign_id}/${s.team_id}`
           : s.name,
         color: `var(--chart-${(index % 5) + 1})`,
       };
@@ -76,6 +89,10 @@ export function ScoreTrend({ series }: { series: ScoreSeries[] }) {
       </Empty>
     );
 
+  const spansDays =
+    new Date(data[0].time * 1000).toDateString() !==
+    new Date(data[data.length - 1].time * 1000).toDateString();
+  const formatter = spansDays ? datedTickFormat : tickFormat;
   return (
     <ChartContainer
       config={config}
@@ -93,10 +110,10 @@ export function ScoreTrend({ series }: { series: ScoreSeries[] }) {
           dataKey="time"
           type="number"
           domain={["dataMin", "dataMax"]}
-          tickFormatter={(t) => tickFormat.format(new Date(t * 1000))}
+          tickFormatter={(time) => formatter.format(new Date(time * 1000))}
           tickLine={false}
           axisLine={false}
-          minTickGap={40}
+          minTickGap={spansDays ? 60 : 40}
         />
         <YAxis
           tick={{ fill: "var(--muted-foreground)" }}
@@ -122,7 +139,10 @@ export function ScoreTrend({ series }: { series: ScoreSeries[] }) {
             dataKey={s.key}
             type="stepAfter"
             stroke={`var(--color-${s.key})`}
-            strokeWidth={2}
+            strokeWidth={selectedTeam === s.team_id ? 4 : 2}
+            strokeOpacity={
+              selectedTeam && selectedTeam !== s.team_id ? 0.25 : 1
+            }
             strokeDasharray={
               index < 5 ? undefined : `${4 + Math.floor(index / 5) * 2} 3`
             }
