@@ -40,7 +40,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-binary build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt dev \
 	bootstrap config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-closed-loop e2e-blue-team-scoring e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-failure-recovery e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-multihost e2e-multihost-failures e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
+	e2e-flow e2e-closed-loop e2e-blue-team-scoring e2e-release-lifecycle e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-failure-recovery e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-multihost e2e-multihost-failures e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
 
 ##@ 快速开始
 help: ## 查看命令；按使用场景分组
@@ -256,6 +256,10 @@ e2e-scenario-release: ## 前置 AND 解锁、统一关闭/开放和真实接入�
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_scenario_release.py -v
 
+e2e-release-lifecycle: ## 释放/重置生命周期：只用测试自有 Alpine 容器，不接解题器（须 ≥2 reconcile worker）
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_release_lifecycle.py -v
+
 e2e-boundaries: ## 可见性/窗口/失败所有权边界：entry-only、admin-only、未开赛、Apply 失败保留所有权
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_boundaries.py -v
@@ -369,7 +373,7 @@ e2e-resource-execution: ## 现代资源执行隔离与 API 重启验收，须显
 
 e2e-admin-environment-control: ## 管理员暂停/恢复/归档真实环境，含撤销接入与保留成绩
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_admin_environment_control.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_admin_environment_control.py -v
 
 e2e-observation-export: ## Loki 不可用时经鉴权代理读取并导出归档
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }

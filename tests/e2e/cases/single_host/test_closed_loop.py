@@ -38,7 +38,7 @@ import pytest
 from tests.e2e.harness.api import APIClient, APIError, HTTPTransport, cookie_opener
 from tests.e2e.harness.assignments import wait_ready
 from tests.e2e.harness.auth import AdminSession, authenticate_team, team_session
-from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
+from tests.e2e.harness.campaign import CompetitionFlow, load_fixture, resolve_bundle
 from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.contestants.reference import ConnectedAccess, ReferenceContestant
 from tests.e2e.harness.export import (
@@ -192,7 +192,7 @@ def test_closed_loop_import_auth_solve_checkpoints_observe_export_archive_and_cl
         # The platform's CSRF origin is the public web URL (SYSFIELD_AUTH_ORIGIN),
         # so the operator entry point targets the web origin, which proxies /v1.
         api_url = endpoints.web
-        l1_bundle = SCENARIO_ROOT / "L1-struts2"
+        l1_bundle = resolve_bundle(SCENARIO_ROOT, "L1-struts2")
         first_revision = import_scenario_via_cli(api_url, l1_bundle, cookie_file)
         second_revision = import_scenario_via_cli(api_url, l1_bundle, cookie_file)
         assert first_revision == second_revision, (

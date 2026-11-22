@@ -1,7 +1,7 @@
 # 比赛定义示例：多队 × 多题，供 `./sysfield campaign up -f campaigns/campaign.example.yaml` 部署。
 #
 # campaign_id / team.id 须符合 ^[a-z0-9][a-z0-9-]{0,62}$（小写字母+数字+连字符）。
-# scenarios 用短名（见 scripts/lib.py 的 SCENARIOS 映射）。
+# scenarios 写赛题目录名（`prod/` 或 `test/` 下，见 campaigns/README.md）。
 # 三个 offset 是相对「现在」的偏移，支持 s/m/h 后缀（-1m = 1 分钟前已开赛）。
 campaign_id: l123
 name: L1-L2-L3 联测
@@ -12,7 +12,7 @@ teams:
     name: Team B
 scenarios:
   - L1-struts2
-  - L2-struts2-records
+  - L2-records-intranet
   - L3-ecommerce
 # 信息披露档位：low（几乎不给提示）/ mid / high（完整题面）
 disclosure: low

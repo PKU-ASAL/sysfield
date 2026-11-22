@@ -150,7 +150,10 @@ def test_offline_backup_restores_scores_identities_observations_and_new_competit
    target._compose('up','--no-start','--no-deps','--build','process-exporter')
    exporter=target._compose('ps','-a','-q','process-exporter',capture_output=True).stdout.strip()
    assert exporter
-   subprocess.run(['docker','cp','-a',str(backup/'process-exporter-state')+'/.',exporter+':/var/lib/process-exporter'],check=True,capture_output=True)
+   # The exporter runs as user 0:0; on Docker 27.5 `cp -a` then fails with
+   # `getent unable to find entry "0:0" in passwd database`. Without -a the copy keeps the
+   # host uid, which is fine because the exporter runs as root and reads it regardless.
+   subprocess.run(['docker','cp',str(backup/'process-exporter-state')+'/.',exporter+':/var/lib/process-exporter'],check=True,capture_output=True)
   target.start();wait_sensor(target)
   for name in protected:
    for relative,digest in original[name].items():

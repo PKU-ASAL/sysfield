@@ -34,7 +34,7 @@ import yaml
 
 from tests.e2e.harness.api import APIClient, APIError
 from tests.e2e.harness.auth import AdminSession, team_session
-from tests.e2e.harness.campaign import CampaignFixture, CompetitionFlow, Team
+from tests.e2e.harness.campaign import CampaignFixture, CompetitionFlow, Team, resolve_bundle
 from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.package import list_assignments, prepare_package
 from tests.e2e.harness.report import Report
@@ -236,7 +236,7 @@ def test_entry_only_hides_non_entry_nodes_and_grants_only_entry_slash32(
     bundle_root.mkdir()
     name = "entry-only-l2"
     _copy_scenario(
-        SCENARIO_ROOT / "L2-records-intranet",
+        resolve_bundle(SCENARIO_ROOT, "L2-records-intranet"),
         bundle_root / name,
         view="entry-only",
         entry_nodes="web",
@@ -293,7 +293,7 @@ def test_admin_only_observation_denies_red_and_blue_but_not_admin(
     bundle_root.mkdir()
     name = "admin-only-l1"
     _copy_scenario(
-        SCENARIO_ROOT / "L1-struts2",
+        resolve_bundle(SCENARIO_ROOT, "L1-struts2"),
         bundle_root / name,
         observation="admin-only",
     )
@@ -347,7 +347,7 @@ def test_committed_campaign_creates_no_runtime_resources(platform, request, tmp_
     bundle_root = tmp_path / "scenarios"
     bundle_root.mkdir()
     name = "committed-l1"
-    _copy_scenario(SCENARIO_ROOT / "L1-struts2", bundle_root / name)
+    _copy_scenario(resolve_bundle(SCENARIO_ROOT, "L1-struts2"), bundle_root / name)
     fixture = _fixture("e2e-committed", [name], [Team("team-a", "Team A")])
     flow = _flow(admin, stack, fixture, bundle_root)
     request.addfinalizer(flow.best_effort_cleanup)
@@ -380,7 +380,7 @@ def test_campaign_past_its_window_cannot_open(platform, request, tmp_path) -> No
     bundle_root = tmp_path / "scenarios"
     bundle_root.mkdir()
     name = "expired-l1"
-    _copy_scenario(SCENARIO_ROOT / "L1-struts2", bundle_root / name)
+    _copy_scenario(resolve_bundle(SCENARIO_ROOT, "L1-struts2"), bundle_root / name)
     # Enrollment itself is gated on the window, so the team must be added while
     # the window is still open; the campaign then expires before it can be
     # opened.
@@ -414,7 +414,7 @@ def test_open_campaign_before_its_window_hands_out_no_credentials(
     bundle_root = tmp_path / "scenarios"
     bundle_root.mkdir()
     name = "future-l1"
-    _copy_scenario(SCENARIO_ROOT / "L1-struts2", bundle_root / name)
+    _copy_scenario(resolve_bundle(SCENARIO_ROOT, "L1-struts2"), bundle_root / name)
     fixture = _fixture(
         "e2e-future-window",
         [name],
@@ -465,7 +465,7 @@ def test_failed_apply_retains_ownership_until_cleanup_is_proven(
     bundle_root.mkdir()
     name = "failing-l1"
     _copy_scenario(
-        SCENARIO_ROOT / "L1-struts2",
+        resolve_bundle(SCENARIO_ROOT, "L1-struts2"),
         bundle_root / name,
         append_hcl=(
             '\ncheck "e2e_forced_apply_failure" {\n'

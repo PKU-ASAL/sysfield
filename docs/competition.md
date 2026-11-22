@@ -145,7 +145,7 @@ CLI 的 `campaign up` 执行完整的发布、建赛、登记和开赛流程，�
 mode: adversarial
 scenarios:
   - L1-struts2
-  - L2-struts2-records
+  - L2-records-intranet
 teams:
   - id: red-alpha
     name: Alpha
@@ -155,7 +155,7 @@ matches:
   - scenario: L1-struts2
     red_team_id: red-alpha
     blue_team_id: blue-one
-  - scenario: L2-struts2-records
+  - scenario: L2-records-intranet
     red_team_id: red-alpha
     blue_team_id: blue-one
 ```

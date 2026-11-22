@@ -11,8 +11,8 @@ teams:
     name: Team C
 scenarios:
   - L1-struts2
-  - L2-struts2-records
-  - L2-edge-portal-records
+  - L2-records-intranet
+  - L2-legacy-portal
   - L3-ecommerce
 window_open_offset: -1m
 window_close_offset: 12h

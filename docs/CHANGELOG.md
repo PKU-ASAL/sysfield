@@ -1,5 +1,29 @@
 # 重要变化
 
+## 未发布：修复 observability 夹具把队伍标签当作队伍 ID
+
+只影响测试夹具。
+
+- `e2e-observability` 的夹具拿 fixture 的 `pairings`（队伍标签，如 `team-a`）去匹配平台返回行里平台分配的队伍 ID，两者不是同一套，匹配会抛 `StopIteration`。新增纯函数 `observed_pairs` 按标签找到队伍再取其 ID 和观察方 token，并有单元测试。
+- 验证：同一组数据下原逻辑抛 `StopIteration`（本机复现）；修复后 `e2e-observability` 真实栈 12 项通过（250 秒）。**没有在修复前对 `dev` 原版本跑过真实栈**，所以"原版本在真实栈上必然失败"是从代码和数据推出的，不是实测。
+
+## 未发布：补齐 e2e-release-lifecycle 目标并修正 admin 环境控制套件的 worker 数
+
+只影响测试入口。
+
+- `tests/e2e/README.md` 一直记录 `make e2e-release-lifecycle`，`Makefile` 却没有这个目标，命令跑不了。补上，使用 `E2E_RESOURCE_WORKERS`（默认 4）作为 reconcile worker 数。
+- `test_admin_environment_control` 断言 `reconcile_workers >= 2`，而 `e2e-admin-environment-control` 没传 `E2E_RECONCILE_WORKERS`，默认值 1，通过 `make` 运行必然失败。改为同样传入。
+- `test_layout.py` 新增守卫：README 记录的 e2e 命令必须存在于 Makefile，要求多 worker 的套件必须传 `E2E_RECONCILE_WORKERS`。
+- 验证：`e2e-release-lifecycle` 在真实栈通过（2 项，207 秒）；`e2e-admin-environment-control` 只确认了断言与缺变量的关系，没有重跑。
+
+## 未发布：修复赛题分层后遗留的 E2E 路径与 blog 启动竞争
+
+只影响测试、示例比赛定义和 `prod/L5-office-intranet` 的 blog 节点脚本，不改平台运行时和数据库。
+
+- 赛题目录分层（`prod/`、`test/`）后，`campaigns/medium.yaml`、`stab1.yaml`、`campaign.example.yaml` 和 `docs/competition.md` 仍引用已不存在的 `L2-struts2-records`、`L2-edge-portal-records`，导入会失败；改为 `L2-records-intranet`、`L2-legacy-portal`。办公内网夹具、`office_intranet.py`、`verify_webapp.py` 以及 closed-loop、boundaries 用例改用 `resolve_bundle` 或带 tier 的路径；`test_adversarial_shared` 的夹具路径改为 `tests/e2e/fixtures`。`test_layout.py` 和 `test_scenario_preflight.py` 新增守卫，之后再出现不存在的赛题名或路径会失败。
+- `test_recovery` 恢复 process-exporter 状态时去掉 `docker cp -a`：Docker 27.5 下对 `0:0` 用户的容器会报 `getent unable to find entry "0:0" in passwd database`（本机复现）。去掉后文件保留宿主 uid，exporter 以 root 运行，读取不受影响。
+- blog 节点初始化脚本在容器主进程 Apache 就绪前执行 `apache2 -k graceful`，会另起一个后台 Apache，主进程随后因 `httpd already running` 退出，节点消失。现在先等主进程写入 pid 文件再重载，等不到就失败。单元测试用桩命令覆盖两种启动顺序，**未做真实栈验证**。该赛题包内容变化会产生新的 revision，已发布 revision 不受影响；HCL 未改，无需重新生成 `hcl_sha256`。
+
 ## 未发布：CI 文档集中到 docs/ci
 
 - 新增 [CI 指南](ci/README.md)，说明验证内容、现有事件与 job 依赖、结果解释和 runner 运维；本地测试与真实套件清单保留各自入口。
