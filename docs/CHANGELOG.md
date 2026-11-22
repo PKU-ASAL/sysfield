@@ -1,5 +1,15 @@
 # 重要变化
 
+## 未发布：评分服务只用一张服务凭据，检测与评分的 compose 按服务拆分密钥
+
+只影响 `scripts/blue_team`、`services/detection` 的启动配置和 `deploy/detection`。**不保持兼容：旧的管理员 session 和发布凭据接线已删除，现有部署必须按新变量重新配置。**
+
+- 评分器不再使用管理员浏览器 session（8 小时过期，需要人换）。它用一张比赛级服务凭据 `BSCORE_PLATFORM_TOKEN_FILE` 读平台目标、快照、运行记录并发布，用 `BSCORE_DETECTION_TOKEN_FILE` 读检测服务。平台侧的 `scoring:read` scope 和运行记录服务视图见[服务身份设计](ongoing/service-identity.md)。
+- 评分器用运行记录服务视图的 `has_runtime` 判断哪些代次有运行证据，不再读 `operation`、`worker`。其余行为（逐目标错误、确定性 `request_id`、过期/错误/pending 数据源阻止发布）不变。
+- 发布由配置控制：`BSCORE_MODE=preview|publish`，缺省 `preview`（只读）；命令行 `--publish` 删除，其他取值直接报错。
+- 改名：检测服务的 `DETECTION_ANALYSIS_TOKEN_FILE` 改为 `DETECTION_PLATFORM_TOKEN_FILE`；删除 `BSCORE_ADMIN_SESSION_FILE`、`BSCORE_PUBLISH_TOKEN_FILE`。
+- compose 用顶层 `secrets:`，每个服务只挂载自己的密钥（`detection-platform-token`、`detection-api-token`、`detection-cursor-key`、`scorer-platform-token`），不再整目录挂载；`bscore` 服务改名为常驻的 `scorer`（`scoring` profile）。`.env.example` 列出全部变量。
+
 ## 未发布：赛题启动时写 flag 的命令不再算作敏感访问
 
 只影响 `services/detection` 的遥测规则策略，不改平台接口。**规则摘要随策略文件变化，需要新数据目录重放，和窗口聚合状态的上线合并成一次重放。**

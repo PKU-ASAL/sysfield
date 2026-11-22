@@ -88,7 +88,7 @@ API 使用独立 Bearer token，限定单场比赛。`GET /v1/alerts` 支持
 按历史 Assignment 别名合并进度，使用 v2 策略计算赛题比例，逐笔取整。档位、上限和计数口径见
 [扣分契约](blue-team-penalty-contract.md#分项扣分标准)。
 发布使用单调版本及稳定 request ID，平台异步应用。缺证据、目标冲突或存在
-objective 覆盖时保留原比例并记录错误。管理员读取 session 过期后需要更新。
+objective 覆盖时保留原比例并记录错误。评分器只用一张比赛级服务凭据读写平台，不依赖人工 session。
 `accepted` 只表示指令接受，实际成绩以平台 `applied_version` 与净分为准。
 
 单元入口为 `python3 -m pytest services/detection/tests tests/python/test_detection_bscore.py -q`。

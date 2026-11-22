@@ -32,7 +32,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         store = Store(directory / "state.db", secret("DETECTION_CURSOR_KEY"))
         api = server(store, secret("DETECTION_API_TOKEN"), campaign, "0.0.0.0", int(os.getenv("DETECTION_PORT", "8080")))
-        platform = Platform(os.environ["DETECTION_PLATFORM_URL"], secret("DETECTION_ANALYSIS_TOKEN"), os.getenv("DETECTION_GATEWAY_URL"))
+        platform = Platform(os.environ["DETECTION_PLATFORM_URL"], secret("DETECTION_PLATFORM_TOKEN"), os.getenv("DETECTION_GATEWAY_URL"))
         business_root = os.getenv("DETECTION_BUSINESS_ROOT")
         business = (lambda scope: consume_directory(store, scope, business_root)) if business_root else None
         http_thread = threading.Thread(target=api.serve_forever, name="detection-http")

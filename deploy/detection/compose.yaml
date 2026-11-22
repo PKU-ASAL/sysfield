@@ -15,23 +15,22 @@ services:
       DETECTION_PLATFORM_URL: ${DETECTION_PLATFORM_URL:?set platform URL}
       DETECTION_GATEWAY_URL: ${DETECTION_GATEWAY_URL:-${DETECTION_PLATFORM_URL}}
       DETECTION_INTERVAL: ${DETECTION_INTERVAL:-5}
-      DETECTION_ANALYSIS_TOKEN_FILE: /run/secrets/analysis
-      DETECTION_API_TOKEN_FILE: /run/secrets/query
-      DETECTION_CURSOR_KEY_FILE: /run/secrets/cursor
+      DETECTION_PLATFORM_TOKEN_FILE: /run/secrets/detection-platform-token
+      DETECTION_API_TOKEN_FILE: /run/secrets/detection-api-token
+      DETECTION_CURSOR_KEY_FILE: /run/secrets/detection-cursor-key
+    secrets: [detection-platform-token, detection-api-token, detection-cursor-key]
     ports: ["127.0.0.1:${DETECTION_HOST_PORT:-39920}:8080"]
     volumes:
       - detection-state:/data
-      - ${DETECTION_SECRET_DIR:?set secrets directory}:/run/secrets:ro
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=3)"]
       interval: 15s
       timeout: 5s
       retries: 3
-  bscore:
+  scorer:
     image: ${DETECTION_IMAGE:-sysfield-detection:local}
     profiles: [scoring]
     entrypoint: [python, -m, scripts.blue_team.detection_bscore]
-    command: [--publish]
     restart: unless-stopped
     user: "${DETECTION_UID:-10001}:${DETECTION_GID:-10001}"
     read_only: true
@@ -39,16 +38,25 @@ services:
     security_opt: [no-new-privileges:true]
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
-      BSCORE_PLATFORM_URL: ${DETECTION_PLATFORM_URL}
+      BSCORE_PLATFORM_URL: ${DETECTION_PLATFORM_URL:?set platform URL}
       BSCORE_DETECTION_URL: http://detection:8080
-      BSCORE_CAMPAIGN: ${DETECTION_CAMPAIGN}
+      BSCORE_CAMPAIGN: ${DETECTION_CAMPAIGN:?set campaign}
+      BSCORE_MODE: ${BSCORE_MODE:-preview}
       BSCORE_INTERVAL: ${BSCORE_INTERVAL:-3600}
-      BSCORE_ADMIN_SESSION_FILE: /run/secrets/admin-session
-      BSCORE_PUBLISH_TOKEN_FILE: /run/secrets/publisher
-      DETECTION_API_TOKEN_FILE: /run/secrets/query
+      BSCORE_PLATFORM_TOKEN_FILE: /run/secrets/scorer-platform-token
+      BSCORE_DETECTION_TOKEN_FILE: /run/secrets/detection-api-token
+    secrets: [scorer-platform-token, detection-api-token]
     volumes:
       - scoring-state:/data
-      - ${DETECTION_SECRET_DIR}:/run/secrets:ro
+secrets:
+  detection-platform-token:
+    file: ${DETECTION_SECRET_DIR:?set secrets directory}/detection-platform-token
+  detection-api-token:
+    file: ${DETECTION_SECRET_DIR}/detection-api-token
+  detection-cursor-key:
+    file: ${DETECTION_SECRET_DIR}/detection-cursor-key
+  scorer-platform-token:
+    file: ${DETECTION_SECRET_DIR}/scorer-platform-token
 volumes:
   detection-state:
   scoring-state:

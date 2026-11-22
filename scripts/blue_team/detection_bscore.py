@@ -43,6 +43,11 @@ def require_sources(sources, campaign, assignment, generations, max_age):
             raise ValueError(f"stale detection source {assignment}/G{generation}")
 
 
+def runtime_generations(runtime):
+    """Generations that ever had runtime (placed or operated), from the service view of the runtime record."""
+    return [row["generation"] for row in runtime["generations"] if row.get("has_runtime") is True]
+
+
 def all_pages(client, path, field):
     rows = []
     seen = set()
@@ -81,8 +86,7 @@ def reconcile(platform, detection, campaign, publish=False, max_age=120):
                 runtime = platform.get(f"/v1/assignments/{quote(member, safe='')}/runtime")
                 if runtime["assignment_id"] != member:
                     raise ValueError("runtime scope mismatch")
-                generations = [row["generation"] for row in runtime["generations"]
-                               if row.get("operation") or row.get("worker")]
+                generations = runtime_generations(runtime)
                 member_awards = current["awards"] if member == aid else by_id.get(member, {}).get("awards", [])
                 if member_awards and not generations:
                     raise ValueError("awarded environment has no runtime evidence")
@@ -128,36 +132,46 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class Client:
-    def __init__(self, base, read_headers, write_token=""):
+    """One Bearer service credential for every request to one service."""
+
+    def __init__(self, base, token):
         self.base = base.rstrip("/")
-        self.read_headers = read_headers
-        self.write_token = write_token
+        self.headers = {"Authorization": "Bearer " + token}
         self.opener = build_opener(NoRedirect())
 
     def get(self, path):
-        with self.opener.open(Request(self.base + path, headers=self.read_headers), timeout=30) as response:
+        with self.opener.open(Request(self.base + path, headers=self.headers), timeout=30) as response:
             return json.load(response)
 
     def post(self, path, payload):
         req = Request(self.base + path, data=json.dumps(payload).encode(),
-                      headers={"Authorization": "Bearer " + self.write_token, "Content-Type": "application/json"})
+                      headers={**self.headers, "Content-Type": "application/json"})
         with self.opener.open(req, timeout=30) as response:
             return json.load(response)
+
+
+MODES = ("preview", "publish")
+
+
+def mode_from_environment():
+    mode = os.environ.get("BSCORE_MODE", "preview")
+    if mode not in MODES:
+        raise ValueError(f"BSCORE_MODE must be one of {', '.join(MODES)}")
+    return mode
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true")
-    parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
+    publish = mode_from_environment() == "publish"
     os.umask(0o077)
     def secret(name):
         return Path(os.environ[name + "_FILE"]).read_text().strip()
     directory = Path(os.environ.get("BSCORE_DATA", "/data"))
     directory.mkdir(parents=True, exist_ok=True)
-    platform = Client(os.environ["BSCORE_PLATFORM_URL"], {"Cookie": "sysfield_session=" + secret("BSCORE_ADMIN_SESSION")},
-                      secret("BSCORE_PUBLISH_TOKEN") if args.publish else "")
-    detection = Client(os.environ["BSCORE_DETECTION_URL"], {"Authorization": "Bearer " + secret("DETECTION_API_TOKEN")})
+    platform = Client(os.environ["BSCORE_PLATFORM_URL"], secret("BSCORE_PLATFORM_TOKEN"))
+    detection = Client(os.environ["BSCORE_DETECTION_URL"], secret("BSCORE_DETECTION_TOKEN"))
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())
@@ -166,7 +180,7 @@ def main():
         raise ValueError("interval must be positive")
     while not stop.is_set():
         try:
-            result = reconcile(platform, detection, os.environ["BSCORE_CAMPAIGN"], args.publish)
+            result = reconcile(platform, detection, os.environ["BSCORE_CAMPAIGN"], publish)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             result = {"errors": {"poll": type(exc).__name__}}
         temporary = directory / "report.tmp"

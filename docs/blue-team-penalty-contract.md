@@ -187,7 +187,7 @@ adjusted_score = 1000 × (1 - 40%) = 600
 
 `version` 取目标当前 `accepted_version + 1`；`request_id` 是比赛与指令内容的稳定哈希，因此同一个目标、同一个版本和同一个比例重试时身份不变。`deduction_basis_points=4000` 表示扣除 40%，B 榜剩余赛题分数为 600，它始终表示"扣除比例"，不是剩余比例。回执必须带回相同的 `request_id` 和 `request_version`，否则该目标记为错误。
 
-没有 `--publish` 时评分器只读，不需要发布凭据，输出预览结果。
+`BSCORE_MODE=preview`（缺省）时评分器只读，不 POST，输出预览结果；只有 `BSCORE_MODE=publish` 才发布。
 
 ## 平台接口
 
@@ -201,7 +201,7 @@ GET /v1/assignments/{assignment_id}/runtime
 
 目标接口返回符合计分资格的 Assignment、`scenario_revision_id`、generation、蓝队归属、`previous_assignment_ids`、`accepted_version` 和 `applied_version`，不返回进度根、奖励、Flag 或密钥。快照返回每个目标的 `deduction_basis_points`、`applied_basis_points`、已接收与已应用版本、`status`（`current`、`pending`、`stale`、`no_instruction`）、奖励明细，以及按净分排名的 `standings`。运行记录接口只读控制面记录，给出每一代的拓扑和所在 worker。
 
-读取这些接口使用管理员 session；session 过期后评分器该轮失败，更新凭据后下一轮恢复。
+评分器读取这些接口使用同一张比赛级服务凭据（scope `scoring:read`），不再使用管理员 session。
 
 ### 提交赛题级扣分
 
@@ -246,9 +246,9 @@ Docker 部署、凭据文件和启动命令见 [deploy/detection/README.md](../d
 | --- | --- |
 | `BSCORE_PLATFORM_URL`、`BSCORE_DETECTION_URL`、`BSCORE_CAMPAIGN` | 平台、检测服务地址和比赛 |
 | `BSCORE_INTERVAL` | 每轮结束后的等待，默认 3600 秒 |
-| `BSCORE_ADMIN_SESSION_FILE` | 读取平台所用的管理员 session |
-| `BSCORE_PUBLISH_TOKEN_FILE` | 发布凭据，仅 `--publish` 需要 |
-| `DETECTION_API_TOKEN_FILE` | 检测服务查询凭据 |
+| `BSCORE_MODE` | `preview`（缺省，只读）或 `publish` |
+| `BSCORE_PLATFORM_TOKEN_FILE` | 评分凭据：读平台目标、快照、运行记录并发布，服务身份 `scorer` |
+| `BSCORE_DETECTION_TOKEN_FILE` | 检测服务查询 token |
 
 每轮把结果写入 `report.json` 并保留带时间戳的历史文件。`--once` 只跑一轮，存在任何目标错误时退出码为 1。排查按以下顺序进行：
 
