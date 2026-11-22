@@ -19,6 +19,9 @@ class Store:
             raise ValueError("cursor secret must contain at least 32 characters")
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.key = cursor_secret.encode()
+        self.path = str(path)
+        # Serializes writers. Readers never take it: each read opens its own read-only snapshot, so a long
+        # ingest batch cannot stall /v1/sources or /v1/alerts.
         self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
@@ -52,9 +55,20 @@ class Store:
         with self.lock:
             self.db.close()
 
+    @contextmanager
+    def _snapshot(self):
+        """A read-only connection holding one consistent committed snapshot (WAL readers never block the writer)."""
+        reader = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=30)
+        reader.row_factory = sqlite3.Row
+        try:
+            reader.execute("BEGIN")
+            yield reader
+        finally:
+            reader.close()
+
     def checkpoint(self, scope, source="observation"):
-        with self.lock:
-            row = self.db.execute("SELECT cursor FROM sources WHERE scope=?", (canonical({**identity(scope), "source": source}),)).fetchone()
+        with self._snapshot() as db:
+            row = db.execute("SELECT cursor FROM sources WHERE scope=?", (canonical({**identity(scope), "source": source}),)).fetchone()
             return row[0] if row else None
 
     def consume(self, scope, events, cursor, source="observation", caught_up=True, state="active"):
@@ -129,17 +143,21 @@ class Store:
                             (canonical({**identity(scope), "source": source}),))
 
     def state(self, scope, source="observation"):
-        with self.lock:
-            row = self.db.execute("SELECT state FROM sources WHERE scope=?",
-                                  (canonical({**identity(scope), "source": source}),)).fetchone()
+        with self._snapshot() as db:
+            row = db.execute("SELECT state FROM sources WHERE scope=?",
+                             (canonical({**identity(scope), "source": source}),)).fetchone()
             return row[0] if row else None
 
+    @staticmethod
+    def _sources(db):
+        # A row written before lifecycle state existed has a checkpoint but no state: it was polled, so it is active.
+        return [{**json.loads(row['scope']), 'updated_at': row['updated'], 'error': row['error'],
+                 'state': row['state'] or ('active' if row['cursor'] else 'unknown')}
+                for row in db.execute("SELECT scope,cursor,updated,error,state FROM sources ORDER BY scope")]
+
     def sources(self):
-        with self.lock:
-            # A row written before lifecycle state existed has a checkpoint but no state: it was polled, so it is active.
-            return [{**json.loads(row['scope']), 'updated_at': row['updated'], 'error': row['error'],
-                     'state': row['state'] or ('active' if row['cursor'] else 'unknown')}
-                    for row in self.db.execute("SELECT * FROM sources ORDER BY scope")]
+        with self._snapshot() as db:
+            return self._sources(db)
 
     def _encode(self, value):
         raw = base64.urlsafe_b64encode(canonical(value).encode()).decode()
@@ -165,8 +183,8 @@ class Store:
         if "from" in filters and "to" in filters and timestamp(filters["from"]) >= timestamp(filters["to"]):
             raise ValueError("invalid time range")
         binding = digest(filters)
-        with self.lock:
-            high = self.db.execute("SELECT coalesce(max(revision),0) FROM changes").fetchone()[0]
+        with self._snapshot() as db:
+            high = db.execute("SELECT coalesce(max(revision),0) FROM changes").fetchone()[0]
             cursor = self._decode(after) if after else dict(binding=binding, mode="snapshot", position=0, high=high)
             if cursor["binding"] != binding:
                 raise ValueError("cursor filter mismatch")
@@ -178,7 +196,7 @@ class Store:
             args = [cursor["position"], cursor["high"]]
             if clause:
                 args.append(cursor["high"])
-            rows = self.db.execute(f"SELECT * FROM changes WHERE revision>? AND revision<=? {clause} ORDER BY revision", args)
+            rows = db.execute(f"SELECT * FROM changes WHERE revision>? AND revision<=? {clause} ORDER BY revision", args)
             selected = []
             for row in rows:
                 alert = json.loads(row["payload"])
@@ -198,7 +216,7 @@ class Store:
             following = {**cursor, "position": selected[-1]["revision"] if more else cursor["high"]}
             if not more:
                 following["mode"] = "follow"
-            sources = [source for source in self.sources() if all(source.get(name) == value
+            sources = [source for source in self._sources(db) if all(source.get(name) == value
                        for name, value in filters.items() if name not in ("from", "to"))]
             return {"alerts": selected, "sources": sources, "has_more": more, "snapshot_revision": cursor["high"],
                     "next_cursor": self._encode(following)}
