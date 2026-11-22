@@ -67,6 +67,23 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return s.requirePermission(authorization.PlatformManage, next)
 }
 
+// requireRuntimeReader admits administrators and campaign scoring services; the handler narrows a
+// service to the reduced view and to assignments of its own campaign.
+func (s *Server) requireRuntimeReader(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := authentication.Principal(r.Context())
+		if p.Kind == identity.Service {
+			if !slices.Contains(p.Scopes, authorization.ScoringRead) {
+				writeSecurityError(w, identity.ErrForbidden)
+				return
+			}
+			next(w, r)
+			return
+		}
+		s.requireAdmin(next)(w, r)
+	}
+}
+
 func isE2EOperator(p identity.Principal) bool {
 	return p.Kind == identity.Service && p.SubjectID == "e2e-runner" && slices.Contains(p.Scopes, authorization.E2ERun)
 }

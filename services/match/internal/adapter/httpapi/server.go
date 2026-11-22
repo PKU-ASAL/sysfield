@@ -255,7 +255,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/reset-requests/{request_id}/approve", srv.requireAdmin(srv.handleApproveReset))
 	mux.HandleFunc("POST /v1/reset-requests/{request_id}/abandon", srv.requireAdmin(srv.handleAbandonReset))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.handleResetAssignment)
-	mux.HandleFunc("GET /v1/assignments/{assignment_id}/runtime", srv.requireAdmin(srv.handleAssignmentRuntime))
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/runtime", srv.requireRuntimeReader(srv.handleAssignmentRuntime))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/pause", srv.requireAdmin(srv.handlePauseEnvironment))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/resume", srv.requireAdmin(srv.handleResumeEnvironment))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/archive", srv.requireAdmin(srv.handleArchiveEnvironment))

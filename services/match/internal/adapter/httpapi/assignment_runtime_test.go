@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/assignmentquery"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 	appreset "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
@@ -163,4 +164,65 @@ func mustJSON(t *testing.T, value any) []byte {
 	raw, err := json.Marshal(value)
 	require.NoError(t, err)
 	return raw
+}
+
+func runtimeAs(t *testing.T, s *Server, p identity.Principal) (int, map[string]any) {
+	t.Helper()
+	r := httptest.NewRequest("GET", "/v1/assignments/assign-1/runtime", nil)
+	r.SetPathValue("assignment_id", "assign-1")
+	r = r.WithContext(authentication.WithPrincipal(r.Context(), p))
+	w := httptest.NewRecorder()
+	s.handleAssignmentRuntime(w, r)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body), w.Body.String())
+	return w.Code, body
+}
+
+func scoringReader(campaignID string) identity.Principal {
+	return identity.Principal{Kind: identity.Service, SubjectID: "scorer", TokenID: "credential",
+		Scopes: []string{"scoring:read"}, Bounds: identity.Bounds{CampaignID: campaignID}}
+}
+
+func TestScoringServiceSeesOnlyWhetherEachGenerationRan(t *testing.T) {
+	a := campaign.Assignment{ID: "assign-1", CampaignID: "c1", TeamID: "team-1", ScenarioRevisionID: "sha256:abc12345", Generation: 2}
+	g0, _ := a.TopologyForGeneration(0)
+	g1, _ := a.TopologyForGeneration(1)
+	s := &Server{assignments: runtimeAssignments{generation: 2}, runtime: fakeRuntimeJournal{
+		placements: map[string]string{g0: "worker-b"},
+		latest: map[string]reconcile.RuntimeOperation{g1: {Topology: g1, Generation: 1, Intent: reconcile.RuntimeIntentApply,
+			Status: reconcile.RuntimeStatusFailed, ExternalRef: "op-secret", LastError: "boom"}},
+	}, resetter: failingReset{}}
+	code, body := runtimeAs(t, s, scoringReader("c1"))
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, map[string]any{"assignment_id": "assign-1", "generation": float64(2), "generations": []any{
+		map[string]any{"generation": float64(2), "diagnosis": "not_started", "has_runtime": false},
+		map[string]any{"generation": float64(1), "diagnosis": body["generations"].([]any)[1].(map[string]any)["diagnosis"], "has_runtime": true},
+		map[string]any{"generation": float64(0), "diagnosis": "not_started", "has_runtime": true},
+	}}, body)
+	text := string(mustJSON(t, body))
+	for _, leaked := range []string{"worker-b", "op-secret", "boom", g0, g1, "reset"} {
+		require.NotContains(t, text, leaked)
+	}
+}
+
+// A scoring service must not make the control plane list reset requests for it.
+type failingReset struct{ fakeResetStatus }
+
+func (failingReset) ListRequests(context.Context, identity.Principal, string) ([]appreset.Request, error) {
+	panic("the reset lister must not be called for a scoring service")
+}
+
+func TestScoringServiceOfAnotherCampaignIsRefused(t *testing.T) {
+	s := &Server{assignments: runtimeAssignments{}, runtime: fakeRuntimeJournal{}}
+	code, body := runtimeAs(t, s, scoringReader("c2"))
+	require.Equal(t, http.StatusForbidden, code, body)
+	require.NotContains(t, body, "generations")
+}
+
+func TestAServiceWithoutScoringReadGetsNoRuntime(t *testing.T) {
+	s := &Server{assignments: runtimeAssignments{}, runtime: fakeRuntimeJournal{}}
+	p := scoringReader("c1")
+	p.Scopes = []string{"analysis:observations:read"}
+	code, _ := runtimeAs(t, s, p)
+	require.Equal(t, http.StatusForbidden, code)
 }

@@ -28,12 +28,8 @@ func (s *BScoreStore) TargetContexts(ctx context.Context, p identity.Principal, 
 	if campaignID == "" || limit < 1 || limit > 100 || len(after) > 128 {
 		return out, bs.ErrInvalid
 	}
-	allowed := p.IsAdmin() && p.TokenID == ""
-	if p.Kind == identity.Service && p.Bounds.CampaignID == campaignID && p.Bounds.AssignmentID == "" && p.Bounds.Generation == 0 &&
-		authorization.Check(p, "scoring:adjustment:write", identity.Bounds{CampaignID: campaignID, TeamID: p.Bounds.TeamID}) == nil {
-		allowed = true
-		out.BlueTeamID = p.Bounds.TeamID
-	}
+	allowed, blueTeam := authorization.CanReadBScoreTargets(p, campaignID)
+	out.BlueTeamID = blueTeam
 	if !allowed {
 		return out, identity.ErrForbidden
 	}

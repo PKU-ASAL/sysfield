@@ -7,8 +7,11 @@ import (
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
 // runtimeJournal is what the administrator's runtime view reads: where a
@@ -93,6 +96,16 @@ func (s *Server) handleAssignmentRuntime(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	a := row.Assignment
+	principal := authentication.Principal(r.Context())
+	if principal.Kind == identity.Service {
+		// A scoring service reads only whether each generation ran, and only for its own campaign.
+		if !authorization.CanReadRuntime(principal, a.CampaignID) {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		s.writeRuntimeSummary(w, r, a)
+		return
+	}
 	view := assignmentRuntimeView{AssignmentID: a.ID, Generation: a.Generation, Generations: []runtimeGenerationView{}}
 	if s.resetter != nil {
 		requests, err := s.resetter.ListRequests(r.Context(), authentication.Principal(r.Context()), a.ID)
@@ -135,6 +148,47 @@ func (s *Server) handleAssignmentRuntime(w http.ResponseWriter, r *http.Request)
 			entry.Operation = &runtimeOperationView{Intent: string(op.Intent), Status: string(op.Status),
 				RunID: op.ExternalRef, ErrorCode: op.LastError, ErrorClass: op.ErrorClass, Attempts: op.Attempts, Retries: op.Retry}
 		}
+		view.Generations = append(view.Generations, entry)
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+// runtimeSummaryView is what the scoring service gets: no worker, topology, journal row or reset detail.
+type runtimeSummaryView struct {
+	AssignmentID string                     `json:"assignment_id"`
+	Generation   int                        `json:"generation"`
+	Generations  []runtimeSummaryGeneration `json:"generations"`
+}
+
+type runtimeSummaryGeneration struct {
+	Generation int    `json:"generation"`
+	Diagnosis  string `json:"diagnosis"`
+	HasRuntime bool   `json:"has_runtime"`
+}
+
+func (s *Server) writeRuntimeSummary(w http.ResponseWriter, r *http.Request, a campaign.Assignment) {
+	view := runtimeSummaryView{AssignmentID: a.ID, Generation: a.Generation, Generations: []runtimeSummaryGeneration{}}
+	for generation := a.Generation; generation >= 0; generation-- {
+		topology, err := a.TopologyForGeneration(generation)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		entry := runtimeSummaryGeneration{Generation: generation, Diagnosis: "not_started"}
+		_, _, placed, err := s.runtime.Placement(r.Context(), topology)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		op, err := s.runtime.FindLatest(r.Context(), topology)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if op != nil {
+			entry.Diagnosis = string(reconcile.DiagnoseRuntimeOperation(*op))
+		}
+		entry.HasRuntime = placed || op != nil
 		view.Generations = append(view.Generations, entry)
 	}
 	writeJSON(w, http.StatusOK, view)

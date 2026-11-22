@@ -381,5 +381,5 @@ PY
 管理员可签发绑定单场比赛、包含 `analysis:observations:read` 的服务凭据。
 它可通过 `GET /v1/campaigns/{campaign_id}/analysis/environments` 分页发现保留环境，
 再调用既有 generations、观测查询和归档导出端点；允许本场历史代次、退休及 admin-only 环境。
-每次请求仍验证凭据，导出 continuation 仍绑定精确环境和快照。该 scope 不允许提交 flag、
+每次请求仍验证凭据，导出 continuation 仍绑定精确环境和快照。该 scope 不读取 B 榜目标、快照和运行摘要（那是 `scoring:read`，见[评分与审计](scoring-and-audit.md#b-榜派生成绩)）；它也不允许提交 flag、
 修改环境、写入 B 榜或访问其他比赛；普通蓝队权限不变。目录归属表示环境红席，不证明事件行为人。

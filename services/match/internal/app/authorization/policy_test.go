@@ -90,3 +90,51 @@ func TestCampaignAnalysisReadIsExplicitAndBounded(t *testing.T) {
 		t.Fatal("blue scope promoted")
 	}
 }
+
+func service(scopes []string, b identity.Bounds) identity.Principal {
+	return identity.Principal{Kind: identity.Service, SubjectID: "svc", TokenID: "credential", Scopes: scopes, Bounds: b}
+}
+
+func TestBScoreReadMatrix(t *testing.T) {
+	campaignWide := identity.Bounds{CampaignID: "c"}
+	team := identity.Bounds{CampaignID: "c", TeamID: "blue"}
+	admin := identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}
+	adminToken := identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin", TokenID: "t", Scopes: []string{"scoring:read"}}
+	teamSession := identity.Principal{Kind: identity.Team, SubjectID: "team", CampaignID: "c", TeamID: "blue"}
+	for _, tc := range []struct {
+		name     string
+		p        identity.Principal
+		targets  bool
+		blue     string
+		snapshot bool
+		runtime  bool
+	}{
+		{"admin session", admin, true, "", true, true},
+		{"admin token is not a session", adminToken, false, "", false, false},
+		{"scoring:read same campaign", service([]string{"scoring:read"}, campaignWide), true, "", true, true},
+		{"scoring:read and write", service([]string{"scoring:read", "scoring:adjustment:write"}, campaignWide), true, "", true, true},
+		{"scoring:read team bound", service([]string{"scoring:read"}, team), false, "", false, false},
+		{"analysis only", service([]string{"analysis:observations:read"}, campaignWide), false, "", false, false},
+		{"campaign write only", service([]string{"scoring:adjustment:write"}, campaignWide), false, "", false, false},
+		{"team write own seat", service([]string{"scoring:adjustment:write"}, team), true, "blue", false, false},
+		{"team session", teamSession, false, "", true, false},
+		{"no principal", identity.Principal{}, false, "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, blue := CanReadBScoreTargets(tc.p, "c")
+			if ok != tc.targets || blue != tc.blue {
+				t.Fatalf("targets=%v/%q want %v/%q", ok, blue, tc.targets, tc.blue)
+			}
+			if got := CanReadBScoreSnapshot(tc.p, "c"); got != tc.snapshot {
+				t.Fatalf("snapshot=%v want %v", got, tc.snapshot)
+			}
+			if got := CanReadRuntime(tc.p, "c"); got != tc.runtime {
+				t.Fatalf("runtime=%v want %v", got, tc.runtime)
+			}
+		})
+	}
+	reader := service([]string{"scoring:read"}, campaignWide)
+	if ok, _ := CanReadBScoreTargets(reader, "other"); ok || CanReadBScoreSnapshot(reader, "other") || CanReadRuntime(reader, "other") {
+		t.Fatal("scoring:read crossed a campaign")
+	}
+}
