@@ -398,6 +398,11 @@ test("campaign overview shows scores while challenges only shows scenarios", asy
   );
   await page.goto("/admin/campaigns/l1");
   await expect(page.getByText("得分趋势", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "A 榜" })
+      .locator('[data-slot="card-title"]'),
+  ).toHaveText(["得分趋势", "A 榜 · Flag 成绩"]);
   await page.goto("/admin/campaigns/l1/challenges");
   await expect(
     page.getByRole("heading", { name: "赛题", exact: true }),

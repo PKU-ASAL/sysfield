@@ -2,7 +2,8 @@ import { TeamProgress } from "../participants/team-progress";
 import EnvironmentResources from "../environments/resources";
 import { useEffect, useState } from "react";
 import { Tabs } from "@base-ui/react/tabs";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
+import { overviewQuery } from "./overview-query";
 import { ScoreboardView, SlaView } from "../../components/dashboard-views";
 import { Page } from "../../components/page";
 import { LinkButton } from "../../components/page";
@@ -25,11 +26,28 @@ function CampaignScoringPolicy() {
   if (campaign.state === "draft" || campaign.state === "committed") return null;
   const policy = campaign.scoring_policy;
   return (
-    <p className="text-sm text-muted-foreground">
-      {policy?.mode === "locked_exponential"
-        ? `计分策略：解出时锁分 · 最低 ${policy.minimum_percent}% · 每 ${policy.half_life_teams} 队半衰 · 四舍五入`
-        : "计分策略：固定分"}
-    </p>
+    <details className="text-sm text-muted-foreground">
+      <summary className="w-fit cursor-pointer">
+        计分策略：
+        {policy?.mode === "locked_exponential" ? "解出时锁分" : "固定分"} ·
+        计分规则
+      </summary>
+      {policy?.mode === "locked_exponential" ? (
+        <p className="mt-2">
+          最低分为基础分的 {policy.minimum_percent}%。每有{" "}
+          {policy.half_life_teams}{" "}
+          队解出同一目标，高于最低分的部分减半，最终奖励四舍五入。以基础分 100
+          分为例，首队得 100 分；已有 {policy.half_life_teams}{" "}
+          队解出时，下一队得 {Math.round((100 + policy.minimum_percent) / 2)}{" "}
+          分。已得奖励保持锁定。
+        </p>
+      ) : (
+        <p className="mt-2">
+          奖励等于目标基础分。例如基础分为 100 分时，每支队伍首次解出该目标都得
+          100 分。
+        </p>
+      )}
+    </details>
   );
 }
 function CampaignNextStep() {
@@ -87,6 +105,13 @@ export function DashboardEntry({
   kind: "scoreboard" | "availability";
 }) {
   const { id } = useParams();
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("view");
+  const view =
+    requested === "progress" || requested === "resources"
+      ? requested
+      : "scores";
+  const team = params.get("team") || "";
   return kind === "scoreboard" ? (
     <Page
       actions={
@@ -110,7 +135,12 @@ export function DashboardEntry({
         </>
       )}
       {id ? (
-        <Tabs.Root defaultValue="scores">
+        <Tabs.Root
+          value={view}
+          onValueChange={(value) =>
+            setParams(overviewQuery(params, { view: String(value) }))
+          }
+        >
           <Tabs.List aria-label="比赛概览视图" className="flex gap-2">
             <Tabs.Tab
               value="scores"
@@ -132,10 +162,10 @@ export function DashboardEntry({
             </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="scores" className="pt-4">
-            <ScoreboardView campaignId={id} />
+            <ScoreboardView campaignId={id} trendFirst />
           </Tabs.Panel>
           <Tabs.Panel value="progress" className="pt-4">
-            <TeamProgress key={id} />
+            <TeamProgress key={`${id}:${team}`} initialTeam={team} />
           </Tabs.Panel>
           <Tabs.Panel value="resources" className="pt-4">
             <EnvironmentResources campaignId={id} />

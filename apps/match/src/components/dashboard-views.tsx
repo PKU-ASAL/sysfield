@@ -8,7 +8,9 @@ interface DashboardProps {
   contestant?: boolean;
 }
 
-export function ScoreboardView(props: DashboardProps) {
+export function ScoreboardView(
+  props: DashboardProps & { trendFirst?: boolean },
+) {
   return (
     <Suspense
       fallback={<Skeleton className="h-80 w-full" aria-label="加载榜单" />}
