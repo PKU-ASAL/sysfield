@@ -9,7 +9,7 @@ from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.api import APIClient, HTTPTransport, cookie_opener, APIError
 from tests.e2e.harness.cleanup import CleanupAssertions
 ROOT=Path(__file__).resolve().parents[4]
-FIXTURE=Path(__file__).resolve().parent/"fixtures"/"campaign-adversarial.yaml"
+FIXTURE=Path(__file__).resolve().parents[2]/"fixtures"/"campaign-adversarial.yaml"
 pytestmark=pytest.mark.skipif(not os.environ.get("SYSBOX_IMAGE"),reason="requires explicit verified SYSBOX_IMAGE")
 
 def test_real_adversarial_red_blue_shared_environment(tmp_path):

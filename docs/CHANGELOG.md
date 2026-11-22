@@ -1,5 +1,13 @@
 # 重要变化
 
+## 未发布：修复赛题分层后遗留的 E2E 路径与 blog 启动竞争
+
+只影响测试、示例比赛定义和 `prod/L5-office-intranet` 的 blog 节点脚本，不改平台运行时和数据库。
+
+- 赛题目录分层（`prod/`、`test/`）后，`campaigns/medium.yaml`、`stab1.yaml`、`campaign.example.yaml` 和 `docs/competition.md` 仍引用已不存在的 `L2-struts2-records`、`L2-edge-portal-records`，导入会失败；改为 `L2-records-intranet`、`L2-legacy-portal`。办公内网夹具、`office_intranet.py`、`verify_webapp.py` 以及 closed-loop、boundaries 用例改用 `resolve_bundle` 或带 tier 的路径；`test_adversarial_shared` 的夹具路径改为 `tests/e2e/fixtures`。`test_layout.py` 和 `test_scenario_preflight.py` 新增守卫，之后再出现不存在的赛题名或路径会失败。
+- `test_recovery` 恢复 process-exporter 状态时去掉 `docker cp -a`：Docker 27.5 下对 `0:0` 用户的容器会报 `getent unable to find entry "0:0" in passwd database`（本机复现）。去掉后文件保留宿主 uid，exporter 以 root 运行，读取不受影响。
+- blog 节点初始化脚本在容器主进程 Apache 就绪前执行 `apache2 -k graceful`，会另起一个后台 Apache，主进程随后因 `httpd already running` 退出，节点消失。现在先等主进程写入 pid 文件再重载，等不到就失败。单元测试用桩命令覆盖两种启动顺序，**未做真实栈验证**。该赛题包内容变化会产生新的 revision，已发布 revision 不受影响；HCL 未改，无需重新生成 `hcl_sha256`。
+
 ## 未发布：CI 文档集中到 docs/ci
 
 - 新增 [CI 指南](ci/README.md)，说明验证内容、现有事件与 job 依赖、结果解释和 runner 运维；本地测试与真实套件清单保留各自入口。

@@ -1,4 +1,4 @@
-"""Deterministic contestant for test-L3-office-intranet (杉数科技办公内网).
+"""Deterministic contestant for L3-office-intranet (杉数科技办公内网).
 
 Drives the scenario's own verify_walkthrough.py through the real WireGuard
 tunnel inside a network namespace: the script plays the full attacker path
@@ -28,7 +28,7 @@ from .base import SolveContext, SolveResult
 from .reference import derive_target
 
 ROOT = Path(__file__).resolve().parents[4]
-WALKTHROUGH = ROOT / "campaigns" / "scenarios" / "test-L3-office-intranet" / "verify_walkthrough.py"
+WALKTHROUGH = ROOT / "campaigns" / "scenarios" / "test" / "L3-office-intranet" / "verify_walkthrough.py"
 
 EXPECTED_OBJECTIVE_SCORES = {
     "portal-flag": 100,
@@ -40,7 +40,7 @@ EXPECTED_OBJECTIVE_SCORES = {
 }
 EXPECTED_OBJECTIVES = set(EXPECTED_OBJECTIVE_SCORES)
 EXPECTED_TOTAL_SCORE = sum(EXPECTED_OBJECTIVE_SCORES.values())
-V2_WALKTHROUGH = ROOT / "campaigns" / "scenarios" / "L5-office-intranet" / "verify_walkthrough.py"
+V2_WALKTHROUGH = ROOT / "campaigns" / "scenarios" / "prod" / "L5-office-intranet" / "verify_walkthrough.py"
 V2_EXPECTED_OBJECTIVE_SCORES = {
     "portal-flag": 100,
     "forum-service-flag": 100,

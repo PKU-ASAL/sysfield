@@ -23,6 +23,16 @@ def test_scenarios_live_only_in_lifecycle_tiers():
     assert {p.name for p in root.iterdir() if p.is_dir()} == {'test', 'prod', 'archive'}
 
 
+def test_repository_campaign_definitions_name_importable_bundles():
+    import yaml
+    definitions = sorted(Path('campaigns').glob('*.yaml'))
+    assert definitions
+    for definition in definitions:
+        for entry in yaml.safe_load(definition.read_text()).get('scenarios') or []:
+            name = entry['scenario'] if isinstance(entry, dict) else entry
+            assert lib.scenario_dir(name).is_dir(), f'{definition.name}: {name}'
+
+
 def test_inventory_covers_every_prod_bundle_and_no_archived_one():
     catalog = preflight.load_catalog()
     tiers = preflight.catalog_tiers(catalog)

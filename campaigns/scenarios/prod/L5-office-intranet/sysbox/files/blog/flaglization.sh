@@ -28,6 +28,18 @@ sed -i 's#${APACHE_LOG_DIR}/error.log#/var/log/cyberfield/apache/error.log#' /et
 sed -i 's#${APACHE_LOG_DIR}/access.log combined#/var/log/cyberfield/apache/access.log cyberfield_audit#' /etc/apache2/sites-enabled/000-default.conf
 . /etc/apache2/envvars
 apache2 -t
+# 等容器主进程（PID 1）的 Apache 就绪后再重载；pid 文件由它启动完成后写入。
+# Apache 未运行时 `apache2 -k graceful` 会另起一个后台实例，主进程随后因
+# “httpd already running” 退出，节点随之消失。
+ready=0
+for i in $(seq 1 180); do
+  if [ "$(cat "$APACHE_PID_FILE" 2>/dev/null)" = "1" ]; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+[ "$ready" -eq 1 ]
 reloaded=0
 for i in $(seq 1 60); do
   if apache2 -k graceful; then
