@@ -11,6 +11,14 @@
 - 旧发布器使用绑定蓝队席位的发布凭据，新评分器用比赛级凭据加管理员 session，权限更大。这是有意记录的取舍，后续方向见[进行中任务](ongoing/detection.md#后续方向评分发布的权限收敛)。
 - 服务内的业务规则副本仍带 `competition_scope=False` 的按 Flag 归因分支，是旧链路遗留，未在本次删除。
 
+## 未发布：修正 E2E 的开赛前登录断言、dsh 工作目录属主与 adversarial 夹具泄漏
+
+只影响测试。
+
+- `test_boundaries` 断言"开赛前队伍登录必须被 409 拒绝"，但队伍登录的 SQL 接受 `committed` 和 `open` 两种状态，代码里也没有任何位置返回 `ErrCampaignNotOpen`，该断言与实现不符。改为：开赛前可以登录并等待，激活环境才被 409 拒绝（只有资源操作要求 `open`）。
+- dsh 以 root 在 `/workspace` 里创建的文件，会让调用方清理临时目录时 `PermissionError`。`_docker_run` 结束后用与 `_remove_root_owned` 相同的 alpine 帮手把属主还给宿主用户。
+- `test_adversarial_shared` 在 `stack.start()` 之后才加载夹具和登录，且都在 `try` 之外，任何一步失败都会泄漏数据面（`cfwg0`、dsh 网络）给之后的套件。改为先加载夹具，`start()` 之后的步骤都放进 `try`。`test_blue_team_scoring` 有同样的结构，本次未改。
+
 ## 未发布：修复 observability 夹具把队伍标签当作队伍 ID
 
 只影响测试夹具。
