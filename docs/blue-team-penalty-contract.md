@@ -122,7 +122,7 @@ adjusted_score = 1000 × (1 - 40%) = 600
 | POC | 按来源和 30 秒窗口聚合固定利用模式，如 `union select`、`sleep()`、`${…}`、`cmd=`、`jndi:`、`../..`、`sqlmap` |
 | 蜜罐 | 按稳定事件身份或交互段聚合，同一来源空闲超过 900 秒就切段，忽略本机回环地址 |
 
-业务链路需要设置 `DETECTION_BUSINESS_ROOT`，并用 `deploy/detection/compose.business.yaml` 叠加。启用后某一代缺少日志目录会阻止该目标结算，真实的空日志文件可以正常提交零告警。**未启用时只有行为告警，B 榜扣分只来自行为类。** 规则文件是 `business-rule-policy.v1.json`。
+业务链路需要设置 `DETECTION_BUSINESS_ROOT`，并用 `deploy/detection/compose.business.yaml` 叠加。启用后某一代缺少日志目录会阻止该目标结算，真实的空日志文件可以正常提交零告警。**未启用时只有行为告警，B 榜扣分只来自行为类。** 规则文件是 `services/detection/src/detection/core/rules/business-rule-policy.v1.json`。
 
 ### 告警字段
 
@@ -261,7 +261,3 @@ Docker 部署、凭据文件和启动命令见 [deploy/detection/README.md](../d
 ## 验收证据
 
 `make e2e-multihost-detection` 用真实 dsh 验证：三队并发解题和切题、每队一次重置、十二个环境代次都有来自真实被测环境的告警、重启检测服务后告警不丢、评分器发布的比例与测试中独立重算的期望一致、归档后历史告警和观测仍可读且 worker 资源释放。该套件当前只启用行为链路，**业务三类（scan、poc、honeypot）没有被端到端验证**。详见 [E2E 地图](../tests/e2e/README.md)。
-
-## 旧的离线账本链路
-
-`scripts/blue_team/penalty_contract.py` 和 `penalty_worker.py` 是更早的离线链路：按 `(campaign_id, team_id)` 维护账本，业务告警按 `checkpoint_id` 归属到 Flag，再由发布器合并发布。它使用 **v1 策略**（行为类上限 30%、蜜罐类上限 50%、没有业务合计上限），只用于离线回放，不决定比赛中的 B 榜。使用方式见 [scripts/blue_team/README.md](../scripts/blue_team/README.md)。

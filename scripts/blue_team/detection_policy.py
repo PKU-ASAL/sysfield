@@ -17,11 +17,9 @@ from pathlib import Path
 from typing import Any
 
 
-POLICY = Path(__file__).with_name("alert-scoring-policy.v1.json")
-COMPETITION_POLICY = Path(__file__).with_name("alert-scoring-policy.v2.json")
-LEGACY_POLICY_SCHEMA = "sysfield.blue-alert-scoring-policy.v1"
-COMPETITION_POLICY_SCHEMA = "sysfield.blue-alert-scoring-policy.v2"
-COMPETITION_CAP = 0.6
+POLICY = Path(__file__).with_name("alert-scoring-policy.v2.json")
+POLICY_SCHEMA = "sysfield.blue-alert-scoring-policy.v2"
+GLOBAL_CAP = 0.6
 SCHEMA = "sysfield.blue-alert-score.v1"
 SOURCES = {"business", "telemetry", "red_session_correlation"}
 CATEGORIES = {"scan", "poc", "honeypot", "behavior"}
@@ -49,17 +47,13 @@ def _number(value: object, name: str, *, minimum: float = 0.0) -> float:
 
 
 def validate_policy(policy: dict[str, Any]) -> None:
-    schema = policy.get("schema")
-    if schema not in (LEGACY_POLICY_SCHEMA, COMPETITION_POLICY_SCHEMA):
+    if policy.get("schema") != POLICY_SCHEMA:
         raise ValueError("invalid alert scoring policy schema")
     _number(policy.get("global_cap"), "global_cap")
-    if not 0 < policy["global_cap"] <= 1:
-        raise ValueError("global_cap must be in (0,1]")
-    if schema == COMPETITION_POLICY_SCHEMA:
-        if policy["global_cap"] != COMPETITION_CAP:
-            raise ValueError(f"v2 global_cap must be {COMPETITION_CAP}")
-        if not 0 < _number(policy.get("business_cap"), "business_cap") <= COMPETITION_CAP:
-            raise ValueError("business_cap must be positive and within the competition cap")
+    if policy["global_cap"] != GLOBAL_CAP:
+        raise ValueError(f"global_cap must be {GLOBAL_CAP}")
+    if not 0 < _number(policy.get("business_cap"), "business_cap") <= GLOBAL_CAP:
+        raise ValueError("business_cap must be positive and within the global cap")
     categories = policy.get("categories")
     if not isinstance(categories, dict) or set(categories) != CATEGORIES:
         raise ValueError("policy categories must contain scan, poc, honeypot and behavior")
@@ -95,20 +89,16 @@ def validate_policy(policy: dict[str, Any]) -> None:
                     raise ValueError("behavior severity weights must be positive")
 
 
-def load_policy(path: Path | None = None, *, competition_scope: bool = False) -> dict[str, Any]:
-    path = path or (COMPETITION_POLICY if competition_scope else POLICY)
-    policy = json.loads(path.read_text())
+def load_policy(path: Path | None = None) -> dict[str, Any]:
+    policy = json.loads((path or POLICY).read_text())
     validate_policy(policy)
     return policy
 
 
-def resolve_policy(policy: dict[str, Any] | None, *, competition_scope: bool) -> dict[str, Any]:
+def resolve_policy(policy: dict[str, Any] | None) -> dict[str, Any]:
     if policy is None:
-        return load_policy(competition_scope=competition_scope)
+        return load_policy()
     validate_policy(policy)
-    expected = COMPETITION_POLICY_SCHEMA if competition_scope else LEGACY_POLICY_SCHEMA
-    if policy["schema"] != expected:
-        raise ValueError(f"scoring scope requires policy schema {expected}")
     return policy
 
 
@@ -206,7 +196,7 @@ def _threshold_penalty(count: float, config: dict[str, Any]) -> float:
     return min(penalty, float(config["cap"]))
 
 
-def penalties_from_counts(counts, policy, competition_scope):
+def penalties_from_counts(counts, policy):
     penalty_rows = []
     for key, count in counts.items():
         source, category = key.split(".", 1)
@@ -219,21 +209,16 @@ def penalties_from_counts(counts, policy, competition_scope):
             "cap": config["cap"],
             "penalty": penalty,
         })
-    business_cap = float(policy["business_cap"] if competition_scope else policy["global_cap"])
-    business = min(business_cap, sum(row["penalty"] for row in penalty_rows if row["source"] == "business"))
+    business = min(float(policy["business_cap"]), sum(row["penalty"] for row in penalty_rows if row["source"] == "business"))
     behavior = next(row["penalty"] for row in penalty_rows if row["category"] == "behavior")
-    if competition_scope:
-        business, behavior = round(business, 6), round(behavior, 6)
+    business, behavior = round(business, 6), round(behavior, 6)
     total = min(float(policy["global_cap"]), business + behavior)
     return penalty_rows, business, behavior, total
 
 
-def score_alerts(
-    alerts: list[dict[str, Any]], policy: dict[str, Any] | None = None, *, competition_scope: bool = False,
-) -> dict[str, Any]:
-    policy = resolve_policy(policy, competition_scope=competition_scope)
-    if competition_scope:
-        validate_no_flag_attribution(alerts)
+def score_alerts(alerts: list[dict[str, Any]], policy: dict[str, Any] | None = None) -> dict[str, Any]:
+    policy = resolve_policy(policy)
+    validate_no_flag_attribution(alerts)
     effective, duplicate_ids = _deduplicate(alerts, policy)
     counts: dict[str, float] = {f"business.{category}": 0 for category in ("scan", "poc", "honeypot")}
     counts["telemetry.behavior"] = 0.0
@@ -250,7 +235,7 @@ def score_alerts(
         else:
             counts[key] += 1
 
-    penalty_rows, business, behavior, total = penalties_from_counts(counts, policy, competition_scope)
+    penalty_rows, business, behavior, total = penalties_from_counts(counts, policy)
     return {
         "business_penalty_ratio": round(business, 6),
         "behavior_penalty_ratio": round(behavior, 6),
@@ -294,10 +279,9 @@ def main() -> int:
     parser.add_argument("--alerts", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--policy", type=Path)
-    parser.add_argument("--competition-scope", action="store_true", help="use additive v2 competition scoring")
     args = parser.parse_args()
     policy = load_policy(args.policy) if args.policy is not None else None
-    result = score_alerts(load_alerts(args.alerts), policy, competition_scope=args.competition_scope)
+    result = score_alerts(load_alerts(args.alerts), policy)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({"output": str(args.output), "total_penalty": result["total_penalty"],

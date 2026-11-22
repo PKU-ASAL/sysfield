@@ -22,6 +22,25 @@
 - 评分器侧 `validate_no_flag_attribution` 保留，作为输入含 Flag 归因字段时的最后一道拒绝。
 - 未处理：业务规则里的离线采集器文件解析（`iter_log_events`、`honeypot_sources`）只被命令行和测试使用，服务运行时不经过，是否保留取决于是否要部署 worker 采集器。
 
+## 未发布：下线旧的每蓝队账本链路，B 榜扣分只保留独立检测链路
+
+不保持兼容。平台接口、数据库和检测服务的行为不变。
+
+- 删除 `scripts/blue_team` 下的账本与发布链路：`penalty_contract`、`penalty_worker`、`platform_publisher`、`flag_submission_snapshot`、`export_client`，以及它们依赖的 v1 评分 `alert_scoring`、两份旧规则副本 `business_rules`、`telemetry_rules` 和对应的 v1 策略文件，另删 `deploy/blue-team`、`e2e-blue-team-scoring`（Makefile 目标、`SUITE` 取值和 E2E 文档）以及对应的 7 个 Python 测试文件和 1 个 E2E 用例。需要旧代码时从历史取回。
+- 现行链路只剩 `services/detection`（规则、告警库、查询）加 `detection_bscore`（评分桥）。规则只保留 `services/detection/.../core/rules` 这一份，策略 JSON 也只有一份。
+- `detection_policy` 精简为只支持 v2 策略，去掉 `competition_scope` 开关和 v1 兼容分支，行为用新增的 `test_detection_policy.py` 钉住（精简前后同一组用例结果一致）。
+- 旧链路按 objective 写覆盖，`detection_bscore` 看到覆盖会拒绝发布，两条链路在同一场比赛里互相冲突；旧链路下线后不会再出现这种覆盖。
+- 旧发布器使用绑定蓝队席位的发布凭据，新评分器用比赛级凭据加管理员 session，权限更大。这是有意记录的取舍，后续方向见[进行中任务](ongoing/detection.md#后续方向评分发布的权限收敛)。
+- 服务内的业务规则副本仍带 `competition_scope=False` 的按 Flag 归因分支，是旧链路遗留，未在本次删除。
+
+## 未发布：修正 E2E 的开赛前登录断言、dsh 工作目录属主与 adversarial 夹具泄漏
+
+只影响测试。
+
+- `test_boundaries` 断言"开赛前队伍登录必须被 409 拒绝"，但队伍登录的 SQL 接受 `committed` 和 `open` 两种状态，代码里也没有任何位置返回 `ErrCampaignNotOpen`，该断言与实现不符。改为：开赛前可以登录并等待，激活环境才被 409 拒绝（只有资源操作要求 `open`）。
+- dsh 以 root 在 `/workspace` 里创建的文件，会让调用方清理临时目录时 `PermissionError`。`_docker_run` 结束后用与 `_remove_root_owned` 相同的 alpine 帮手把属主还给宿主用户。
+- `test_adversarial_shared` 在 `stack.start()` 之后才加载夹具和登录，且都在 `try` 之外，任何一步失败都会泄漏数据面（`cfwg0`、dsh 网络）给之后的套件。改为先加载夹具，`start()` 之后的步骤都放进 `try`。`test_blue_team_scoring` 有同样的结构，本次未改。
+
 ## 未发布：修复 observability 夹具把队伍标签当作队伍 ID
 
 只影响测试夹具。

@@ -40,7 +40,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-binary build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt dev \
 	bootstrap config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-closed-loop e2e-blue-team-scoring e2e-release-lifecycle e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-failure-recovery e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-multihost e2e-multihost-failures e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
+	e2e-flow e2e-closed-loop e2e-release-lifecycle e2e-access e2e-boundaries e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-failure-recovery e2e-office-intranet e2e-office-intranet-v2 e2e-office-intranet-v2-reset e2e-office-intranet-v2-pause-resume e2e-office-intranet-v2-dsh e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-scenario-release e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-multihost e2e-multihost-failures e2e-clean e2e-admin-environment-control e2e-observation-export release-rehearsal
 
 ##@ 快速开始
 help: ## 查看命令；按使用场景分组
@@ -147,8 +147,6 @@ else ifeq ($(SUITE),e2e-flow)
 TEST_TARGETS := e2e-flow
 else ifeq ($(SUITE),e2e-closed-loop)
 TEST_TARGETS := e2e-closed-loop
-else ifeq ($(SUITE),e2e-blue-team-scoring)
-TEST_TARGETS := e2e-blue-team-scoring
 else ifeq ($(SUITE),e2e-access)
 TEST_TARGETS := e2e-access
 else ifeq ($(SUITE),e2e-boundaries)
@@ -198,7 +196,7 @@ TEST_TARGETS := e2e-multihost
 else ifeq ($(SUITE),all)
 TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-blue-team-scoring, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-failure-recovery, e2e-office-intranet, e2e-office-intranet-v2, e2e-office-intranet-v2-reset, e2e-office-intranet-v2-pause-resume, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-multihost, e2e-resource-execution, e2e-scenario-release, e2e-capacity, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-failure-recovery, e2e-office-intranet, e2e-office-intranet-v2, e2e-office-intranet-v2-reset, e2e-office-intranet-v2-pause-resume, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-multihost, e2e-resource-execution, e2e-scenario-release, e2e-capacity, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -247,10 +245,6 @@ e2e-platform-lifecycle: ## 平台生命周期冒烟：三题部署/切换/回切
 e2e-closed-loop: ## 单套件闭环：导入→邀请认证→双红队三题切换/全队检查点→蓝队观测导出→凭据重置→归档清理（需 Sysbox/Tetragon；建议 ≥2 worker）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_closed_loop.py -v
-
-e2e-blue-team-scoring: ## 蓝队扣分全链路：真实观测导出→规则→账本→team-scoped 发布器→B 榜（需 Sysbox/Tetragon）
-	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_blue_team_scoring.py -v
 
 e2e-scenario-release: ## 前置 AND 解锁、统一关闭/开放和真实接入撤销（仅隔离宿主）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime image' >&2; exit 2; }

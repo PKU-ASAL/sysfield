@@ -15,8 +15,8 @@ from .detection_policy import load_policy, score_alerts
 
 
 def calculate_target(alerts, awards):
-    policy = load_policy(competition_scope=True)
-    score = score_alerts(alerts, policy, competition_scope=True)
+    policy = load_policy()
+    score = score_alerts(alerts, policy)
     bps = round(score["total_penalty"] * 10000)
     return {"basis_points": bps, "net_score": sum((row["base_score"] * (10000 - bps) + 5000) // 10000 for row in awards),
             "counts": score["counts"], "policy_digest": hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()}
