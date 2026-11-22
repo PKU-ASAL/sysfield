@@ -14,24 +14,28 @@ gateway 和 worker reader 均需增量协议。每轮每代最多读取八页再
 
 ## 环境接入状态
 
-只读取受信任 generation 目录（`/observations/generations`）列出的代；目录未列出的代
-是 `pending`（尚未部署，不是错误，也不请求导出），目录里新出现的代下一轮接入。
-`GET /v1/sources` 每行带 `state`：
+只读取受信任 generation 目录（`/observations/generations`）列出的代。`pending` 表示还没有任何
+捕获，**不是错误**，有两种来源：目录没有列出这一代；或者目录列出了它，但导出返回 404（归档里没有
+该拓扑的捕获，网关的 `ErrNotCaptured`）且此前从未读到过数据。平台在创建环境时就会写入代次 0，
+所以**从未激活过的环境在目录里也有记录**，只能靠导出的 404 识别。`pending` 的代每轮都会重新
+询问，一旦有捕获就变成 `active`。`GET /v1/sources` 每行带 `state`：
 
 | state | 含义 | 轮询 |
 | --- | --- | --- |
-| `pending` | 目录未列出，没有任何数据 | 每轮只复查目录 |
+| `pending` | 目录未列出，或目录列出但导出 404 且从未读到数据 | 每轮复查目录并重新询问导出，业务日志不读 |
 | `active` | 代未结束 | 每轮 |
 | `draining` | 代已结束（目录写了 `ended_at`，或环境已退役）但未释放，或尚未读到完整检查点 | 每轮 |
 | `sealed` | 轮询开始前已观察到代已结束（同上）且已释放，并读到一次完整检查点 | 不再读取，历史仍可查询 |
 
 `error` 是有界类别：`not_found`、`forbidden`、`unavailable`、`unreachable`、`protocol`、
-`malformed`、`rejected`，`catching_up` 表示尚未追到末尾。`pending` 没有 `updated_at`，评分器
-对有运行证据的代仍视为缺数据而不是零告警。`sealed` 的检查点按设计不再更新，所以评分器不对它检查
+`malformed`、`rejected`，`catching_up` 表示尚未追到末尾。导出 404 只在**从未读到过数据**时才算
+`pending`；读到过数据之后再 404 是 `not_found` 错误（归档消失）。没有检查点的失败源状态是
+`unknown`。`pending` 没有 `updated_at`，评分器对有运行证据的代仍视为缺数据而不是零告警，所以
+**一个跑过却一直没有被捕获的环境会阻止该目标的评分发布，保留原比例**，这是有意的。`sealed` 的检查点按设计不再更新，所以评分器不对它检查
 新鲜度，但仍要求无错误且有检查点。旧数据库首次打开时自动补 `state` 列，已有检查点的行视为 `active`。
 退役来自环境目录的 `retired`：管理员归档单个环境或下线赛题时置位，重置才会写 `ended_at`。整场比赛归档
 目前不会让任何一代进入已结束状态，分析凭据也读不到比赛状态，所以归档后最后一代仍是 `active`。
-业务日志仍对非 `pending` 的代每轮读取，因为采集器可能在观测封存之后才落盘。
+业务日志对已捕获的代每轮读取（含 `sealed`，因为采集器可能在观测封存之后才落盘），对 `pending` 的代不读取。
 
 环境身份来自授权目录及明确 generation。告警 ID 与去重键包含比赛、Assignment、
 generation 和规则身份。不同代次即使容器名相同也保持独立。

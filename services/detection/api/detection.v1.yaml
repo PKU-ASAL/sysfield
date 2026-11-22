@@ -15,7 +15,7 @@ paths:
       responses:
         '200':
           description: >-
-            Environment generation source status. state is pending (not deployed), active, draining or sealed
+            Environment generation source status. state is pending (nothing captured yet: not listed by the generation catalog, or listed but the export answers 404 and no data was ever read), active, draining or sealed
             (released and fully read, no longer polled). error is null, catching_up or a bounded class:
             not_found, forbidden, unavailable, unreachable, protocol, malformed, rejected.
           content:

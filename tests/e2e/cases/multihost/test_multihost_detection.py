@@ -64,6 +64,28 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
     evidence.passed("deployment_import_three_teams")
     with detection_stack(admin, endpoints, flow.campaign_id, stack.stack.artifact_dir / "detection") as (detection, compose):
         expected = {(row["assignment_id"], row["generation"]) for row in initial}
+        def source_rows():
+            rows = detection.get("/v1/sources")["sources"]
+            return {(row["assignment_id"], row["generation"]): row for row in rows
+                    if row["campaign_id"] == flow.campaign_id and row.get("source", "observation") == "observation"}
+
+        # Only each team's first environment is deployed now. The platform lists generation 0 of the
+        # others from creation, so the service has to report them as pending (nothing captured), not as errors.
+        idle = {(row["assignment_id"], row["generation"]) for row in initial if not row["active"]}
+        assert len(idle) == 6, idle
+
+        def initial_sources_settled():
+            found = source_rows()
+            if not expected <= set(found):
+                return None
+            if any(found[identity]["state"] != "pending" or found[identity]["error"] for identity in idle):
+                return None
+            if any(found[identity]["error"] not in (None, "catching_up") for identity in expected - idle):
+                return None
+            return found
+
+        wait_until("never-activated environments are pending, not errors", initial_sources_settled, timeout=90, interval=2)
+        evidence.passed("detection_pending_for_never_activated")
         def run_team(team):
             contestant = DshContestant(artifact_dir=stack.stack.artifact_dir / "dsh-detection" / team["team_id"],
                                       endpoint_host=None, timeout=1800, attempts=2,
@@ -147,11 +169,6 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
             {identity: export_snapshot(admin, identity[0], generation=identity[1])[0] for identity in expected},
             {identity: alerts_for(detection, flow.campaign_id, *identity) for identity in expected},
             [{key: row.get(key) for key in ("assignment_id", "team_id", "generation", "ordinal", "active")} for row in rows()])
-
-        def source_rows():
-            rows = detection.get("/v1/sources")["sources"]
-            return {(row["assignment_id"], row["generation"]): row for row in rows
-                    if row["campaign_id"] == flow.campaign_id and row.get("source", "observation") == "observation"}
 
         def deployed_sources_healthy():
             rows = source_rows()
