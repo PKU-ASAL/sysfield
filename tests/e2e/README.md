@@ -28,7 +28,6 @@
 | `make e2e-flow` | `test_flow.py` | 核心比赛流程、排行榜、错误 flag、归档清理 |
 | `make e2e-platform-lifecycle` | `test_platform_lifecycle.py` | 无 solver 的平台生命周期冒烟：三题部署、顺序切换、回切、重置与配额、暂停/恢复、运行中归档 |
 | `make e2e-closed-loop` | `test_closed_loop.py` | 唯一一次跨全部层的确定性闭环：导入 → 认证 → 切题 → 检查点 → 观测导出 → 归档 |
-| `make e2e-blue-team-scoring` | `test_blue_team_scoring.py` | 对抗 Match 的蓝队扣分全链路：真实观测导出 → 规则 → 账本 → team-scoped 发布器 → B 榜；A 榜不变、重复发布幂等 |
 | `make e2e-boundaries` | `test_boundaries.py` | 未开赛/过窗、entry-only、admin-only、Apply 失败的资源所有权 |
 | `make e2e-access` | `test_access.py` | 数据面重启恢复、跨队隔离、撤销后的租约不复活 |
 | `make e2e-scenario-release` | `test_scenario_release.py` | 赛题前置条件、统一关闭/开放、真实接入撤销 |

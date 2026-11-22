@@ -253,8 +253,7 @@ export SYSFIELD_COOKIE_FILE=/root/sysfield-admin.cookies   # 受保护，不提�
 
 - 队伍用一次性邀请激活，换取长期 token；下载接入包时控制面按放置记录选择对应 worker 的接入网关。
 - 蓝队按 Match 的 observation 授权读取/导出；观测前端和导出都必须绑定当前 assignment generation。
-- B 榜启用与发布方配置在管理端完成；每个蓝队使用绑定 `campaign_id + team_id` 的 `scoring:adjustment:write` 服务凭据。凭据可用平台服务凭据接口签发；当前管理端主要展示 campaign 级凭据，team-scoped 的签发/核对以 API 和[蓝队契约](../blue-team-penalty-contract.md)为准。
-- 每蓝队的 worker/ledger/publisher 按 [`deploy/blue-team`](../../deploy/blue-team/README.md) 独立部署，使用同一 `(campaign_id, team_id)` 的私有 env 和唯一 Compose 项目。
+- B 榜启用与发布方配置在管理端完成。检测服务的评分器使用绑定 `campaign_id` 的 `scoring:adjustment:write` 服务凭据发布；平台也支持再绑定 `team_id` 的凭据，但评分器目前不使用，见[进行中任务](../ongoing/detection.md#后续方向评分发布的权限收敛)。凭据用平台服务凭据接口签发，评分器的部署见[检测 Docker 部署](../../deploy/detection/README.md)。
 
 ## 7. 日常运维与下线
 

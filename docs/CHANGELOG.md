@@ -1,5 +1,16 @@
 # 重要变化
 
+## 未发布：下线旧的每蓝队账本链路，B 榜扣分只保留独立检测链路
+
+不保持兼容。平台接口、数据库和检测服务的行为不变。
+
+- 删除 `scripts/blue_team` 下的账本与发布链路：`penalty_contract`、`penalty_worker`、`platform_publisher`、`flag_submission_snapshot`、`export_client`，以及它们依赖的 v1 评分 `alert_scoring`、两份旧规则副本 `business_rules`、`telemetry_rules` 和对应的 v1 策略文件，另删 `deploy/blue-team`、`e2e-blue-team-scoring`（Makefile 目标、`SUITE` 取值和 E2E 文档）以及对应的 7 个 Python 测试文件和 1 个 E2E 用例。需要旧代码时从历史取回。
+- 现行链路只剩 `services/detection`（规则、告警库、查询）加 `detection_bscore`（评分桥）。规则只保留 `services/detection/.../core/rules` 这一份，策略 JSON 也只有一份。
+- `detection_policy` 精简为只支持 v2 策略，去掉 `competition_scope` 开关和 v1 兼容分支，行为用新增的 `test_detection_policy.py` 钉住（精简前后同一组用例结果一致）。
+- 旧链路按 objective 写覆盖，`detection_bscore` 看到覆盖会拒绝发布，两条链路在同一场比赛里互相冲突；旧链路下线后不会再出现这种覆盖。
+- 旧发布器使用绑定蓝队席位的发布凭据，新评分器用比赛级凭据加管理员 session，权限更大。这是有意记录的取舍，后续方向见[进行中任务](ongoing/detection.md#后续方向评分发布的权限收敛)。
+- 服务内的业务规则副本仍带 `competition_scope=False` 的按 Flag 归因分支，是旧链路遗留，未在本次删除。
+
 ## 未发布：修复 observability 夹具把队伍标签当作队伍 ID
 
 只影响测试夹具。
