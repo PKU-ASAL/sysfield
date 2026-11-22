@@ -8,7 +8,7 @@ from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.contestants.dsh import DshContestant, _docker_run, _model_env
-from tests.e2e.harness.export import export_snapshot
+from tests.e2e.harness.export import ExportStream
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.deploy import FIXTURE, ROOT, observer_ring, platform
@@ -242,9 +242,9 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
             # a trajectory (dsh-detection/, dsh-reset/) be compared with its alerts afterwards.
             record_directory = stack.stack.artifact_dir / "detection" / "record"
             for identity in sorted(expected):
-                # One generation at a time: its export is released before the next one is read.
+                # Streamed and projected frame by frame: a generation's export is never held in memory.
                 save_environment_record(record_directory, identity[0], identity[1],
-                                        export_snapshot(admin, identity[0], generation=identity[1])[0])
+                                        ExportStream(admin, identity[0], generation=identity[1]))
             save_run_summary(
                 record_directory,
                 {identity: alerts_for(detection, flow.campaign_id, *identity) for identity in expected},
@@ -260,8 +260,9 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
             assert row["cleanup_state"] == "complete"
             for aid, generation in expected:
                 if aid == row["assignment_id"]:
-                    exported, checkpoint = export_snapshot(admin, aid, generation=generation)
-                    assert exported and checkpoint["complete"]
+                    stream = ExportStream(admin, aid, generation=generation)
+                    exported = sum(1 for _ in stream)  # counted, never held: a generation is tens of megabytes
+                    assert exported and stream.checkpoint["complete"]
                     assert alerts_for(detection, flow.campaign_id, aid, generation)
         evidence.passed("archive_retains_evidence_and_releases_workers")
         archived = source_rows()

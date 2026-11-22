@@ -166,17 +166,25 @@ def _write_sanitized(path, value):
 def save_environment_record(directory, assignment, generation, frames):
     """Keep one environment generation's events, projected to what the rules read and sanitized.
 
-    Call it once per generation right after that generation is exported: an export holds every event as
-    parsed Python objects, many times the size of the archive, and keeping all generations at once can
-    exhaust the host (the 2026-11-22 detection run swapped itself to a standstill at this step).
+    ``frames`` may be a one-shot stream: each frame is projected as it arrives and the raw frame is
+    dropped, so the memory used is the projected events (a few hundred bytes each), not the export (many
+    times the archive's size). Holding raw exports exhausted the host twice (2026-11-22 and -23).
     """
     directory = Path(directory)
     (directory / "environments").mkdir(parents=True, exist_ok=True)
-    events = [event["event"] for event in frames if isinstance(event.get("event"), dict)]
-    kinds = Counter(next(iter(set(event) - {"time"}), "unknown") for event in events)
+    kinds = Counter()
+    kept = []
+    for frame in frames:
+        event = frame.get("event")
+        if not isinstance(event, dict):
+            continue
+        kinds[next(iter(set(event) - {"time"}), "unknown")] += 1
+        projected = project_event(event)
+        if projected:
+            kept.append(projected)
     _write_sanitized(directory / "environments" / f"{assignment}-g{generation}.json",
                      {"assignment_id": assignment, "generation": generation, "event_kinds": dict(kinds),
-                      "events": [kept for kept in map(project_event, events) if kept]})
+                      "events": kept})
 
 
 def save_run_summary(directory, alerts, environments):

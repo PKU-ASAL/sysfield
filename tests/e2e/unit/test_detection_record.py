@@ -80,3 +80,19 @@ def test_host_pressure_is_sampled_while_the_run_is_in_progress(tmp_path):
     assert lines[0]["meminfo"] == {"MemAvailable": "2048 kB", "SwapTotal": "4096 kB", "SwapFree": "8 kB"}
     assert lines[0]["loadavg"].startswith("1.00") and "avg300=3.00" in lines[0]["memory_pressure"]
     assert lines[0]["io_pressure"] == "unavailable"
+
+
+def test_a_one_shot_stream_is_recorded_like_a_list_and_raw_frames_are_not_kept(tmp_path):
+    frames = [exec_frame("/bin/sh", f"-c echo {FLAG}"), tcp_frame(80), tcp_frame(81),
+              {"type": "event", "event_id": "9", "event": {"time": "t", "process_exit": {}}}]
+    listed, streamed = tmp_path / "listed", tmp_path / "streamed"
+    save_environment_record(listed, "assign-a", 0, frames)
+    consumed = []
+
+    def one_shot():
+        for frame in frames:
+            consumed.append(frame)
+            yield frame
+    save_environment_record(streamed, "assign-a", 0, one_shot())
+    assert (listed / "environments" / "assign-a-g0.json").read_text() == (streamed / "environments" / "assign-a-g0.json").read_text()
+    assert len(consumed) == len(frames)
