@@ -229,3 +229,56 @@ def test_reads_do_not_wait_for_a_long_running_write(tmp_path):
         writer.join(10)
     assert store.query(scope())["alerts"][0]["occurrence_count"] == 3
     assert store.checkpoint(scope()) == "cursor-2"
+
+
+def _telemetry(number, binary="nmap", arguments="-sT 10.0.0.1", at="2026-11-21T00:00:01Z", exec_id=None):
+    return {"event_id": f"e{number:05d}", "time": at, "process_exec": {
+        "process": {"docker": "container-one", "binary": binary, "arguments": arguments,
+                    "exec_id": exec_id or f"x{number}"}}}
+
+
+def _rows(store, table):
+    return store.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
+def test_telemetry_events_are_aggregated_not_retained(tmp_path):
+    store = store_at(tmp_path / "state.db")
+    for batch in range(20):
+        store.consume(scope(), [_telemetry(batch * 50 + n) for n in range(50)], f"cursor-{batch}")
+    assert _rows(store, "events") == 0, "raw telemetry events must not be kept"
+    alert = store.query(scope())["alerts"][0]
+    assert alert["occurrence_count"] == 1000
+    assert len(alert["evidence_refs"]) == 20
+
+
+def test_redelivered_telemetry_is_counted_once_and_changed_content_is_rejected(tmp_path):
+    store = store_at(tmp_path / "state.db")
+    store.consume(scope(), [_telemetry(1), _telemetry(2)], "cursor-1")
+    store.consume(scope(), [_telemetry(1), _telemetry(2), _telemetry(3)], "cursor-2")
+    assert store.query(scope())["alerts"][0]["occurrence_count"] == 3
+    with pytest.raises(ValueError, match="identity changed content"):
+        store.consume(scope(), [_telemetry(1, arguments="-sT 10.0.0.2")], "cursor-3")
+    assert store.checkpoint(scope()) == "cursor-2"
+
+
+def test_a_late_event_with_a_lower_id_replaces_the_counted_duplicate_of_the_same_process(tmp_path):
+    store = store_at(tmp_path / "state.db")
+    store.consume(scope(), [_telemetry(5, exec_id="same")], "cursor-1")
+    store.consume(scope(), [_telemetry(1, exec_id="same")], "cursor-2")
+    # The first process hook seen owns the exec id; the later one is a duplicate hook and is not counted.
+    assert store.query(scope())["alerts"][0]["occurrence_count"] == 1
+
+
+def test_window_length_comes_from_the_policy(tmp_path, monkeypatch):
+    import copy
+    from detection.core import engine
+    from detection.core.rules import telemetry_rules
+    policy = copy.deepcopy(telemetry_rules.load_policy())
+    policy["command_windows"]["window_seconds"] = 60
+    policy["network_fanout"]["scoring_window_seconds"] = 60
+    monkeypatch.setattr(engine, "policy", lambda: policy)
+    store = store_at(tmp_path / "state.db")
+    store.consume(scope(), [_telemetry(1, at="2026-11-21T00:00:01Z"), _telemetry(2, at="2026-11-21T00:00:45Z")], "c")
+    alerts = store.query(scope())["alerts"]
+    assert [alert["window_seconds"] for alert in alerts] == [60]
+    assert alerts[0]["occurrence_count"] == 2

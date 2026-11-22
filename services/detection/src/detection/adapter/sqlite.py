@@ -3,13 +3,14 @@ import hashlib
 import hmac
 import json
 import sqlite3
+import zlib
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from ..core.events import canonical, digest, identity, timestamp
-from ..core.engine import detect, rule_version, window_for
+from ..core.engine import decorate, detect, rule_version, telemetry_state, window_for
 from ..core.rules.telemetry_rules import _command
 
 
@@ -33,8 +34,13 @@ class Store:
             CREATE TABLE IF NOT EXISTS events(scope TEXT,event_id TEXT,window TEXT,payload TEXT NOT NULL,
                 PRIMARY KEY(scope,event_id));
             CREATE INDEX IF NOT EXISTS events_window ON events(scope,window);
-            CREATE TABLE IF NOT EXISTS executions(scope TEXT,container TEXT,exec_id TEXT,event_id TEXT,
-                PRIMARY KEY(scope,container,exec_id));
+            CREATE TABLE IF NOT EXISTS scopes(id INTEGER PRIMARY KEY,scope TEXT NOT NULL UNIQUE);
+            CREATE TABLE IF NOT EXISTS executions(scope_id INTEGER,container TEXT,exec_id TEXT,event_id TEXT,
+                PRIMARY KEY(scope_id,container,exec_id)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS window_state(scope_id INTEGER,window TEXT,state BLOB NOT NULL,
+                PRIMARY KEY(scope_id,window)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS seen(scope_id INTEGER,event BLOB,content BLOB NOT NULL,
+                PRIMARY KEY(scope_id,event)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY,scope TEXT,window TEXT,payload TEXT);
             CREATE TABLE IF NOT EXISTS changes(revision INTEGER PRIMARY KEY AUTOINCREMENT,
                 id TEXT,scope TEXT,payload TEXT,operation TEXT);
@@ -71,11 +77,28 @@ class Store:
             row = db.execute("SELECT cursor FROM sources WHERE scope=?", (canonical({**identity(scope), "source": source}),)).fetchone()
             return row[0] if row else None
 
+    def _scope_id(self, key):
+        row = self.db.execute("SELECT id FROM scopes WHERE scope=?", (key,)).fetchone()
+        if row:
+            return row[0]
+        return self.db.execute("INSERT INTO scopes(scope) VALUES(?)", (key,)).lastrowid
+
+    @staticmethod
+    def _short(value):
+        return hashlib.blake2b(value.encode(), digest_size=8).digest()
+
     def consume(self, scope, events, cursor, source="observation", caught_up=True, state="active"):
+        """Apply one batch and advance the checkpoint in one transaction.
+
+        Telemetry is folded into a per-window aggregate (``window_state``) and the raw events are not
+        kept; the canonical archive stays the record of them. Business and honeypot events are still kept
+        and their window recomputed.
+        """
         scope = identity(scope)
         key = canonical(scope)
         with self.lock, self.db:
-            touched = set()
+            sid = self._scope_id(key)
+            touched, aggregates = set(), {}
             for event in events:
                 event = {name: value for name, value in event.items() if name != "_command_duplicate"}
                 if not isinstance(event.get("event_id"), str) or not event["event_id"]:
@@ -87,45 +110,70 @@ class Store:
                 if window is None:
                     continue
                 payload = canonical(event)
+                if window.startswith("telemetry:"):
+                    self._fold(sid, window, event, payload, aggregates)
+                    continue
                 old = self.db.execute("SELECT payload FROM events WHERE scope=? AND event_id=?", (key, event["event_id"])).fetchone()
                 if old:
                     if old[0] != payload:
                         raise ValueError("event identity changed content")
                     continue
                 self.db.execute("INSERT INTO events VALUES(?,?,?,?)", (key, event["event_id"], window, payload))
-                command = _command(event)
-                if command and command[0].get("exec_id"):
-                    process = command[0]
-                    self.db.execute("INSERT OR IGNORE INTO executions VALUES(?,?,?,?)",
-                                    (key, process["docker"], process["exec_id"], event["event_id"]))
                 touched.add(window)
+            for window, aggregate in sorted(aggregates.items()):
+                self.db.execute("INSERT OR REPLACE INTO window_state VALUES(?,?,?)",
+                                (sid, window, zlib.compress(canonical(aggregate.to_json()).encode(), 3)))
+                self._publish(key, window, decorate(scope, self.version, aggregate.alerts()))
             for window in sorted(touched):
                 records = [json.loads(row[0]) for row in self.db.execute(
                     "SELECT payload FROM events WHERE scope=? AND window=? ORDER BY event_id", (key, window))]
-                for event in records:
-                    command = _command(event)
-                    if command and command[0].get("exec_id"):
-                        process = command[0]
-                        owner = self.db.execute("SELECT event_id FROM executions WHERE scope=? AND container=? AND exec_id=?",
-                                                (key, process["docker"], process["exec_id"])).fetchone()
-                        if owner and owner[0] != event["event_id"]:
-                            event["_command_duplicate"] = True
-                found = {alert["id"]: alert for alert in detect(scope, window, records, self.version)}
-                previous = {row["id"]: row["payload"] for row in self.db.execute(
-                    "SELECT id,payload FROM alerts WHERE scope=? AND window=?", (key, window))}
-                for alert_id, alert in found.items():
-                    payload = canonical(alert)
-                    if previous.get(alert_id) == payload:
-                        continue
-                    self.db.execute("INSERT OR REPLACE INTO alerts VALUES(?,?,?,?)", (alert_id, key, window, payload))
-                    self.db.execute("INSERT INTO changes(id,scope,payload,operation) VALUES(?,?,?,'upsert')", (alert_id, key, payload))
-                for alert_id in previous.keys() - found.keys():
-                    self.db.execute("DELETE FROM alerts WHERE id=?", (alert_id,))
-                    self.db.execute("INSERT INTO changes(id,scope,payload,operation) VALUES(?,?,?,'delete')", (alert_id, key, previous[alert_id]))
+                self._publish(key, window, {alert["id"]: alert for alert in detect(scope, window, records, self.version)})
             self.db.execute("INSERT INTO sources(scope,cursor,updated,error,state) VALUES(?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET "
                             "cursor=excluded.cursor,updated=excluded.updated,error=excluded.error,state=excluded.state",
                             (canonical({**scope, "source": source}), cursor, datetime.now(timezone.utc).isoformat(),
                              None if caught_up else "catching_up", state))
+
+    def _fold(self, sid, window, event, payload, aggregates):
+        """Count one telemetry event into its window exactly once."""
+        event_id = event["event_id"]
+        name, content = self._short(event_id), self._short(payload)
+        seen = self.db.execute("SELECT content FROM seen WHERE scope_id=? AND event=?", (sid, name)).fetchone()
+        if seen:
+            if seen[0] != content:
+                raise ValueError("event identity changed content")
+            return
+        self.db.execute("INSERT INTO seen VALUES(?,?,?)", (sid, name, content))
+        command = _command(event)
+        if command and command[0].get("exec_id"):
+            process = command[0]
+            self.db.execute("INSERT OR IGNORE INTO executions VALUES(?,?,?,?)",
+                            (sid, process["docker"], process["exec_id"], event_id))
+            owner = self.db.execute("SELECT event_id FROM executions WHERE scope_id=? AND container=? AND exec_id=?",
+                                    (sid, process["docker"], process["exec_id"])).fetchone()
+            if owner and owner[0] != event_id:
+                # The same process seen by another hook is counted once, by the hook seen first.
+                event = {**event, "_command_duplicate": True}
+        aggregate = aggregates.get(window)
+        if aggregate is None:
+            row = self.db.execute("SELECT state FROM window_state WHERE scope_id=? AND window=?", (sid, window)).fetchone()
+            aggregate = aggregates[window] = telemetry_state(window, json.loads(zlib.decompress(row[0])) if row else None)
+        aggregate.add(event_id, event)
+
+    def _publish(self, key, window, found):
+        """Make the stored alerts of a window equal ``found`` and log each change."""
+        previous = {row["id"]: row["payload"] for row in self.db.execute(
+            "SELECT id,payload FROM alerts WHERE scope=? AND window=?", (key, window))}
+        if isinstance(found, list):
+            found = {alert["id"]: alert for alert in found}
+        for alert_id, alert in found.items():
+            payload = canonical(alert)
+            if previous.get(alert_id) == payload:
+                continue
+            self.db.execute("INSERT OR REPLACE INTO alerts VALUES(?,?,?,?)", (alert_id, key, window, payload))
+            self.db.execute("INSERT INTO changes(id,scope,payload,operation) VALUES(?,?,?,'upsert')", (alert_id, key, payload))
+        for alert_id in previous.keys() - found.keys():
+            self.db.execute("DELETE FROM alerts WHERE id=?", (alert_id,))
+            self.db.execute("INSERT INTO changes(id,scope,payload,operation) VALUES(?,?,?,'delete')", (alert_id, key, previous[alert_id]))
 
     def failed(self, scope, code, source="observation"):
         with self.lock, self.db:
