@@ -73,6 +73,8 @@
 仅支持 dsh，使用同一模型配置；另构建 `deploy/detection/Dockerfile` 镜像。
 三队同时开始解题（线程并发），任一队失败时立刻把平台数据库、两台 worker 各自的拓扑状态和
 带时间戳的容器日志写入 `diagnostics/live-team-<队伍>/`，因为随后的清理会归档并销毁拓扑。
+部署和检测套件的控制面按每台 worker 2 个环境设置放置容量（`E2E_WORKER_CAPACITY` 可覆盖，0 表示只由 worker 自己准入；`e2e-worker-admission` 不设置），
+原因见 [worker 容量与放置](../../docs/ongoing/worker-capacity.md)。
 还核对已部署的每个代次在检测服务里不是 `pending` 且无错误，归档后的状态写入证据但不作为通过条件。
 证据写入本次 stack 的 detection 和 dsh 目录，跳过不计通过。
 

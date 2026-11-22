@@ -209,3 +209,26 @@ def test_stack_accepts_layout_specific_settings_without_losing_its_own(tmp_path)
     environment = stack.environment()
     assert environment["SYSBOX_API_HOST_ADDR"] == "10.203.254.1" and environment["SYSFIELD_GATEWAYS_JSON"] == "{}"
     assert environment["COMPOSE_PROJECT_NAME"] == stack.project and environment["SYSFIELD_MASTER_KEY"] == stack.master_key
+
+
+def test_worker_capacity_is_opt_in_so_the_admission_suite_still_meets_the_workers_own_refusal(tmp_path):
+    lab = LabConfig.load(lab_file(tmp_path))
+    default = json.loads(control_environment(lab, SECRETS, backend_image="be:1", web_image="web:1")["SYSFIELD_SYSBOX_WORKERS_JSON"])
+    assert all("capacity" not in worker for worker in default.values())
+
+
+def test_a_worker_capacity_makes_placement_wait_instead_of_pinning_a_topology_to_a_full_worker(tmp_path):
+    """Placement counts environments but a worker admits by CPU; with no capacity a heavy scenario is pinned to a
+    worker that then refuses it for good (a topology is never re-placed). A capacity keeps the choice honest."""
+    lab = LabConfig.load(lab_file(tmp_path))
+    env = control_environment(lab, SECRETS, backend_image="be:1", web_image="web:1", worker_capacity=2)
+    registry = json.loads(env["SYSFIELD_SYSBOX_WORKERS_JSON"])
+    assert registry == {"worker-a": {"url": "http://10.203.254.2:39876", "token": "g" * 48, "capacity": 2},
+                        "worker-b": {"url": "http://10.203.254.3:39876", "token": "h" * 48, "capacity": 2}}
+
+
+@pytest.mark.parametrize("bad", [-1, 0.5, True])
+def test_a_worker_capacity_must_be_a_positive_integer_or_absent(tmp_path, bad):
+    lab = LabConfig.load(lab_file(tmp_path))
+    with pytest.raises(ValueError, match="capacity"):
+        control_environment(lab, SECRETS, backend_image="be:1", web_image="web:1", worker_capacity=bad)
