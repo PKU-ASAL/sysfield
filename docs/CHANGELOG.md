@@ -1,5 +1,14 @@
 # 重要变化
 
+## 未发布：补齐 e2e-release-lifecycle 目标并修正 admin 环境控制套件的 worker 数
+
+只影响测试入口。
+
+- `tests/e2e/README.md` 一直记录 `make e2e-release-lifecycle`，`Makefile` 却没有这个目标，命令跑不了。补上，使用 `E2E_RESOURCE_WORKERS`（默认 4）作为 reconcile worker 数。
+- `test_admin_environment_control` 断言 `reconcile_workers >= 2`，而 `e2e-admin-environment-control` 没传 `E2E_RECONCILE_WORKERS`，默认值 1，通过 `make` 运行必然失败。改为同样传入。
+- `test_layout.py` 新增守卫：README 记录的 e2e 命令必须存在于 Makefile，要求多 worker 的套件必须传 `E2E_RECONCILE_WORKERS`。
+- 验证：`e2e-release-lifecycle` 在真实栈通过（2 项，207 秒）；`e2e-admin-environment-control` 只确认了断言与缺变量的关系，没有重跑。
+
 ## 未发布：修复赛题分层后遗留的 E2E 路径与 blog 启动竞争
 
 只影响测试、示例比赛定义和 `prod/L5-office-intranet` 的 blog 节点脚本，不改平台运行时和数据库。

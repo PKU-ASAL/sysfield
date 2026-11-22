@@ -111,3 +111,25 @@ def test_cases_do_not_join_bare_bundle_names_or_missing_fixtures() -> None:
         if 'parent/"fixtures"' in text.replace(" ", "") and "cases" in path.parts:
             problems.append(f"{path.relative_to(ROOT)}: fixtures resolved next to the case, not tests/e2e/fixtures")
     assert not problems, problems
+
+
+def _make_targets() -> dict[str, str]:
+    targets, current = {}, None
+    for line in (ROOT / "Makefile").read_text().splitlines():
+        match = re.match(r"^([A-Za-z0-9_.-]+):", line)
+        if match:
+            current = match.group(1)
+            targets[current] = ""
+        elif current and line.startswith("\t"):
+            targets[current] += line + "\n"
+    return targets
+
+
+def test_documented_e2e_commands_exist_and_pass_required_workers() -> None:
+    targets = _make_targets()
+    documented = set(re.findall(r"make (e2e-[a-z0-9-]+)", (E2E / "README.md").read_text()))
+    assert not documented - set(targets), f"documented but missing: {sorted(documented - set(targets))}"
+    for target, recipe in targets.items():
+        for case in re.findall(r"tests/e2e/cases/[a-z_]+/test_[a-z0-9_]+\.py", recipe):
+            if "at least two workers" in (ROOT / case).read_text():
+                assert "E2E_RECONCILE_WORKERS" in recipe, f"{target} runs {case} without E2E_RECONCILE_WORKERS"
