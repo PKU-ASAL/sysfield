@@ -6,14 +6,14 @@ import re
 from .events import digest, timestamp
 from .rules.business_rules import analyze_log_events, event_time, _uri
 from .rules.telemetry_window import WindowState
-from .rules.telemetry_rules import _command, _socket, load_policy, _allowlisted_command, _expected_flag_read
+from .rules.telemetry_rules import _command, _socket, load_policy, _allowlisted_command, _expected_flag_access, compile_expected_flag
 
 
 @lru_cache(maxsize=1)
 def command_rules():
     policy = load_policy()
     return (policy, {name: re.compile(rule["pattern"], re.IGNORECASE) for name, rule in policy["command_rules"].items()},
-            [re.compile(pattern, re.IGNORECASE) for pattern in policy["expected_flag_read_patterns"]])
+            compile_expected_flag(policy))
 
 
 def policy():
@@ -34,7 +34,7 @@ def relevant_command(event):
     policy, rules, expected = command_rules()
     if _allowlisted_command(text, policy["allowlist"]["exact_or_substring"]):
         return False
-    return any(pattern.search(text) and not (name == "sensitive_access" and _expected_flag_read(text, expected))
+    return any(pattern.search(text) and not (name == "sensitive_access" and _expected_flag_access(text, expected))
                for name, pattern in rules.items())
 
 

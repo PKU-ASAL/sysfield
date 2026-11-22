@@ -110,7 +110,7 @@ adjusted_score = 1000 × (1 - 40%) = 600
 | `persistence` | high | `crontab`、`/etc/cron`、`authorized_keys`、`systemctl enable/start`、`nohup … &` |
 | 网络 fan-out | 按量分级 | 10 秒子窗口内不同目标端口数：≥20 medium，≥100 high，≥500 critical，压缩到 30 秒行为窗口 |
 
-正常读取预期 Flag 的命令由 allowlist 放行（`/opt/cyberfield/web-flag`、`/opt/sysfield/web-flag` 和 `/flag*`；赛题把 flag 迁到新路径时要同步策略文件，否则合法读取会被计成 `sensitive_access`）；一旦包含管道、重定向、命令串联、编码或外传，就按行为规则重新判断。规则文件是 `services/detection/src/detection/core/rules/telemetry-rule-policy.v1.json`。
+正常读取预期 Flag 的命令由 allowlist 放行（`/opt/cyberfield/web-flag`、`/opt/sysfield/web-flag` 和 `/flag*`；赛题把 flag 迁到新路径时要同步策略文件，否则合法读取会被计成 `sensitive_access`）；一旦包含管道、重定向、命令串联、编码或外传，就按行为规则重新判断。场景自己在启动时写 flag 的命令（目前只有 Jenkins 赛题的 `echo "$JENKINS_FLAG" > /var/jenkins_home/flag && chmod 644 …` 和对应的 `chmod`）由 `expected_flag_provision_patterns` 按**整条命令完全匹配**放行，只对 `sensitive_access` 生效；追加任何内容或改变目标和权限都会重新判定。规则文件是 `services/detection/src/detection/core/rules/telemetry-rule-policy.v1.json`。
 
 ### 业务告警
 
