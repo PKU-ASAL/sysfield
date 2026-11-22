@@ -162,7 +162,7 @@ function ServiceCredentialContent({
             />
             <Input
               aria-label="服务身份"
-              placeholder="稳定服务身份，例如 analysis-worker"
+              placeholder="稳定服务身份：检测服务 detection，评分服务 scorer"
               value={service}
               onChange={(e) => setService(e.target.value)}
               maxLength={80}
@@ -176,16 +176,11 @@ function ServiceCredentialContent({
                   ? [
                       {
                         value: "analysis:observations:read",
-                        label: "本场保留遥测只读（含历史、退休和 admin-only）",
+                        label: "检测服务：本场保留遥测只读（含历史、退休和 admin-only）",
                       },
                       {
-                        value: "scoring:adjustment:write",
-                        label: "本场 B 榜扣减发布",
-                      },
-                      {
-                        value:
-                          "analysis:observations:read,scoring:adjustment:write",
-                        label: "本场分析读取与 B 榜发布（组合授权）",
+                        value: "scoring:read,scoring:adjustment:write",
+                        label: "评分服务：读取本场 B 榜数据并发布扣减",
                       },
                     ]
                   : [
