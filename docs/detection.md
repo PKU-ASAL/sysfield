@@ -49,8 +49,15 @@ generation 和规则身份。不同代次即使容器名相同也保持独立。
 `<root>/<campaign>/<assignment>/<generation>/*.jsonl`。记录包含稳定
 `event_id`、带时区 `time` 和 `record`。源采集器在容器删除前保存日志。
 每个文件独立游标，只提交完整行。截断或读取期间轮转报错；新 inode 从头
-读取并按事件 ID 去重。原生日志通过 #99 迁入的场景解析器转换，本服务尚未
-自动部署 worker 采集器。仅连接 Tetragon 时覆盖范围为主机遥测。
+读取并按事件 ID 去重。仅连接 Tetragon 时覆盖范围为主机遥测。
+
+**分层。** `core/rules/business_rules.py` 是纯聚合：只接收已规范化的事件，产出
+扫描、POC 和蜜罐告警，不读文件。把各蜜罐的原生日志（Cowrie、OpenCanary、Apache、
+MySQL general log、AlterHive）解析成规范化事件的代码在 `adapter/collector/`，只被
+离线重放使用（`python -m detection.adapter.collector.logs --logs <文件或目录> --output <结果>`），
+服务运行时读的是上面那个规范化 JSONL 目录，不经过这些解析器。**目前没有任何
+进程把原生采集器的输出转成这个目录，所以业务链路在生产里没有输入。**
+`tests/test_layering.py` 固定了这个边界：核心层不能依赖适配层和编排层，也不能遍历目录。
 
 ## 查询
 

@@ -1,6 +1,8 @@
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
+from ipaddress import ip_address
 
 
 def canonical(value):
@@ -25,3 +27,20 @@ def timestamp(value):
     if parsed.tzinfo is None:
         raise ValueError("event time must include timezone")
     return parsed.astimezone(timezone.utc)
+
+
+def source_ip(value):
+    """Canonicalize addresses without interpreting an unbracketed IPv6 tail as a port."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if value.lower() == "localhost":
+        return "localhost"
+    endpoint = re.fullmatch(r"\[([^\]]+)\](?::[0-9]+)?|([^:]+):[0-9]+", value)
+    if endpoint:
+        value = endpoint[1] or endpoint[2]
+    try:
+        address = ip_address(value)
+    except ValueError:
+        return ""
+    return str(getattr(address, "ipv4_mapped", None) or address).split("%", 1)[0]

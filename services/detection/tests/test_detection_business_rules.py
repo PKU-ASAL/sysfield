@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from detection.core.rules.business_rules import POLICY, analyze_logs, load_policy
+from detection.adapter.collector.logs import analyze_logs
+from detection.core.rules.business_rules import POLICY, load_policy
 
 
 def analyze(events, policy=None):
@@ -152,7 +153,7 @@ def test_unsupported_honeypot_sources_and_non_honeypot_dirs_are_ignored(tmp_path
 
 
 def test_native_honeypot_events_carry_collector_generation(tmp_path):
-    from detection.core.rules.business_rules import iter_log_events
+    from detection.adapter.collector.logs import iter_log_events
 
     path = collector_file(tmp_path, "honeypot-office", "_var_lib_honeypot_hits.jsonl", "1-2-0.jsonl",
                           [cowrie(0)], generation=1)

@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 from .events import digest, timestamp
-from .rules.business_rules import analyze_log_events, _time, _uri
+from .rules.business_rules import analyze_log_events, event_time, _uri
 from .rules.telemetry_rules import analyze_records, _command, _socket, load_policy, _allowlisted_command, _expected_flag_read
 
 
@@ -40,7 +40,7 @@ def window_for(event):
     if relevant_command(event) or _socket(event):
         stamp = timestamp(event["time"])
         return f"telemetry:{int(stamp.timestamp()) // 30 * 30}"
-    stamp = _time(event, record, occurrence_only=True)
+    stamp = event_time(event, record, occurrence_only=True)
     if stamp is None:
         raise ValueError("invalid occurrence time")
     if isinstance(record.get("honeypot"), dict):
@@ -57,7 +57,7 @@ def detect(scope, window, records, version):
     else:
         result = analyze_log_events(
             ((event["event_id"], event, event.get("record", event),
-              _time(event, event.get("record", event), occurrence_only=True)) for event in records),
+              event_time(event, event.get("record", event), occurrence_only=True)) for event in records),
             honeypot_window_seconds=30)
     alerts = []
     for alert in result["alerts"]:
