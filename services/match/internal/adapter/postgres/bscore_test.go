@@ -118,7 +118,21 @@ func TestBScoreTeamScopedPublisher(t *testing.T) {
 		require.Empty(t, page.Next)
 		require.Empty(t, get(l, l.id).Targets)
 	}
-	for _, p := range []identity.Principal{admin, campaignPublisher} {
+	_, readRaw, err := svc.Issue(ctx, admin, credentials.Token{Name: "scorer-read", ExpiresAt: time.Now().Add(time.Hour), Principal: identity.Principal{
+		Kind: identity.Service, SubjectID: publisher, Scopes: []string{"scoring:read"}, Bounds: identity.Bounds{CampaignID: f.CampaignID},
+	}})
+	require.NoError(t, err)
+	scoringReader, err := svc.Authenticate(ctx, readRaw)
+	require.NoError(t, err)
+	// A campaign-wide write credential publishes but no longer reads targets or the snapshot.
+	_, err = store.TargetContexts(ctx, campaignPublisher, f.CampaignID, "", 1)
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	_, err = store.Snapshot(ctx, campaignPublisher, f.CampaignID, "", 50)
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	readerSnapshot, err := store.Snapshot(ctx, scoringReader, f.CampaignID, "", 50)
+	require.NoError(t, err)
+	require.Equal(t, f.CampaignID, readerSnapshot.CampaignID)
+	for _, p := range []identity.Principal{admin, scoringReader} {
 		page, err := store.TargetContexts(ctx, p, f.CampaignID, "", 1)
 		require.NoError(t, err)
 		require.Len(t, page.Targets, 1)
@@ -373,7 +387,7 @@ func TestBScoreObjectiveUpdateThroughHTTP(t *testing.T) {
 		require.NoError(t, err)
 	}
 	credentialService := credentials.New(postgres.NewSecurityStore(pool))
-	issued, raw, err := credentialService.Issue(ctx, admin, credentials.Token{Name: "evaluator", ExpiresAt: time.Now().Add(time.Hour), Principal: identity.Principal{Kind: identity.Service, SubjectID: publisher, Scopes: []string{"scoring:adjustment:write"}, Bounds: identity.Bounds{CampaignID: f.CampaignID}}})
+	issued, raw, err := credentialService.Issue(ctx, admin, credentials.Token{Name: "evaluator", ExpiresAt: time.Now().Add(time.Hour), Principal: identity.Principal{Kind: identity.Service, SubjectID: publisher, Scopes: []string{"scoring:adjustment:write", "scoring:read"}, Bounds: identity.Bounds{CampaignID: f.CampaignID}}})
 	require.NoError(t, err)
 	assignment, err := postgres.NewAssignmentRepository(pool).GetAssignment(ctx, f.AssignmentID)
 	require.NoError(t, err)

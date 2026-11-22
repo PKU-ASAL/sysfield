@@ -1425,8 +1425,10 @@ paths:
       operationId: bScoreTargets
       summary: Read current B-score target context for an external publisher
       description: >-
-        Campaign administrator or campaign-bound scoring-adjustment service only.
-        A team-bound service receives only assignments in Matches with that fixed
+        Campaign administrator session, a campaign-bound scoring:read service, or a service
+        bound to one blue seat with scoring:adjustment:write. A campaign-wide
+        scoring:adjustment:write or analysis:observations:read credential does not read
+        targets. A seat-bound service receives only assignments in Matches with that fixed
         blue seat. Returns canonical score-included assignment identities, including
         retained retired assignments, and objective names. Previous assignment IDs
         are from retired assignments in the same Match and preserved scoring lineage.
@@ -1547,7 +1549,7 @@ paths:
     get:
       operationId: bScoreSnapshot
       summary: Read B leaderboard totals and authorized environment reward details
-      description: Same-score teams tie; no A reached_at semantics. Results can lag A. Admin or campaign participant; campaign service requires analysis or adjustment scope. Details are limited to authorized Matches.
+      description: Same-score teams tie; no A reached_at semantics. Results can lag A. Administrator session, campaign participant, or a campaign-bound scoring:read service. Campaign-wide scoring:adjustment:write and analysis:observations:read credentials do not read the snapshot. Details are limited to authorized Matches.
       parameters:
       - {name: campaign_id, in: query, required: true, schema: {type: string, minLength: 1}}
       - {name: after, in: query, schema: {type: string, maxLength: 128}}
@@ -1642,7 +1644,9 @@ paths:
                   type: string
                   description: Optional service campaign bound; ordinary administrators must supply it.
                     analysis:observations:read always requires a campaign and permits retained historical,
-                    retired and admin-only observations in that campaign only. Not accepted for participant
+                    retired and admin-only observations in that campaign only. scoring:read always requires a
+                    campaign and no team, assignment or generation bound; it reads B-score targets, the B-score
+                    snapshot and the runtime summary of that campaign only. Not accepted for participant
                     credentials.
                 team_id:
                   type: string
@@ -2652,7 +2656,10 @@ paths:
       operationId: getAssignmentRuntime
       summary: Administrator view of where an environment runs and what its runtime operation waits for
       description: >-
-        Administrator only. For every generation of the Assignment, newest first: the topology
+        Administrators get the full view below. A campaign-bound scoring:read service gets only
+        the runtime summary (AssignmentRuntimeSummary: whether each generation ran and its
+        diagnosis, no worker, topology, operation or reset detail) and only for Assignments of
+        its own campaign. For every generation of the Assignment, newest first: the topology
         name its worker's Sysbox knows it by, the worker it was placed on, and the newest runtime
         journal operation with a diagnosis. A reset or cleanup that does not advance is explained
         by the oldest generation whose diagnosis is not settled. retrying_cleanup means a
@@ -2667,8 +2674,11 @@ paths:
           description: Runtime view
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/AssignmentRuntime'}
-        '403': {description: Administrator required}
+              schema:
+                oneOf:
+                - {$ref: '#/components/schemas/AssignmentRuntime'}
+                - {$ref: '#/components/schemas/AssignmentRuntimeSummary'}
+        '403': {description: Administrator or scoring:read service of the Assignment's campaign required}
         '404': {description: Unknown Assignment}
         '503': {description: Runtime journal unavailable}
   /v1/assignments/{assignment_id}/pause:
@@ -4882,6 +4892,25 @@ components:
         failure_message:
           type: string
           nullable: true
+    AssignmentRuntimeSummary:
+      type: object
+      description: Service view of the runtime record; never carries workers, topology names, journal rows or reset details
+      required: [assignment_id, generation, generations]
+      properties:
+        assignment_id: {type: string}
+        generation: {type: integer, minimum: 0, description: Current generation}
+        generations:
+          type: array
+          description: Every generation up to the current one, newest first
+          items:
+            type: object
+            required: [generation, diagnosis, has_runtime]
+            properties:
+              generation: {type: integer, minimum: 0}
+              diagnosis:
+                type: string
+                enum: [not_started, in_progress, waiting_for_worker, awaiting_cleanup, retrying_cleanup, needs_recovery, settled]
+              has_runtime: {type: boolean, description: The generation was placed on a worker or has a runtime operation}
     AssignmentRuntime:
       type: object
       required: [assignment_id, generation, generations]
