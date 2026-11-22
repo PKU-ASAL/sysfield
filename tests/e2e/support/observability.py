@@ -35,6 +35,20 @@ class ObservedPlatform:
     files: Path
 
 
+
+def observed_pairs(pairings, prepared_teams, rows):
+    """Each red team's active row and its blue observer's token.
+
+    Fixture pairings name teams by label; the platform assigns the team ids.
+    """
+    by_label = {team["label"]: team for team in prepared_teams}
+    pairs = []
+    for red, blue in pairings:
+        red_id = by_label[red]["team_id"]
+        row = next(r for r in rows if r["team_id"] == red_id and r["active"])
+        pairs.append((row, by_label[blue]["team_token"]))
+    return pairs
+
 @pytest.fixture(scope="module")
 def observed(tmp_path_factory):
     artifacts = tmp_path_factory.mktemp("e2e-observability")
@@ -65,11 +79,9 @@ def observed(tmp_path_factory):
         flow.open()
         rows = flow.wait_ready()
         teams = []
-        tokens = {team["team_id"]: team["team_token"] for team in prepared.teams}
-        for red_team_id, blue_team_id in fixture.pairings:
-            row = next(r for r in rows if r["team_id"] == red_team_id and r["active"])
+        for row, blue_token in observed_pairs(fixture.pairings, prepared.teams, rows):
             topology = row["topology_name"]
-            teams.append(ObservedTeam(team_session(endpoints, tokens[blue_team_id]), row["assignment_id"],
+            teams.append(ObservedTeam(team_session(endpoints, blue_token), row["assignment_id"],
                                       topology, topology_container(topology)))
         yield ObservedPlatform(stack, flow, teams, artifacts / "state/campaigns/observations")
     finally:

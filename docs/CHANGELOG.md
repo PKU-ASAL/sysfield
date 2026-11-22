@@ -1,5 +1,12 @@
 # 重要变化
 
+## 未发布：修复 observability 夹具把队伍标签当作队伍 ID
+
+只影响测试夹具。
+
+- `e2e-observability` 的夹具拿 fixture 的 `pairings`（队伍标签，如 `team-a`）去匹配平台返回行里平台分配的队伍 ID，两者不是同一套，匹配会抛 `StopIteration`。新增纯函数 `observed_pairs` 按标签找到队伍再取其 ID 和观察方 token，并有单元测试。
+- 验证：同一组数据下原逻辑抛 `StopIteration`（本机复现）；修复后 `e2e-observability` 真实栈 12 项通过（250 秒）。**没有在修复前对 `dev` 原版本跑过真实栈**，所以"原版本在真实栈上必然失败"是从代码和数据推出的，不是实测。
+
 ## 未发布：补齐 e2e-release-lifecycle 目标并修正 admin 环境控制套件的 worker 数
 
 只影响测试入口。
