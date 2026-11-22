@@ -358,9 +358,12 @@ def test_committed_campaign_creates_no_runtime_resources(platform, request, tmp_
     assert not any(row.get("active") for row in rows)
     assignment_id = rows[0]["assignment_id"]
 
-    with pytest.raises(APIError) as join_denied:
-        team_session(endpoints, prepared.teams[0]["team_token"])
-    assert join_denied.value.status == 409, "enrollment before open must be refused"
+    # A team may log in and wait before the campaign opens; only resource
+    # operations require `open` (docs/competition.md).
+    waiting = team_session(endpoints, prepared.teams[0]["team_token"])
+    with pytest.raises(APIError) as activate_denied:
+        waiting.post(f"/v1/contestant/assignments/{assignment_id}/activate")
+    assert activate_denied.value.status == 409, "activation before open must be refused"
 
     with pytest.raises(APIError) as provision_denied:
         admin.post(f"/v1/assignments/{assignment_id}/provision")

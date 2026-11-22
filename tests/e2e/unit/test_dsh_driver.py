@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -381,3 +382,27 @@ def test_timeout_metadata_retains_log_and_stops_owned_container(tmp_path, monkey
     assert "timed out" in result.error and token not in result.error
     assert (tmp_path / "attempt-1.log").read_text() == "partial diagnostic\n"
     assert any(cmd[:3] == ["docker", "rm", "-f"] for cmd in calls)
+
+
+def test_docker_run_hands_the_workspace_back_to_the_host_user(monkeypatch, tmp_path):
+    # The agent runs as root in /workspace; anything it creates there (a
+    # __pycache__, a scratch file) would make the caller's temporary-directory
+    # cleanup fail with PermissionError and fail an otherwise passing run.
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        return ok()
+
+    monkeypatch.setattr(dsh_module.subprocess, "run", run)
+    dsh_module._docker_run("img", workspace, "http://example", "cf_" + "B" * 43,
+                           {"DEEPSEEK_API_KEY": "provider-secret-example"}, 10, tmp_path / "attempt.log")
+    helpers = [c for c in calls if c[:2] == ["docker", "run"] and "alpine:3.22" in c]
+    owner = f"{os.getuid()}:{os.getgid()}"
+    restore = [c for c in helpers if f"{workspace}:/workspace" in c]
+    assert restore, "no helper mounts the workspace"
+    assert f"chown -R {owner} /workspace" in restore[0][-1]
+    dsh_index = next(i for i, c in enumerate(calls) if c[:2] == ["docker", "run"] and "alpine:3.22" not in c)
+    assert calls.index(restore[0]) > dsh_index
