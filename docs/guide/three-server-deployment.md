@@ -293,21 +293,20 @@ export SYSFIELD_COOKIE_FILE=/root/sysfield-admin.cookies   # 受保护，不提�
 
 检测服务（detection）和评分服务（scorer）绑定一场比赛，独立于主 compose 项目运行，各自只拿自己的密钥。完整变量、密钥文件和固定值见[检测 Docker 部署](../../deploy/detector/README.md)，行为与限制见[检测指南](../detection.md)。
 
-> 当前是手工流程；引入 `./sysfield detector up` 后，这一节会改为一条命令，本节的签发和写文件步骤随之取消。
+在控制节点用一条命令完成（变量含义和手工等价做法见[检测 Docker 部署](../../deploy/detector/README.md)）：
 
-1. **签发两张比赛级服务凭据**（管理端 → 服务凭据，选这场比赛）。服务身份一栏**只填** `detector` 和 `scorer`，不要附带中文说明，否则身份会变成别的字符串，B 榜发布会被平台以 403 拒绝：
+1. **预览启动**：
 
-   | 名称（建议） | 服务身份 | 授权用途 |
-   | --- | --- | --- |
-   | `detector-<比赛简称>` | `detector` | 检测服务：读取观测（`analysis:observations:read`） |
-   | `scorer-<比赛简称>` | `scorer` | 评分服务：读取本场 B 榜数据并发布扣减（`scoring:read` 加 `scoring:adjustment:write`） |
+   ```sh
+   ./sysfield detector up <比赛 ID> --admin <已批准管理员的邮箱或用户 ID> --dry-run   # 先看它要做什么
+   ./sysfield detector up <比赛 ID> --admin <管理员> --image sysfield-detector:<tag> \
+     --platform-url http://<控制面地址>:<端口> --gateway-url http://<控制面地址>:<端口>
+   ```
 
-   有效期要晚于 B 榜 `accept_until`。令牌只显示一次，**不要贴进对话或文档**。
-2. **写密钥文件**：在控制节点的 `DETECTOR_SECRET_DIR`（建议 `/etc/sysfield/detector`，目录 0750，文件 0640，属主 root、组 10001）放四个文件：`detector-platform-token`、`scorer-platform-token`（上一步的两个令牌，用 `read -rs` 读入再写文件，不经过命令行参数），以及自己生成的 `detector-api-token`、`detector-cursor-key`（各 `openssl rand -hex 32`）。
-3. **配置 B 榜发布方**：比赛成绩页把 `publisher` 设为 `scorer`，`accept_until` 不早于比赛关闭。配置可再次修改，但不能删除。
-4. **以预览启动**：填 `deploy/detector/.env.example` 对应的私有配置（`BSCORE_MODE=preview`），先 `--dry-run`，再启动 `detector`，确认 `/v1/sources` 无错误后启动 `scorer`（`--profile scoring`）。
-5. **核对预览**：`report.json` 中每个目标状态为 `preview`，没有错误，预计比例符合预期；此时平台上没有任何扣分指令。
-6. **发布**：确认后把 `BSCORE_MODE` 改为 `publish` 并重建 `scorer`。发布可纠正：用更高版本重发，可降为 0。
+   命令用一次性容器签发 `detector` 与 `scorer` 两张凭据，令牌直接写进密钥文件；你不需要在管理页签发，也不会接触令牌。身份由命令固定，不会再出现把说明文字填进身份栏的问题。
+2. **配置 B 榜发布方**（管理端，需要管理员会话）：比赛成绩页把 `publisher` 设为 `scorer`，`accept_until` 不早于比赛关闭。配置可再次修改，但不能删除。
+3. **核对预览**：`./sysfield detector status <比赛 ID>` 显示评分报告摘要；报告中每个目标状态是 `preview`、没有错误，此时平台上没有任何扣分指令。
+4. **发布**：确认无误后 `./sysfield detector publish <比赛 ID> --confirm <比赛 ID>`。命令只在报告新鲜、没有错误、有目标时才会切换。发布可纠正：用更高版本重发，可降为 0。
 
 注意：主密钥 `SYSFIELD_MASTER_KEY` 也派生 gateway 的游标签名密钥，比赛期间不要轮换（见[部署与配置](../deployment.md)）。
 
