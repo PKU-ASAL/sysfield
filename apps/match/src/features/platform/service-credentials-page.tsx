@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuthSession } from "../auth/session";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
-import { errorMessage } from "../../lib/errors";
+import { UserError, errorMessage } from "../../lib/errors";
 import { Page, ResourceState, Choice, CopyValue } from "../../components/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,9 @@ interface ServiceCredential {
   expires_at: string;
   status: string;
 }
+// B 榜发布方必须与评分凭据的服务身份逐字相同，所以身份只允许英文标识。
+const SERVICE_IDENTITY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
 export function ServiceCredentialsPage() {
   const auth = useAuthSession();
   const [params, setParams] = useSearchParams();
@@ -78,6 +81,10 @@ function ServiceCredentialContent({
     setPending(true);
     setError("");
     try {
+      if (!SERVICE_IDENTITY.test(service.trim()))
+        throw new UserError(
+          "服务身份只能是英文标识（字母、数字、- 和 _，如 detection 或 scorer），不要附带说明文字",
+        );
       const n = Number(days);
       if (
         !name.trim() ||
@@ -86,10 +93,10 @@ function ServiceCredentialContent({
         n < 1 ||
         n > 30
       )
-        throw new Error("请填写名称、服务身份和 1–30 天有效期");
+        throw new UserError("请填写名称、服务身份和 1–30 天有效期");
       const result = await adminApi.post<{ token: string }>("/v1/credentials", {
         name,
-        service,
+        service: service.trim(),
         campaign_id: campaign,
         scopes: scope.split(","),
         expires_at: new Date(Date.now() + n * 86400000).toISOString(),
@@ -162,7 +169,7 @@ function ServiceCredentialContent({
             />
             <Input
               aria-label="服务身份"
-              placeholder="稳定服务身份：检测服务 detection，评分服务 scorer"
+              placeholder="服务身份，如 detection 或 scorer"
               value={service}
               onChange={(e) => setService(e.target.value)}
               maxLength={80}
@@ -176,7 +183,8 @@ function ServiceCredentialContent({
                   ? [
                       {
                         value: "analysis:observations:read",
-                        label: "检测服务：本场保留遥测只读（含历史、退休和 admin-only）",
+                        label:
+                          "检测服务：本场保留遥测只读（含历史、退休和 admin-only）",
                       },
                       {
                         value: "scoring:read,scoring:adjustment:write",
