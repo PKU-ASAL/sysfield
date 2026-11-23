@@ -1,3 +1,4 @@
+import json
 from urllib.error import HTTPError
 from urllib.parse import quote
 
@@ -17,6 +18,22 @@ def classify(exc):
     if isinstance(exc, ValueError):
         return "protocol"
     return "malformed"
+
+
+def cursor_expired(exc):
+    """True only for the gateway's ``410 {"error":"cursor_expired"}``: a cursor it cannot verify any more.
+
+    The body is read here, where the error is caught, and nothing else counts: another status, another
+    error name, a body that is not a JSON object or cannot be read is an ordinary failure. (A cursor that
+    verifies but belongs to another environment is a 400 and a caller mistake, never healed.)
+    """
+    if exc.code != 410:
+        return False
+    try:
+        body = json.loads(exc.read(4096))
+    except Exception:  # noqa: BLE001 - an unreadable or unparseable body is not the signal
+        return False
+    return isinstance(body, dict) and body.get("error") == "cursor_expired"
 
 
 def generation_catalog(rows, assignment, newest):
@@ -71,18 +88,33 @@ def sync(platform, store, campaign, stop, pages_per_source=8, business=None):
                     # generation catalog only writes ended_at on reset. Release is still required to seal.
                     ended = env.get("retired") is True or entry.get("ended_at") is not None
                     final = ended and entry.get("released") is True
+                    reset = False
+
+                    def read_page(checkpoint):
+                        query = {"generation": generation}
+                        if checkpoint:
+                            query["cursor"] = checkpoint
+                        return consume_frames(store, scope, platform.frames(path + "/export", **query), ended=ended, final=final)
+
                     try:
                         for _ in range(pages_per_source):
                             if stop.is_set():
                                 return
                             checkpoint = store.checkpoint(scope)
-                            query = {"generation": generation}
-                            if checkpoint:
-                                query["cursor"] = checkpoint
-                            if consume_frames(store, scope, platform.frames(path + "/export", **query), ended=ended, final=final):
+                            try:
+                                complete = read_page(checkpoint)
+                            except HTTPError as exc:
+                                # A cursor the gateway can no longer verify (it restarted): read this source again from
+                                # the beginning, once per round. A failure of that fresh read is an ordinary error.
+                                if not (checkpoint and not reset and cursor_expired(exc)):
+                                    raise
+                                store.reset_cursor(scope)
+                                reset = True
+                                complete = read_page(None)
+                            if complete:
                                 break
                     except HTTPError as exc:
-                        if exc.code == 404 and store.checkpoint(scope) is None:
+                        if exc.code == 404 and store.checkpoint(scope) is None and not reset:
                             store.mark_pending(scope)
                             continue
                         store.failed(scope, classify(exc))

@@ -18,6 +18,9 @@ paths:
             Environment generation source status. state is pending (nothing captured yet: not listed by the generation catalog, or listed but the export answers 404 and no data was ever read), active, draining or sealed
             (released and fully read, no longer polled). error is null, catching_up or a bounded class:
             not_found, forbidden, unavailable, unreachable, protocol, malformed, rejected.
+            When the gateway can no longer verify a stored export cursor (410 cursor_expired, for example after a gateway restart)
+            the service drops that source's checkpoint and reads it again from the beginning in the same round; this is counted in
+            cursor_resets and is not an error. Any other 4xx, including a 410 with another body, stays an error.
           content:
             application/json:
               schema:
@@ -35,6 +38,8 @@ paths:
                         state: {type: string, enum: [pending, active, draining, sealed, unknown]}
                         updated_at: {type: string, format: date-time, nullable: true}
                         error: {type: string, nullable: true}
+                        cursor_resets: {type: integer, minimum: 0, description: Times this source's checkpoint was dropped and re-read from the beginning}
+                        last_cursor_reset: {type: string, format: date-time, nullable: true}
         '401': {description: Invalid token}
   /v1/alerts:
     get:

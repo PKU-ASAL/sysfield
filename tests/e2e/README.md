@@ -81,7 +81,7 @@
 
 检测、告警和评分在队伍打的时候就被检查，不等全部打完（`LiveInvariants`，每 10 秒读一次，时间线写入 `detection/live-timeline.jsonl`）：
 每解完一道题立刻要求该环境出现告警；检测数据源出错、B 榜净分与已应用扣分不符、已接收版本长期没有应用、有奖励却一直没有告警、告警稳定后评分器的比例与独立重算不一致，
-都在各自的宽限（30 到 300 秒，状态在变化时不判）之后立即让测试失败，并保存现场。尾部顺序是先核对评分，再做保存运行记录（仅诊断，失败只记入证据 `run_record_failed`）、检测重启和归档清理。
+都在各自的宽限（30 到 300 秒，状态在变化时不判）之后立即让测试失败，并保存现场。检测追平后重启平台的 gateway（`detection_survives_gateway_restart`）：来源不得停在错误、必须再次被读取，告警集合不得丢失、命中数不得减少，并把期间的游标重置次数写入证据 `gateway_restart_cursor_resets`。尾部顺序是先核对评分，再做保存运行记录（仅诊断，失败只记入证据 `run_record_failed`）、检测重启和归档清理。
 
 该套件必须使用 `worker-lab-deploy.json`（预载 struts2 与 python 镜像）：worker 没有外网，
 缺镜像时 L2 题会以 `docker pull ... connection refused` 失败并耗尽重建次数。

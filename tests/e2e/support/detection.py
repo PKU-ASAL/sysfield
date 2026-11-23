@@ -257,6 +257,40 @@ def sample_host_pressure(path, interval=15.0, proc="/proc"):
         thread.join(timeout=interval + 5)
 
 
+def restart_problems(before_sources, before_alerts, sources, alerts):
+    """What went wrong with detection after the platform's gateway restarted (empty when it recovered).
+
+    The gateway signs the export cursors the detection service stores; a restart must neither strand them
+    (a source stuck in an error) nor lose or shrink alerts. Sources and alerts are keyed by
+    ``(assignment_id, generation)``; ``alerts`` map alert id -> occurrence count. A sealed source is not
+    polled any more, so only its error is judged; every other source has to have been consumed again.
+    """
+    from datetime import datetime
+    problems = []
+    for identity, was in sorted(before_sources.items()):
+        row = sources.get(identity)
+        label = "/".join(map(str, identity))
+        if row is None:
+            problems.append(f"{label}: source disappeared")
+            continue
+        if row.get("error") not in (None, "catching_up"):
+            problems.append(f"{label}: error {row['error']}")
+        elif row.get("state") != "sealed" and not (
+                row.get("updated_at") and was.get("updated_at")
+                and datetime.fromisoformat(row["updated_at"]) > datetime.fromisoformat(was["updated_at"])):
+            problems.append(f"{label}: not consumed again")
+    for identity, counts in sorted(before_alerts.items()):
+        now = alerts.get(identity, {})
+        label = "/".join(map(str, identity))
+        lost = sorted(set(counts) - set(now))
+        shrunk = sorted(alert for alert in counts if alert in now and now[alert] < counts[alert])
+        if lost:
+            problems.append(f"{label}: {len(lost)} alert(s) lost")
+        if shrunk:
+            problems.append(f"{label}: {len(shrunk)} alert count(s) decreased")
+    return problems
+
+
 # How long a violated invariant has to persist before it fails the run. Each is a state that must
 # *settle*; a transient value while the system is moving is normal, a stuck one is the defect.
 # no_alert: one environment of a real run (2026-11-23) showed no alert for 160.7 s after its award, so 180 s left

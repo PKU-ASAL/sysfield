@@ -1,5 +1,15 @@
 # 重要变化
 
+## 未发布：检测服务在导出游标失效时自动从头重读
+
+只影响 `services/detection`，不改平台接口和告警结果。**需要与 gateway 的 `410 cursor_expired` 配合才会生效。**
+
+- 现象（2026-11-23 生产）：升级时重建了 gateway，它每次启动随机生成游标签名密钥，检测服务存下的 26 个来源的断点全部失效，gateway 一律回 `400`，来源永远停在 `rejected`，要人工清空 SQLite 里的断点才恢复。
+- 现在：对 `410` 且响应体为 `{"error":"cursor_expired"}`，只清该来源的断点并在同一轮从头重读，每个来源每轮最多一次；其他错误（包括 `400`、响应体不同或无法解析的 `410`）保持原来的错误类别。重读按事件 ID 与内容摘要去重、窗口状态可合并，不会重复计数。重置后读到 `404` 记 `not_found` 而不是 `pending`（之前读过数据）。
+- `/v1/sources` 每行新增 `cursor_resets` 与 `last_cursor_reset`；旧状态目录原地补列，不需要重放。
+- 兼容：新检测服务配旧 gateway，旧 gateway 仍回 `400`，行为与现在相同；旧检测服务配新 gateway，把 `410` 当作 `rejected`，与现在相同，所以可以任意顺序上线。
+- E2E：`e2e-multihost-detection` 新增 `detection_survives_gateway_restart`（打完、检测追平后重启 gateway，来源不得停在错误、告警不丢不减）。经验记入 [lessons](agents/lessons.md#observation)。
+
 ## 未发布：评分服务只用一张服务凭据，检测与评分的 compose 按服务拆分密钥
 
 只影响 `scripts/blue_team`、`services/detection` 的启动配置和 `deploy/detection`。**不保持兼容：旧的管理员 session 和发布凭据接线已删除，现有部署必须按新变量重新配置。**

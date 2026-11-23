@@ -30,7 +30,8 @@ class Store:
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS sources(scope TEXT PRIMARY KEY,cursor TEXT,updated TEXT,error TEXT,state TEXT);
+            CREATE TABLE IF NOT EXISTS sources(scope TEXT PRIMARY KEY,cursor TEXT,updated TEXT,error TEXT,state TEXT,
+                cursor_resets INTEGER NOT NULL DEFAULT 0,last_cursor_reset TEXT);
             CREATE TABLE IF NOT EXISTS events(scope TEXT,event_id TEXT,window TEXT,payload TEXT NOT NULL,
                 PRIMARY KEY(scope,event_id));
             CREATE INDEX IF NOT EXISTS events_window ON events(scope,window);
@@ -46,9 +47,13 @@ class Store:
                 id TEXT,scope TEXT,payload TEXT,operation TEXT);
             CREATE INDEX IF NOT EXISTS changes_alert ON changes(id,revision);
         """)
-        if "state" not in {row[1] for row in self.db.execute("PRAGMA table_info(sources)")}:
-            with self.db:
-                self.db.execute("ALTER TABLE sources ADD COLUMN state TEXT")
+        # A state directory written by an older version gets the columns it lacks, in place.
+        present = {row[1] for row in self.db.execute("PRAGMA table_info(sources)")}
+        with self.db:
+            for column, definition in (("state", "TEXT"), ("cursor_resets", "INTEGER NOT NULL DEFAULT 0"),
+                                       ("last_cursor_reset", "TEXT")):
+                if column not in present:
+                    self.db.execute(f"ALTER TABLE sources ADD COLUMN {column} {definition}")
         self.version = rule_version()
         prior = self.db.execute("SELECT value FROM metadata WHERE key='rules'").fetchone()
         if prior and prior[0] != self.version:
@@ -180,6 +185,18 @@ class Store:
             self.db.execute("INSERT INTO sources(scope,error) VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET error=excluded.error",
                             (canonical({**identity(scope), "source": source}), code))
 
+    def reset_cursor(self, scope, source="observation"):
+        """Forget a source's checkpoint so it is read again from the beginning.
+
+        For a cursor the gateway can no longer verify. Only the checkpoint goes: the lifecycle state, the
+        stored events, the window state and the alerts stay, and re-reading is idempotent (events are
+        deduplicated by identity and content, windows merge), so nothing is counted twice. The reset is
+        counted and timestamped so /v1/sources shows it without calling it an error.
+        """
+        with self.lock, self.db:
+            self.db.execute("UPDATE sources SET cursor=NULL,error=NULL,cursor_resets=cursor_resets+1,last_cursor_reset=? WHERE scope=?",
+                            (datetime.now(timezone.utc).isoformat(), canonical({**identity(scope), "source": source})))
+
     def mark_pending(self, scope, source="observation"):
         """Record an environment generation that has not been deployed yet.
 
@@ -200,8 +217,9 @@ class Store:
     def _sources(db):
         # A row written before lifecycle state existed has a checkpoint but no state: it was polled, so it is active.
         return [{**json.loads(row['scope']), 'updated_at': row['updated'], 'error': row['error'],
-                 'state': row['state'] or ('active' if row['cursor'] else 'unknown')}
-                for row in db.execute("SELECT scope,cursor,updated,error,state FROM sources ORDER BY scope")]
+                 'state': row['state'] or ('active' if row['cursor'] else 'unknown'),
+                 'cursor_resets': row['cursor_resets'], 'last_cursor_reset': row['last_cursor_reset']}
+                for row in db.execute("SELECT scope,cursor,updated,error,state,cursor_resets,last_cursor_reset FROM sources ORDER BY scope")]
 
     def sources(self):
         with self._snapshot() as db:
