@@ -110,6 +110,13 @@ A 榜奖励保持原样。B 榜接收指定比赛服务发布的环境默认比�
 reset/restore 沿用现有进度对应的比例与版本；fresh 的旧成绩按 A 的纳入规则排除。
 新指令须提供当前可写环境上下文，历史原样重试仅返回原接收事实。
 
+读取 B 榜目标（`GET /v1/campaigns/{id}/b-score/targets`）、快照（`GET /v1/b-score/snapshot`）和环境运行摘要
+（`GET /v1/assignments/{id}/runtime`）的服务使用比赛级 `scoring:read` 凭据：必须绑定比赛，不能绑定队伍、Assignment 或 generation，
+只能读本场比赛，不能写。运行摘要给服务的是精简视图（每个代次的 `diagnosis` 和 `has_runtime`），不含 worker、拓扑名、运行操作和重置详情；
+管理员仍得到完整视图。比赛级的 `scoring:adjustment:write` 和 `analysis:observations:read` 不再顺带读取目标或快照；绑定蓝队席位的
+`scoring:adjustment:write` 服务仍只读自己席位的目标。评分服务因此只需要一张服务凭据（`scoring:read` 加 `scoring:adjustment:write`，
+`publisher` 取这张凭据的服务身份），不再使用管理员浏览器 session。
+
 管理员和服务读取可查看 objective 扣减状态；参赛者只查看授权成绩明细，不返回内部 objective 扣减管理记录。列表显示计算时间、基数观察时间及 pending/stale/no_instruction 状态。它们不证明外部检测完整，
 缺少指令不等于检测正常。B 查询在一致数据库快照中汇总环境结果，不修改 A 奖励。
 

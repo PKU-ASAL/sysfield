@@ -1,5 +1,26 @@
 # 重要变化
 
+## 未发布：评分服务只用一张服务凭据，检测与评分的 compose 按服务拆分密钥
+
+只影响 `scripts/blue_team`、`services/detection` 的启动配置和 `deploy/detection`。**不保持兼容：旧的管理员 session 和发布凭据接线已删除，现有部署必须按新变量重新配置。**
+
+- 评分器不再使用管理员浏览器 session（8 小时过期，需要人换）。它用一张比赛级服务凭据 `BSCORE_PLATFORM_TOKEN_FILE` 读平台目标、快照、运行记录并发布，用 `BSCORE_DETECTION_TOKEN_FILE` 读检测服务。平台侧的 `scoring:read` scope 和运行记录服务视图见[服务身份设计](ongoing/service-identity.md)。
+- 评分器用运行记录服务视图的 `has_runtime` 判断哪些代次有运行证据，不再读 `operation`、`worker`。其余行为（逐目标错误、确定性 `request_id`、过期/错误/pending 数据源阻止发布）不变。
+- 发布由配置控制：`BSCORE_MODE=preview|publish`，缺省 `preview`（只读）；命令行 `--publish` 删除，其他取值直接报错。
+- 改名：检测服务的 `DETECTION_ANALYSIS_TOKEN_FILE` 改为 `DETECTION_PLATFORM_TOKEN_FILE`；删除 `BSCORE_ADMIN_SESSION_FILE`、`BSCORE_PUBLISH_TOKEN_FILE`。
+- compose 用顶层 `secrets:`，每个服务只挂载自己的密钥（`detection-platform-token`、`detection-api-token`、`detection-cursor-key`、`scorer-platform-token`），不再整目录挂载；`bscore` 服务改名为常驻的 `scorer`（`scoring` profile）。`.env.example` 列出全部变量。
+
+## 未发布：评分服务用比赛级 `scoring:read` 服务凭据读取平台，不再需要管理员 session
+
+影响平台鉴权和 OpenAPI，不改表结构。**这是有意的收紧：比赛级 `scoring:adjustment:write` 和 `analysis:observations:read` 凭据不再能读取 B 榜目标和快照。**
+
+- 现象：评分服务读平台用管理员浏览器 session（8 小时，需要人换），写平台用服务凭据，两套身份。只有 `GET /v1/assignments/{id}/runtime` 真正只给管理员；B 榜目标和快照能被服务读取，靠的是比赛级写凭据和分析凭据的副作用，没有单独的权限。
+- 新增可委托的服务权限 `scoring:read`：必须绑定比赛，不能绑定队伍、Assignment 或 generation。持有它的服务可读本场的 B 榜目标、B 榜快照和运行摘要，不能写。
+- `GET /v1/assignments/{id}/runtime` 允许带 `scoring:read` 的服务读取本场比赛的 Assignment，返回精简视图（`generations[]` 里只有 `generation`、`diagnosis`、`has_runtime`），不含 worker、拓扑名、运行操作和重置详情，也不会为服务查询重置请求；其他比赛的 Assignment 返回 403。管理员视图不变。
+- 收紧：比赛级 `scoring:adjustment:write` 凭据只能发布，不再读目标和快照；`analysis:observations:read` 凭据不再读 B 榜快照。绑定蓝队席位的 `scoring:adjustment:write` 服务读自己席位目标的行为不变。生产上还没有评分服务在运行，已签发的凭据只有检测服务用的分析凭据，不受影响。
+- 授权判断集中在 `authorization.CanReadBScoreTargets`、`CanReadBScoreSnapshot` 和 `CanReadRuntime`，带授权矩阵测试（管理员、同比赛和其他比赛的 `scoring:read`、仅分析、仅比赛级写、席位绑定写、队伍 session、无身份）。
+- 范围外：评分服务和部署约定的改动（单独的变更）。
+
 ## 未发布：赛题启动时写 flag 的命令不再算作敏感访问
 
 只影响 `services/detection` 的遥测规则策略，不改平台接口。**规则摘要随策略文件变化，需要新数据目录重放，和窗口聚合状态的上线合并成一次重放。**

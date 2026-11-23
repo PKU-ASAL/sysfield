@@ -6,6 +6,7 @@ import pytest
 
 from tests.e2e.harness.api import APIClient, Response
 from tests.e2e.harness.export import (
+    ExportStream,
     drain_with_cursor,
     export_path,
     export_snapshot,
@@ -129,3 +130,40 @@ def test_drain_with_cursor_requires_the_callers_snapshot():
     )
     with pytest.raises(AssertionError, match="changed the snapshot"):
         drain_with_cursor(client, "assignment", "c2", snapshot={"id": "snap"})
+
+
+def test_a_stream_yields_frames_chunk_by_chunk_without_keeping_them():
+    client, transport = client_with(
+        [
+            (200, [event(1, 0), event(1, 5), checkpoint("snap", complete=False, count=2, next_cursor="c2")]),
+            (200, [event(2, 10), checkpoint("snap", complete=True, count=1)]),
+        ]
+    )
+    stream = ExportStream(client, "assignment", generation=7)
+    seen = []
+    for frame in stream:
+        seen.append((frame["sequence"], frame["offset"]))
+        # Only the chunk in flight is held; nothing accumulates on the stream itself.
+        assert not any(isinstance(value, list) and len(value) > 2 for value in vars(stream).values())
+    assert seen == [(1, 0), (1, 5), (2, 10)]
+    assert stream.checkpoint["complete"] is True and stream.count == 3
+    assert len(transport.urls) == 2 and "generation=7" in transport.urls[0]
+
+
+def test_a_stream_keeps_the_protocol_checks_of_a_snapshot():
+    client, _ = client_with([(200, [event(1, 0), checkpoint("a", complete=False, count=1, next_cursor="c2")]),
+                             (200, [event(2, 0), checkpoint("b", complete=True, count=1)])])
+    with pytest.raises(AssertionError, match="snapshot changed"):
+        list(ExportStream(client, "assignment"))
+    client, _ = client_with([(200, [event(1, 0), checkpoint("a", complete=False, count=1, next_cursor="c2")]),
+                             (200, [event(1, 0), checkpoint("a", complete=True, count=1)])])
+    with pytest.raises(AssertionError, match="repeated an event position"):
+        list(ExportStream(client, "assignment"))
+
+
+def test_the_checkpoint_is_not_available_until_the_stream_is_drained():
+    client, _ = client_with([(200, [event(1, 0), checkpoint("snap", complete=True, count=1)])])
+    stream = ExportStream(client, "assignment")
+    assert stream.checkpoint is None
+    list(stream)
+    assert stream.checkpoint["count"] == 1

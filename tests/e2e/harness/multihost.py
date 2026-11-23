@@ -47,7 +47,16 @@ class WorkerSecrets:
         return cls(secrets.token_hex(32), secrets.token_hex(32), secrets.token_hex(32), secrets.token_hex(24), secrets.token_hex(16))
 
 
-def control_environment(lab: LabConfig, workers: dict[str, WorkerSecrets], *, backend_image: str, web_image: str, web_host_addr: str = "127.0.0.1") -> dict[str, str]:
+def control_environment(lab: LabConfig, workers: dict[str, WorkerSecrets], *, backend_image: str, web_image: str,
+                        web_host_addr: str = "127.0.0.1", worker_capacity: int = 0) -> dict[str, str]:
+    """Settings of the control plane. ``worker_capacity`` is the most live environments the control plane places
+    on one worker; 0 leaves admission to each worker's own CPU and memory check (the admission suite needs that).
+
+    Placement picks the worker with the fewest environments and never moves a topology, while a worker admits by
+    CPU. Without a capacity, heavy scenarios can all land on one worker that then refuses the last one for good.
+    """
+    if type(worker_capacity) is not int or worker_capacity < 0:
+        raise ValueError("worker capacity must be a non-negative integer")
     gateways = {w.name: {"id": f"gateway-{w.name}", "url": f"http://{w.address}:{GATEWAY_CONTROL_PORT}",
                          "control_token": workers[w.name].control_token} for w in lab.workers}
     return {
@@ -58,7 +67,8 @@ def control_environment(lab: LabConfig, workers: dict[str, WorkerSecrets], *, ba
         "SYSFIELD_WEB_HOST_ADDR": web_host_addr,
         # The worker registry: one Sysbox per worker, reached on the management network.
         "SYSFIELD_SYSBOX_WORKERS_JSON": json.dumps({
-            w.name: {"url": f"http://{w.address}:{SYSBOX_PORT}", "token": workers[w.name].sysbox_token} for w in lab.workers}),
+            w.name: {"url": f"http://{w.address}:{SYSBOX_PORT}", "token": workers[w.name].sysbox_token,
+                     **({"capacity": worker_capacity} if worker_capacity else {})} for w in lab.workers}),
         # Worker consumers reach the gateway's ingest on the management address.
         "SYSFIELD_GATEWAY_HOST_ADDR": lab.bridge_address,
         "SYSFIELD_OBSERVATION_WORKERS_JSON": json.dumps({
@@ -91,7 +101,7 @@ def worker_environment(worker: LabWorker, lab: LabConfig, secret: WorkerSecrets,
 
 
 class MultiHostStack:
-    def __init__(self, lab: WorkerLab, artifact_dir: Path, *, web_host_addr: str = "127.0.0.1"):
+    def __init__(self, lab: WorkerLab, artifact_dir: Path, *, web_host_addr: str = "127.0.0.1", worker_capacity: int = 0):
         for name in ("SYSBOX_IMAGE", "E2E_OBSERVATION_SOURCE_IMAGE"):
             if not os.environ.get(name):
                 raise ValueError(f"multi-host E2E requires an explicit {name}")
@@ -105,7 +115,7 @@ class MultiHostStack:
         self._workers = {worker.name: WorkerSecrets.generate() for worker in lab.config.workers}
         self.stack.extra_environment = control_environment(
             lab.config, self._workers, backend_image=self.backend_image, web_image=self.web_image,
-            web_host_addr=web_host_addr)
+            web_host_addr=web_host_addr, worker_capacity=worker_capacity)
 
     # ── lifecycle ───────────────────────────────────────
 

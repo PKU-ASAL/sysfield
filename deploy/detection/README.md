@@ -1,33 +1,52 @@
-# Detection Docker 部署
+# Detection 与评分 Docker 部署
 
-架构与限制见[检测指南](../../docs/detection.md)。gateway 和 worker reader
-需要支持跨快照增量读取。复制本目录 `.env.example` 到私有配置并填写地址和比赛 ID。
+架构与限制见[检测指南](../../docs/detection.md)，评分契约见[蓝队扣分契约](../../docs/blue-team-penalty-contract.md)。
+gateway 和 worker reader 需要支持跨快照增量读取。复制本目录 `.env.example` 到私有配置，填写地址和比赛 ID。
 
-`DETECTION_SECRET_DIR` 包含 `analysis`（本场分析 token）、`query` 和 `cursor`
-（各至少 32 字符）。评分 profile 另需 `admin-session` 与 `publisher`。
-目录与文件须让 UID/GID 10001 可读，建议文件 0640、目录 0750。凭据通过私有
-文件挂载，两个命名卷分别保存检测状态和评分报告。
+## 约定
+
+- 配置只来自环境变量，密钥只来自文件（变量名以 `_FILE` 结尾），不进镜像和仓库。变量及缺省值见 `.env.example`。
+- 镜像标签、部署目录名用同一个提交短 SHA。
+- 一个工作负载一个服务身份。两个服务的密钥由 compose 顶层 `secrets:` 分别挂载，每个服务只拿自己的：
+
+| 密钥文件（`DETECTION_SECRET_DIR` 下） | 内容 | detection | scorer |
+| --- | --- | :-: | :-: |
+| `detection-platform-token` | 分析凭据，服务身份 `detection`，scope `analysis:observations:read` | ✓ | |
+| `detection-api-token` | 检测服务查询 token，至少 32 字符 | ✓ | ✓ |
+| `detection-cursor-key` | 游标签名密钥，至少 32 字符 | ✓ | |
+| `scorer-platform-token` | 评分凭据，服务身份 `scorer`，scope `scoring:read` 和 `scoring:adjustment:write` | | ✓ |
+
+文件用 UID/GID 10001 可读，建议 0640，目录 0750。两张平台凭据由管理员在管理页「服务凭据」签发，只绑定本场比赛，
+名称建议 `<画像>-<比赛简称>`（如 `scorer-1120`），到期晚于 B 榜 `accept_until`。原文只在签发时显示一次，写进私有文件，不要贴进对话或日志。
+
+## 检测服务
 
 ```sh
 docker compose --env-file /private/detection.env -p detection-match \
-  -f deploy/detection/compose.yaml up -d --build detection
+  -f deploy/detection/compose.yaml up -d --no-build detection
 ```
 
-查询端口默认只绑定宿主 127.0.0.1:39920。远程使用实例受控 HTTPS 入口。
-检查 `/v1/sources` 的逐代状态，再配置比赛 publisher 和 `accept_until`。
+查询端口只绑定宿主 127.0.0.1（`DETECTION_HOST_PORT`，默认 39920）。检查 `/v1/sources` 的逐代状态后再启用评分。
+业务日志设置 `DETECTION_BUSINESS_DIR`，并追加 `-f deploy/detection/compose.business.yaml`，以只读方式挂载 `/business`；
+启用后缺少某代日志目录会阻止该目标结算。
 
-```sh
-docker compose --env-file /private/detection.env -p detection-match \
-  -f deploy/detection/compose.yaml --profile scoring run --rm bscore --once
-docker compose --env-file /private/detection.env -p detection-match \
-  -f deploy/detection/compose.yaml --profile scoring up -d bscore
-```
+## 评分服务
 
-评分启动即执行，之后每轮结束等待默认 3600 秒。停用同目标旧 publisher 后再
-启用。业务日志设置 `DETECTION_BUSINESS_DIR`，并追加
-`-f deploy/detection/compose.business.yaml`，以只读方式挂载 `/business`。
-启用后缺少某代日志目录会阻止该目标结算，真实空日志文件可以正常提交零告警。
-规范见检测指南。
+`scoring` profile 运行常驻的 `scorer`，每轮结束等待 `BSCORE_INTERVAL` 秒（缺省 3600，比赛中可设 300）。
+它没有需要保住的本地状态，重启和重复执行都安全：发布使用确定性的 `request_id`，失败时保留平台上原有比例。
 
-备份时先 stop，再复制数据卷和签名密钥。`down` 保留状态，`down -v` 删除状态，
-仅供已确认废弃的测试实例使用。
+先预览再发布：
+
+1. 管理员在比赛成绩页配置 B 榜发布方 `publisher` 为评分凭据的服务身份 `scorer`，以及不早于比赛结束的 `accept_until`。配置不可撤销。
+2. 以 `BSCORE_MODE=preview`（缺省）启动：只读，不 POST，报告写入 `scoring-state` 卷的 `report.json`。核对每个目标的扣分。
+   ```sh
+   docker compose --env-file /private/detection.env -p detection-match \
+     -f deploy/detection/compose.yaml --profile scoring up -d --no-build scorer
+   ```
+3. 确认无误后把 `BSCORE_MODE=publish` 写入私有配置，重建 `scorer`（`up -d --no-deps scorer`）。
+
+`BSCORE_MODE` 只接受 `preview` 和 `publish`，其他值直接报错退出。
+
+## 备份与删除
+
+备份时先 stop，再复制数据卷和签名密钥 `detection-cursor-key`。`down` 保留状态，`down -v` 删除状态，仅供已确认废弃的测试实例使用。

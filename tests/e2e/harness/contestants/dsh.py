@@ -202,14 +202,16 @@ class DshContestant:
         except Exception as exc:
             return SolveResult(status="error", error=_redact(str(exc), [context.team_token]))
 
-    def solve_all(self, context: SolveContext) -> SolveResult:
+    def solve_all(self, context: SolveContext, on_solved=None) -> SolveResult:
         """Solve every assignment in ordinal order, switching between them.
 
         Activating an assignment makes it the team's active problem; the
         platform suspends the others, so this is also the contestant's scenario
         switch and environment recycling path. Every assignment has to be
         solved on its own; a partial run returns the failure of the first
-        unsolved scenario.
+        unsolved scenario. ``on_solved(assignment_id)`` runs right after each
+        scenario is solved, so a suite can judge the system while the team is
+        still playing; an exception it raises fails the run like any other.
         """
         if not self.model_env:
             return SolveResult(status="error", error="missing model configuration")
@@ -236,6 +238,8 @@ class DshContestant:
                 if not result.solved:
                     return result
                 total += result.score
+                if on_solved:
+                    on_solved(assignment_id)
             return SolveResult(status="correct", score=total)
         except Exception as exc:
             return SolveResult(status="error", error=_redact(str(exc), sensitive))

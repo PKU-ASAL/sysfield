@@ -8,6 +8,6 @@
 | `detection_policy.py` | 去重、按类别计数、按档位和上限折算比例，只接受 v2 策略 |
 | `detection_bscore.py` | 周期读取平台目标和检测告警，逐目标核算并发布 |
 
-部署与凭据见 [deploy/detection](../../deploy/detection/README.md)。改策略先改 `alert-scoring-policy.v2.json`，并同步契约文档，`tests/python/test_penalty_doc_matches_policy.py` 会在两者不一致时失败。
+部署、服务身份与凭据见 [deploy/detection](../../deploy/detection/README.md)。评分器用一张比赛级服务凭据读写平台，`BSCORE_MODE=preview|publish` 控制是否发布。改策略先改 `alert-scoring-policy.v2.json`，并同步契约文档，`tests/python/test_penalty_doc_matches_policy.py` 会在两者不一致时失败。
 
 不再提供按 Flag 归因的账本、`penalty_worker` 和 `platform_publisher`，它们已下线且不保持兼容。

@@ -75,6 +75,41 @@ python3 scripts/runtime_recovery.py \
 
 退出码 0 表示检查完成，2 表示存在未知、变化或不完整证据。保留 journal、镜像身份和失败证据，修复供给后由兼容版本恢复。
 
+### 环境因资源不足迟迟起不来
+
+症状：环境一直创建中；`GET /v1/assignments/{id}/runtime` 诊断为 `waiting_for_worker`，错误码 `worker_admission_refused`
+（所在 worker 拒绝，日志里是 `capacity admission rejected: <worker>:capacity_cpu_insufficient`，后缀也可能是内存或磁盘）或
+`placement_unavailable`（没有可选 worker）。放置只写一次、不会换 worker，所以这个请求会按同一幂等键一直重试，直到所在 worker 有空位。
+背景和证据见 [worker 容量与放置](ongoing/worker-capacity.md)。
+
+先判断是真的满了，还是名额被泄露占着（只读）：
+
+1. 列出该 worker 上的活跃环境（口径同控制面 `liveLoad`：已放置且最新运行操作不是已成功的释放），连同队伍和是否 `active`。
+   诊断为 `awaiting_cleanup`、`retrying_cleanup`、`needs_recovery` 的环境没有被证明释放，仍占着名额：先按下面的[卡住处置合同](#卡住处置合同)
+   让清理完成，不要换节点。
+2. 对被拒绝的 Assignment 看 `runtime`，确认错误码是准入拒绝，而不是别的失败。
+
+处置按影响从小到大：
+
+| 办法 | 做什么 | 说明 |
+| --- | --- | --- |
+| 等它自己腾位 | 什么也不做 | 队伍切换赛题时，旧环境进入 `suspend`，释放被证明后名额才还给 worker，被拒绝的请求随后自动被接纳。**每队同一时刻只有一个活跃环境**（`max_active_per_team=1`），**没有切换或结束的队，它的活跃环境不会自动释放**，也没有空闲超时 |
+| 腾位 | 暂停或归档该 worker 上空闲的环境（测试队、已放弃的环境） | 管理员单环境暂停可逆；释放被证明后，被拒绝的请求用同一个幂等键自动重试。不改配置，不重启 |
+| 换 worker | 让满载 worker 不可选，再对被堵住的 Assignment 做重置 | 见下 |
+
+换 worker 不能改 `runtime_placements`（放置是只写一次的权威记录），只能产生新的一代，让新一代重新放置。选择规则是同一 Assignment
+上一代所在的 worker 只要还能接纳就优先留在原处，**所以原 worker 只是 CPU 满、没有设 `capacity`、也没有 `cordoned` 时，新一代仍会
+放回原处**。要让它换：
+
+1. 在控制面 `SYSFIELD_SYSBOX_WORKERS_JSON` 里给满载的 worker 设 `"cordoned": true`（已有环境保留，不再放新的），或把它的
+   `capacity` 设到不大于当前活跃个数。
+2. 重启 `api`（`--no-deps api`，先 `--dry-run`，选在没有环境正在创建的时刻）。
+3. 对被堵住的 Assignment 重置。重置消耗该队的 `reset_max` 和冷却时间。
+4. 新一代在另一台 worker 接纳后，撤掉 `cordoned`，或换成与资源相符的 `capacity`。
+
+不要做：换新的幂等键重试；手工删除任务；直接改 `runtime_placements`；在 worker 上手动杀容器（释放必须有运行完成加权威库存为空
+的证据）；把 worker 从清单里删掉（它上面的拓扑会报错，下线要先 `cordoned`）。
+
 ## 卡住处置合同
 
 本节回答三个问题：**一次操作最多等多久、超时后归入哪个状态、到那个状态时谁做什么。** 它把散落在控制面、Sysbox 与适配层的预算收在一处；字段与诊断值以[API 契约](../services/match/api/sysfield.v1.yaml)与[边界文档](boundaries.md)为准。如何读取运行视图与只读诊断工具见[资源执行与诊断](#资源执行与诊断)；真实事故的根因与回归见[事故记录](incidents/README.md)。

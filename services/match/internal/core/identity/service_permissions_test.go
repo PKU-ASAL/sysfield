@@ -58,3 +58,24 @@ func TestAnalysisCredentialRequiresCampaign(t *testing.T) {
 		t.Fatal("global analysis accepted")
 	}
 }
+
+func TestScoringReadCredentialIsCampaignWideOnly(t *testing.T) {
+	read := []string{"scoring:read"}
+	if err := ValidateServiceCredential("admin", "scorer", Bounds{CampaignID: "c"}, read); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateServiceCredential("admin", "scorer", Bounds{CampaignID: "c"}, []string{"scoring:read", "scoring:adjustment:write"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, bounds := range map[string]Bounds{
+		"global": {}, "team": {CampaignID: "c", TeamID: "t"},
+		"assignment": {CampaignID: "c", AssignmentID: "a"}, "generation": {CampaignID: "c", Generation: 1},
+	} {
+		if ValidateServiceCredential("super_admin", "scorer", bounds, read) == nil {
+			t.Fatalf("%s-bound scoring:read accepted", name)
+		}
+	}
+	if ValidateServiceCredential("contestant", "scorer", Bounds{CampaignID: "c"}, read) == nil {
+		t.Fatal("contestant issued scoring:read")
+	}
+}

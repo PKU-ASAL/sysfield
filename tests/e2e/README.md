@@ -66,13 +66,22 @@
 目录：`tests/e2e/cases/multihost/`。
 
 `make e2e-multihost-detection` 在相同 deploy lab 上运行三队三题真实 dsh，
-每队重置一道题并重新解题，启动独立 Docker detection 与周期 B 榜发布，
+每队重置一道题并重新解题，启动独立 Docker detection 与常驻评分服务（`BSCORE_MODE=publish`，只带检测和评分两张按画像签发的服务凭据，不使用管理员 session），
+并在真实平台上核对授权矩阵：评分凭据能读 B 榜目标、快照和 runtime 服务视图（不含 worker、拓扑和重置信息），检测凭据读这些都是 403，评分凭据读不了其他比赛，检测凭据不能发布。
+
 核对十二个环境代次的告警、A/B 分数、服务重启、历史归档及 worker 清理。
 仅支持 dsh，使用同一模型配置；另构建 `deploy/detection/Dockerfile` 镜像。
 三队同时开始解题（线程并发），任一队失败时立刻把平台数据库、两台 worker 各自的拓扑状态和
 带时间戳的容器日志写入 `diagnostics/live-team-<队伍>/`，因为随后的清理会归档并销毁拓扑。
+部署和检测套件的控制面按每台 worker 2 个环境设置放置容量（`E2E_WORKER_CAPACITY` 可覆盖，0 表示只由 worker 自己准入；`e2e-worker-admission` 不设置），
+原因见 [worker 容量与放置](../../docs/ongoing/worker-capacity.md)。
 还核对已部署的每个代次在检测服务里不是 `pending` 且无错误，归档后的状态写入证据但不作为通过条件。
-证据写入本次 stack 的 detection 和 dsh 目录，跳过不计通过。
+证据写入本次 stack 的 detection 和 dsh 目录，跳过不计通过。运行期间每 15 秒把宿主的内存、swap、负载和压力停顿（PSI）追加到 `host-pressure.log`：
+真实栈在随机步骤超时，多半是宿主停滞，没有这份记录就无法与产品故障区分。归档的事件按代次逐个导出并落盘，不再同时持有十二个代次的全部事件。
+
+检测、告警和评分在队伍打的时候就被检查，不等全部打完（`LiveInvariants`，每 10 秒读一次，时间线写入 `detection/live-timeline.jsonl`）：
+每解完一道题立刻要求该环境出现告警；检测数据源出错、B 榜净分与已应用扣分不符、已接收版本长期没有应用、有奖励却一直没有告警、告警稳定后评分器的比例与独立重算不一致，
+都在各自的宽限（30 到 300 秒，状态在变化时不判）之后立即让测试失败，并保存现场。尾部顺序是先核对评分，再做保存运行记录（仅诊断，失败只记入证据 `run_record_failed`）、检测重启和归档清理。
 
 该套件必须使用 `worker-lab-deploy.json`（预载 struts2 与 python 镜像）：worker 没有外网，
 缺镜像时 L2 题会以 `docker pull ... connection refused` 失败并耗尽重建次数。

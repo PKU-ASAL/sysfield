@@ -18,10 +18,7 @@ func (s *BScoreStore) Snapshot(ctx context.Context, p identity.Principal, cid, a
 	if cid == "" || limit < 1 || limit > 100 || len(after) > 128 {
 		return out, bs.ErrInvalid
 	}
-	allowed := p.IsAdmin() && p.TokenID == "" || p.TokenID == "" && p.CampaignID == cid && p.TeamID != "" || authorization.CanAnalyzeObservations(p, cid)
-	if p.Kind == identity.Service && p.Bounds.CampaignID == cid && authorization.Check(p, "scoring:adjustment:write", identity.Bounds{CampaignID: cid}) == nil {
-		allowed = true
-	}
+	allowed := authorization.CanReadBScoreSnapshot(p, cid)
 	if !allowed {
 		return out, identity.ErrForbidden
 	}

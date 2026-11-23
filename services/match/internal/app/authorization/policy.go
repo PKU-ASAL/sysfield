@@ -20,6 +20,8 @@ const (
 	E2ERun             = "e2e:run"
 	PlatformManage     = "platform:manage"
 	CredentialsManage  = "credentials:manage"
+	ScoringRead        = "scoring:read"
+	ScoringWrite       = "scoring:adjustment:write"
 )
 
 type Resource = identity.Bounds
@@ -71,4 +73,47 @@ func CanAnalyzeObservations(p identity.Principal, campaignID string) bool {
 	return campaignID != "" && p.Kind == identity.Service && p.SubjectID != "" && p.TokenID != "" &&
 		p.Bounds.CampaignID == campaignID && p.Bounds.TeamID == "" && p.Bounds.AssignmentID == "" && p.Bounds.Generation == 0 &&
 		slices.Contains(p.Scopes, "analysis:observations:read") && Check(p, "analysis:observations:read", Resource{CampaignID: campaignID}) == nil
+}
+
+// CanReadScoring recognizes the campaign-wide scoring service: it may read the B leaderboard targets,
+// snapshot and the runtime summary of its own campaign and nothing else. It cannot write; publishing is
+// the separate scoring:adjustment:write scope. A team-bound credential never qualifies.
+func CanReadScoring(p identity.Principal, campaignID string) bool {
+	return campaignID != "" && p.Kind == identity.Service && p.SubjectID != "" && p.TokenID != "" &&
+		p.Bounds.CampaignID == campaignID && p.Bounds.TeamID == "" && p.Bounds.AssignmentID == "" && p.Bounds.Generation == 0 &&
+		slices.Contains(p.Scopes, ScoringRead) && Check(p, ScoringRead, Resource{CampaignID: campaignID}) == nil
+}
+
+// CanReadBScoreTargets decides who lists scoring targets. Administrators with a browser session and the
+// campaign scoring service see all of them; a service bound to one blue seat sees that seat's targets and
+// the seat is returned. A campaign-wide write or analysis credential does not read targets.
+func CanReadBScoreTargets(p identity.Principal, campaignID string) (bool, string) {
+	if p.IsAdmin() && p.TokenID == "" {
+		return true, ""
+	}
+	if CanReadScoring(p, campaignID) {
+		return true, ""
+	}
+	if p.Kind == identity.Service && p.Bounds.TeamID != "" && p.Bounds.CampaignID == campaignID &&
+		p.Bounds.AssignmentID == "" && p.Bounds.Generation == 0 &&
+		Check(p, ScoringWrite, identity.Bounds{CampaignID: campaignID, TeamID: p.Bounds.TeamID}) == nil {
+		return true, p.Bounds.TeamID
+	}
+	return false, ""
+}
+
+// CanReadBScoreSnapshot decides who reads the B leaderboard snapshot of a campaign: an administrator
+// session, a participant's team session for its own campaign, or the campaign scoring service.
+func CanReadBScoreSnapshot(p identity.Principal, campaignID string) bool {
+	if campaignID == "" {
+		return false
+	}
+	return p.IsAdmin() && p.TokenID == "" || p.TokenID == "" && p.CampaignID == campaignID && p.TeamID != "" ||
+		CanReadScoring(p, campaignID)
+}
+
+// CanReadRuntime decides who reads an environment's runtime record: administrators in full, the campaign
+// scoring service only the reduced view and only for assignments of its own campaign.
+func CanReadRuntime(p identity.Principal, campaignID string) bool {
+	return p.IsAdmin() && p.TokenID == "" || CanReadScoring(p, campaignID)
 }
