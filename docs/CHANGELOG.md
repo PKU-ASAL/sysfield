@@ -1,5 +1,9 @@
 # 重要变化
 
+## 未发布：三机部署指南增加检测与评分一节，删除已落地的服务身份设计
+
+只改文档，不改行为。`docs/ongoing/service-identity.md` 描述的规则已经并入检测指南、评分与审计和 `deploy/detection/README.md`，该文件删除；三机指南新增“检测与评分”一节（签发两张身份分别为 `detection` 与 `scorer` 的凭据、写密钥文件、配置发布方、先预览再发布）。
+
 ## 未发布：访问审计记录调用者和路由模板，不再只有登录
 
 影响 `services/match` 的 HTTP 层、宿主 nginx 示例和容器内 nginx，不改数据库、接口和响应体。
@@ -35,7 +39,7 @@
 
 只影响 `scripts/blue_team`、`services/detection` 的启动配置和 `deploy/detection`。**不保持兼容：旧的管理员 session 和发布凭据接线已删除，现有部署必须按新变量重新配置。**
 
-- 评分器不再使用管理员浏览器 session（8 小时过期，需要人换）。它用一张比赛级服务凭据 `BSCORE_PLATFORM_TOKEN_FILE` 读平台目标、快照、运行记录并发布，用 `BSCORE_DETECTION_TOKEN_FILE` 读检测服务。平台侧的 `scoring:read` scope 和运行记录服务视图见[服务身份设计](ongoing/service-identity.md)。
+- 评分器不再使用管理员浏览器 session（8 小时过期，需要人换）。它用一张比赛级服务凭据 `BSCORE_PLATFORM_TOKEN_FILE` 读平台目标、快照、运行记录并发布，用 `BSCORE_DETECTION_TOKEN_FILE` 读检测服务。平台侧的 `scoring:read` scope 和运行记录服务视图规则见[评分与审计](scoring-and-audit.md)和[检测 Docker 部署](../deploy/detection/README.md)。
 - 评分器用运行记录服务视图的 `has_runtime` 判断哪些代次有运行证据，不再读 `operation`、`worker`。其余行为（逐目标错误、确定性 `request_id`、过期/错误/pending 数据源阻止发布）不变。
 - 发布由配置控制：`BSCORE_MODE=preview|publish`，缺省 `preview`（只读）；命令行 `--publish` 删除，其他取值直接报错。
 - 改名：检测服务的 `DETECTION_ANALYSIS_TOKEN_FILE` 改为 `DETECTION_PLATFORM_TOKEN_FILE`；删除 `BSCORE_ADMIN_SESSION_FILE`、`BSCORE_PUBLISH_TOKEN_FILE`。
