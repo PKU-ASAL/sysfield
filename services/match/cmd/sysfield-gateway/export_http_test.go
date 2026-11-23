@@ -42,7 +42,7 @@ func (*exportMutableAssignment) ListMatches(context.Context, string) ([]matches.
 func exportHTTP(t *testing.T, reader observationexport.Reader) (*httptest.Server, *exportMutableAssignment, http.Handler) {
 	t.Helper()
 	assignments := &exportMutableAssignment{}
-	handler, e := newHandler(authentication.Authenticator{Sessions: fakeSessions{}}, assignments, "http://unused", "", reader)
+	handler, e := newHandler(authentication.Authenticator{Sessions: fakeSessions{}}, assignments, "http://unused", "", testCursorKey, reader)
 	require.NoError(t, e)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
@@ -150,7 +150,7 @@ func TestArchiveExportHTTPFixedPrefixAcrossLargeSameTimestampChunks(t *testing.T
 	require.Empty(t, empty)
 	require.Equal(t, advanced.Resume, unchanged.Resume)
 	bad := exportRequest(t, server, replayed.Cursor+"x", "team-a")
-	require.Equal(t, 400, bad.StatusCode)
+	require.Equal(t, 410, bad.StatusCode, "a changed signature is an expired cursor, not a mismatched one")
 	bad.Body.Close()
 	assignments.mu.Lock()
 	assignments.generation++

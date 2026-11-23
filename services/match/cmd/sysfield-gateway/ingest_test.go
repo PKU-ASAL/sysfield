@@ -178,6 +178,7 @@ func TestLokiFailureIsReportedToTheWorkerSoItRetries(t *testing.T) {
 }
 
 func TestGatewayReadsWorkerLinksFromItsEnvironment(t *testing.T) {
+	useMasterKey(t)
 	t.Setenv("SYSFIELD_AUTH_MODE", "local")
 	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
 	cfg, err := loadConfig()

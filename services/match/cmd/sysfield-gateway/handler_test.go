@@ -37,7 +37,7 @@ func (assignmentOnlyReader) GetAssignment(context.Context, string) (assignmentqu
 }
 
 func TestGatewayRequiresMatchMembershipReader(t *testing.T) {
-	_, err := newHandler(authentication.Authenticator{}, assignmentOnlyReader{}, "http://unused", "")
+	_, err := newHandler(authentication.Authenticator{}, assignmentOnlyReader{}, "http://unused", "", testCursorKey)
 	require.ErrorContains(t, err, "Match membership reader")
 }
 
@@ -83,7 +83,7 @@ func (f fakeReader) ListMatches(context.Context, string) ([]matches.Match, error
 
 func newTestHandler(t *testing.T, reader assignmentReader, upstreamURL, lokiURL string) http.Handler {
 	t.Helper()
-	h, err := newHandler(authentication.Authenticator{Sessions: fakeSessions{}}, reader, upstreamURL, lokiURL)
+	h, err := newHandler(authentication.Authenticator{Sessions: fakeSessions{}}, reader, upstreamURL, lokiURL, testCursorKey)
 	require.NoError(t, err)
 	return h
 }

@@ -1,5 +1,15 @@
 # 重要变化
 
+## 未发布：gateway 的游标签名密钥跨重启稳定，无法验签的导出游标返回 410
+
+影响 `cmd/sysfield-gateway` 和 OpenAPI，不改数据库。**会改变 gateway 的启动条件：`SYSFIELD_MASTER_KEY` 缺失或短于 32 字节时 gateway 拒绝启动**（compose 已经把它传给 gateway，控制面本来就要求它至少 32 字节）。
+
+- 现象：2026-11-23 上线时重建 gateway，检测服务保存的 26 个 `resume_cursor` 全部被拒绝（`400 invalid or mismatched export cursor`），数据源一直是 `rejected`，不会自愈，只能人工清断点重读。原因是 gateway 每次进程启动用 `rand.Read` 生成游标签名密钥，重启即让之前签发的所有游标作废；之前 11-22 换 gateway 时检测服务还没部署，所以没有暴露。E2E 只重启过检测服务，从没重启过 gateway。
+- 现在密钥是 `HMAC-SHA256(SYSFIELD_MASTER_KEY, "sysfield-gateway-cursor-v1")`：重启前后相同，不需要新配置。观测页的翻页游标用同一把密钥，也跨重启有效。
+- 无法验签的导出游标（格式损坏，或由另一把密钥签发，即主密钥被轮换）返回 `410 Gone`，体 `{"error":"cursor_expired"}`；验签通过但不属于本次请求的 assignment、拓扑或 generation 仍是 `400`。消费者收到 410 应丢弃断点从头读取。
+- 兼容：我没有发现任何调用方硬编码 400：浏览器下载（`api.getRaw`）和 `scripts/observation_export.py` 把任何非 2xx 都当失败；检测服务把未知 4xx 归为 `rejected`，与现在相同。因此新旧检测服务与新旧 gateway 可以任意搭配，不会比现在更糟（检测服务对 410 自动重读由单独的变更提供）。
+- 范围外：检测服务对 410 的自愈、重启 gateway 的 E2E 回归、翻页游标的失败状态码（不变）。
+
 ## 未发布：评分服务只用一张服务凭据，检测与评分的 compose 按服务拆分密钥
 
 只影响 `scripts/blue_team`、`services/detection` 的启动配置和 `deploy/detection`。**不保持兼容：旧的管理员 session 和发布凭据接线已删除，现有部署必须按新变量重新配置。**

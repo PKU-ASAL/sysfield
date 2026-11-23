@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -61,7 +60,11 @@ type handler struct {
 
 // newHandler builds the gateway's mux. The GET method in each pattern is the
 // read-only fence (non-GET requests answer 405 before any auth runs).
-func newHandler(auth authentication.Authenticator, reader assignmentReader, sysfieldURL, lokiURL string, exports ...observationexport.Reader) (http.Handler, error) {
+func newHandler(auth authentication.Authenticator, reader assignmentReader, sysfieldURL, lokiURL string, cursorKey []byte, exports ...observationexport.Reader) (http.Handler, error) {
+	if len(cursorKey) < minMasterKeyBytes {
+		// Never fall back to a random key: it would silently bring back cursors that die on restart.
+		return nil, errors.New("gateway: a stable cursor key of at least 32 bytes is required")
+	}
 	matches, ok := reader.(matchGroupReader)
 	if !ok {
 		return nil, errors.New("gateway: Match membership reader required")
@@ -94,10 +97,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, sysf
 	if len(exports) > 0 {
 		h.exportService = observationexport.New(exports[0])
 	}
-	h.cursorKey = make([]byte, 32)
-	if _, err := rand.Read(h.cursorKey); err != nil {
-		return nil, err
-	}
+	h.cursorKey = cursorKey
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", h.handleObservations)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/stream", h.handleObservationsStream)

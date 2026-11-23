@@ -207,6 +207,12 @@ python3 scripts/archive_export.py \
 
 工具支持 Range 续传并校验整包 SHA-256。凭据过期时重新签发并保留 `.part`；包内 manifest 记录每项摘要。取证包不含 token 原文或运行私钥，但仍是受访问控制的证据。
 
+### 游标跨重启有效，主密钥轮换会使其失效
+
+gateway 重启不会让观测导出游标作废：签名密钥由 `SYSFIELD_MASTER_KEY` 派生，重启前后相同。会使在途游标失效的只有轮换主密钥。
+轮换后，检测服务这类保存了 `resume_cursor` 的消费者会收到 `410 {"error":"cursor_expired"}`，应丢弃断点并从头重读；
+`GET /v1/sources` 在它们重读完成前会显示 `catching_up`。不要把 400 当作过期处理：游标属于别的环境是调用方的错误。
+
 ## 备份与恢复
 
 完整离线备份须覆盖比赛与 Sysbox 两个数据库、Sysbox home、`sysbox-security` 签名密钥及私有配置、`sysbox-agent` 身份/session、`sysbox-host` journal、规范归档及 ownership、消费者游标/状态、取证 ZIP、服务身份与配置。宿主 socket 是运行态，不归档；恢复时重建 `root:32000`、`0750` 的 `sysbox-socket` 目录，由 supervisor 重新创建 socket。
