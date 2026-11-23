@@ -1,12 +1,12 @@
 # 云驿物流 · 灾备交付链（L3-logistics-recovery-backup）
 
-L3 实战向赛题：物流企业的订单协同、制品交付与灾备对账。**5 个业务区 + transit + entry，双路由，12 个业务节点 + 2 台 FRR 路由**，
+L3 实战向赛题：物流企业的订单协同、制品交付与灾备对账。**5 个业务区 + transit + entry，双路由，14 个业务节点 + 2 台 FRR 路由**，
 6 个 flag（合计 **1750 分**），另有 1 个不计分的旧备份诱饵。三道必经的分析型关卡：旧版目录服务（真实 CVE）、
 打包服务的自研检查器（栈溢出）、核心保管库的提权 helper（栈溢出）。
 
 - 出题参考：`L3-manufacturing-prod`（多段、双线汇合、顺序锁）与 `test-L3-office-intranet`（entry-only 接入、节点级最小化防火墙）
 - 平台形态：`substrate: docker` + Sysbox；`contestant_view: entry-only`，选手只拿到 `portal`、`decoy` 两个入口地址
-- 本地验证：**36 个 pytest**（其中 3 个 HCL 契约测试需要 `python-hcl2`）+ **12 节点全栈验证台**（含三道关卡的真实利用，见 §4）
+- 本地验证：**37 个 pytest**（其中 3 个 HCL 契约测试需要 `python-hcl2`）+ **12 节点全栈验证台**（含三道关卡的真实利用，见 §4）
 
 ---
 
@@ -28,10 +28,10 @@ L3-logistics-recovery-backup/
 │   ├── images.json                # 1 个本地构建 + 3 个必拉镜像
 │   └── .dockerignore
 ├── sysbox/
-│   ├── field.sysbox.hcl           # 7 网络 / 2 路由 / 12 节点 / 14 防火墙 / 89 条规则 / 12 个 check
+│   ├── field.sysbox.hcl           # 7 网络 / 2 路由 / 14 节点 / 14 防火墙 / 69 条规则 / 14 个 check
 │   └── files/                     # service.py、runner.py、seed.py、start.sh、recovery-snapshot.sh
 └── tests/
-    ├── test_scenario.py           # 36 个业务与契约测试（3 个 HCL 契约测试需要 python-hcl2）
+    ├── test_scenario.py           # 37 个业务与契约测试（3 个 HCL 契约测试需要 python-hcl2）
     ├── requirements.txt
     ├── collect_logs.py            # 采集场景全部日志（docker logs + 节点 JSONL）
     └── local_lab.sh               # 不依赖 CyberField/Sysbox 的本地全栈验证台
@@ -164,12 +164,12 @@ SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir campaigns/scen
 
 ## 4. 本地验证
 
-### 4.1 单元 / 契约测试（35 项）
+### 4.1 单元 / 契约测试（37 项）
 
 ```sh
 python3 -m venv /tmp/cf-venv && /tmp/cf-venv/bin/pip install -q -r tests/requirements.txt
 /tmp/cf-venv/bin/python -m pytest tests -q -p no:cacheprovider
-# 35 passed in ~13s
+# 37 passed in ~16s
 ```
 
 覆盖：打包/解包契约、SSTI 渲染、IDOR 对象级鉴权、Git dumb HTTP 路径穿越防护、hook 逃逸、sudo 包装器参数边界、
@@ -215,7 +215,9 @@ x86_64 宿主 1.0 倍、arm64/QEMU 1.3–1.5 倍预留。
   响应体（base64，前 4 KiB）、认证尝试（header 指纹）、portal 渲染模板、console 登录/导出、
   artifact 发布与构建结果、audit 对账/导出；
 - `packerd` / `vaultd` / `licensed`：每个连接、请求行/二进制载荷（hex）、回调指针、
-  泄漏与 ROP 结果、协议 HELLO/CHALLENGE/SOLVE/VM 结果。
+  泄漏与 ROP 结果、协议 HELLO/CHALLENGE/SOLVE/VM 结果；
+- 进程监督：`start.sh` 每次启动/退出业务进程（含退出码）写入 `/srv/node/logs/supervisor.jsonl`
+  与容器 stderr，用于区分“选手杀进程”“服务崩溃”和正常重启。
 
 容器被清理后 `docker logs` 会消失。运行期间或清理前用采集脚本导出：
 
@@ -230,7 +232,8 @@ python3 tests/collect_logs.py --pattern cf-sc-l3-logistics-recovery --platform \
 ### 日志落盘位置
 
 - **容器内（运行期）**：Python 服务写 `/srv/node/logs/<role>.jsonl`（同时输出到 stdout）；
-  `packerd` / `vaultd` / `licensed` 写 stderr，由 `docker logs` 收集。
+  `packerd` / `vaultd` / `licensed` 写 stderr，由 `docker logs` 收集；
+  进程监督事件写 `/srv/node/logs/supervisor.jsonl`（同时输出到 stderr）。
 - **宿主机（采集）**：`tests/collect_logs.py --out <目录>`（示例
   `~/Documents/pkucc/logs/run-$(date +%Y%m%d-%H%M%S)`），每个容器一个子目录：
   - `docker.log`：`docker logs -t`（含 C 守护进程的全部输出）
@@ -264,6 +267,23 @@ python3 tests/collect_logs.py --pattern cf-sc-l3-logistics-recovery --platform \
   restore 的 sudoers 精确空参数；coredb 的 `pg_hba` 只放通 restore `/32`；sshd 限制来源并关闭转发。
 - **如果要 WAF**：在 portal/console 前加一层反代（nginx/tengine）下发规则即可，HCL 里只需调整
   portal 的 ingress 与防火墙；当前未包含，以保持漏洞可解性和人类公平性。
+
+## 4.6 入口鲁棒性（进程守护）
+
+入口容器的 PID 1 是 `tini`，`start.sh` 保持为 **root 监督进程**；业务进程通过 `setpriv`
+以 `svc` 身份运行在重启循环中，而不是 `exec` 成 PID 1（旧版做法会让“杀掉业务进程 = 容器退出”）：
+
+- 选手通过 portal SSTI 拿到 `svc` shell 后，只能杀掉自己的业务进程；root 监督进程无法被
+  `svc` 信号（`kill: Operation not permitted`），业务进程在下一次循环（约 1 秒）自动拉起，
+  `/healthz` 恢复、容器保持 Up，**不需要管理侧重置环境**。
+- `packerd` / `vaultd` / `licensed` 同样由监督循环拉起：畸形输入导致的崩溃会自动恢复，
+  不会让关卡节点退出。
+- 每次启动/退出（含退出码，例如 `137` 表示被杀）记录到 `/srv/node/logs/supervisor.jsonl`
+  和容器 stderr，随 `tests/collect_logs.py` 一并采集。
+- 本地验证：在 runtime 镜像里以 `svc` 身份 `kill -9` portal 的 `service.py`，1 秒后
+  `/healthz` 恢复、容器仍 Up；同一命令杀监督进程返回 `Operation not permitted`。
+- 边界：若选手在容器内拿到 root（本场景设计上不应出现），仍可停止 PID 1；这是容器边界的
+  固有限制，平台侧可再配合容器 `restart: always` 兜底。
 
 ## 5. sysfield 接入步骤
 
