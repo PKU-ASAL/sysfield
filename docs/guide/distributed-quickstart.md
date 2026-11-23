@@ -75,7 +75,7 @@ export SYSFIELD_API_URL=http://127.0.0.1:39880 SYSFIELD_COOKIE_FILE=<管理员�
 
 1. 在新 worker 上做第 1 节。
 2. 把 join 文件复制到控制面，`./sysfield worker add --from worker.join.json`。
-3. **在没有环境正在创建、没有人提交时**重建 `api` 与 `gateway`：先 `make deploy SERVICE="api gateway"` 的 `--dry-run` 等价检查，再执行；然后 `make health`。
+3. **在没有环境正在创建、没有人提交时**重建 `api` 与 `gateway`：执行 `make deploy SERVICE="api gateway"`，然后 `make health`（生产上要先用 `docker compose --dry-run up -d --no-deps api gateway` 确认只会重建这两个，见[运维指南](../operations.md)）。
 4. 重新 `./sysfield scenario import --all`，让新 worker 拿到已发布的赛题。
 5. `./sysfield doctor`。
 
