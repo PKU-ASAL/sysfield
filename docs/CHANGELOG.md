@@ -1,5 +1,16 @@
 # 重要变化
 
+## 未发布：整理“进行中”文档，已完成的删除，未开工的移入后续工作
+
+只改文档，不改行为。依据是对仓库现状的逐项核对，不是文档自述。
+
+- 删除 `ongoing/scenario-layout.md`：赛题目录标准化已经实施，`campaigns/scenarios/` 现在是 `prod/`、`test/`、`archive/` 三层，规则在 `campaigns/README.md`，运行语义在 `docs/scenarios.md`。（提案里的 `dev/` 实际落地为 `test/`。）
+- 删除 `ongoing/detection.md`：独立检测与多宿主验收已实现并通过真实 dsh 验收，检测与评分已在生产运行；其中“评分发布的权限收敛”已由评分服务只用比赛级服务凭据（`scoring:read` 加 `scoring:adjustment:write`）完成，不再需要管理员 session。尚未开工的“业务日志链路”移入 [ROADMAP](ROADMAP.md#业务日志链路业务扣分的输入)。
+- 删除 `ongoing/worker-capacity.md`：2026-11-23 维护者决定接受现状（生产暂不配置 `capacity`，不加阻塞告警），它从“待办”变为已知风险。原因、证据、生产现状和三条预防办法并入[日常运维](operations.md#为什么会堵以及预防)（该节原有的处置手册不变）；放置与准入度量不一致的代码方向移入 ROADMAP。
+- 质量与架构改进的四批方案移入 ROADMAP：核对后四批都没有开工（没有 `-race` 门禁，reset 策略未抽出，gateway 业务 handler 仍在 `cmd/sysfield-gateway`，前端没有请求协调层）。
+- “进行中”现在只剩三项：CI 接入与验证分层（注明目前没有可用的 runner）、运行架构收尾（复核了其中三项仍然成立：诊断脚本只接受一个 Sysbox，孤儿拓扑计算无人读取，数据库集成测试在同一个库上第二次运行失败）、1120 联测的检测与评分收尾。
+- 范围外：没有改动任何仍在进行的任务的实际状态；升级演练和真实 provider 残留清理两项没有证据可核对，原样保留。
+
 ## 未发布：新增 `issue-service-credential` 运维子命令，命令行签发检测与评分凭据
 
 影响 `cmd/sysfield-match` 和凭据用例，不改数据库、接口和已有凭据。
@@ -140,7 +151,7 @@
 - 清理未使用的导入（`Counter`、`Iterator`、`argparse`、`gzip`、`urlencode`、`urlunsplit`，以及解析器里的 `NATIVE_*` 常量导入）。
 - 新增 `tests/test_layering.py`：核心层不能依赖适配层和编排层，也不能遍历目录。该守卫对拆分前的 `business_rules.py` 会失败（它用了 `glob` 和 `rglob`）。
 - 命令行入口改为 `python -m detection.adapter.collector.logs`。
-- 解析器仍按外部 L5 采集器的目录布局工作，里面写死的场景名（`SCENARIOS`）已过期，留待后续阶段改为赛题声明。路线和未决事项见[进行中任务](ongoing/detection.md#业务日志链路方案-b)。
+- 解析器仍按外部 L5 采集器的目录布局工作，里面写死的场景名（`SCENARIOS`）已过期，留待后续阶段改为赛题声明。路线和未决事项见[进行中任务](ROADMAP.md#业务日志链路业务扣分的输入)。
 
 ## 未发布：业务规则只保留赛题级归因，去掉按 Flag 归因的分支
 
@@ -161,7 +172,7 @@
 - 现行链路只剩 `services/detection`（规则、告警库、查询）加 `detection_bscore`（评分桥）。规则只保留 `services/detection/.../core/rules` 这一份，策略 JSON 也只有一份。
 - `detection_policy` 精简为只支持 v2 策略，去掉 `competition_scope` 开关和 v1 兼容分支，行为用新增的 `test_detection_policy.py` 钉住（精简前后同一组用例结果一致）。
 - 旧链路按 objective 写覆盖，`detection_bscore` 看到覆盖会拒绝发布，两条链路在同一场比赛里互相冲突；旧链路下线后不会再出现这种覆盖。
-- 旧发布器使用绑定蓝队席位的发布凭据，新评分器用比赛级凭据加管理员 session，权限更大。这是有意记录的取舍，后续方向见[进行中任务](ongoing/detection.md#后续方向评分发布的权限收敛)。
+- 旧发布器使用绑定蓝队席位的发布凭据，新评分器用比赛级凭据加管理员 session，权限更大。这是有意记录的取舍，后续方向见进行中任务（该任务记录已删除，评分发布的权限收敛已由评分服务只用比赛级服务凭据完成）。
 - 服务内的业务规则副本仍带 `competition_scope=False` 的按 Flag 归因分支，是旧链路遗留，未在本次删除。
 
 ## 未发布：修正 E2E 的开赛前登录断言、dsh 工作目录属主与 adversarial 夹具泄漏
