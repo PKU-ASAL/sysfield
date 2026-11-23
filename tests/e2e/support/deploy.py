@@ -35,7 +35,7 @@ def platform(tmp_path_factory):
     config = LabConfig.load(Path(lab_file))
     with WorkerLab(config) as lab:
         # Three teams play at once on two workers; a capacity keeps placement from pinning the heaviest
-        # scenarios to one worker that then refuses the last one for good (docs/ongoing/worker-capacity.md).
+        # scenarios to one worker that then refuses the last one for good (docs/guide/worker-capacity.md).
         stack = MultiHostStack(lab, tmp_path_factory.mktemp("e2e-deploy"), web_host_addr="0.0.0.0",
                                worker_capacity=int(os.environ.get("E2E_WORKER_CAPACITY", "2")))
         evidence = Evidence(lab.run_id)

@@ -80,7 +80,7 @@ python3 scripts/runtime_recovery.py \
 症状：环境一直创建中；`GET /v1/assignments/{id}/runtime` 诊断为 `waiting_for_worker`，错误码 `worker_admission_refused`
 （所在 worker 拒绝，日志里是 `capacity admission rejected: <worker>:capacity_cpu_insufficient`，后缀也可能是内存或磁盘）或
 `placement_unavailable`（没有可选 worker）。放置只写一次、不会换 worker，所以这个请求会按同一幂等键一直重试，直到所在 worker 有空位。
-背景和证据见 [worker 容量与放置](ongoing/worker-capacity.md)。
+背景和证据见 [worker 容量与放置](guide/worker-capacity.md)。
 
 先判断是真的满了，还是名额被泄露占着（只读）：
 
