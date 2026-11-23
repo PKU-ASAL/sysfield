@@ -21,6 +21,7 @@ type UseCase struct {
 	coordinator   coordination.Coordinator
 	clock         Clock
 	readyTimeout  time.Duration
+	workers       func(context.Context) []string
 	accessRevoker interface {
 		RevokeForReset(context.Context, string) error
 	}

@@ -25,8 +25,10 @@ func resetError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, identity.ErrUnauthenticated), errors.Is(err, identity.ErrForbidden):
 		writeSecurityError(w, err)
-	case errors.Is(err, appreset.ErrInvalidRequest):
+	case errors.Is(err, appreset.ErrInvalidRequest), errors.Is(err, appreset.ErrPlacementInvalid):
 		writeError(w, 400, err)
+	case errors.Is(err, appreset.ErrPlacementForbidden):
+		writeError(w, 403, err)
 	case errors.Is(err, appreset.ErrNotFound):
 		writeError(w, 404, err)
 	case errors.Is(err, appreset.ErrConflict), errors.Is(err, appreset.ErrPolicy):
@@ -37,13 +39,18 @@ func resetError(w http.ResponseWriter, err error) {
 }
 func (s *Server) handleResetAssignment(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Reason string `json:"reason"`
+		Reason    string              `json:"reason"`
+		Placement *appreset.Placement `json:"placement"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
 		writeError(w, 400, appreset.ErrInvalidRequest)
 		return
 	}
-	result, err := s.resetter.Submit(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"), r.Header.Get("Idempotency-Key"), in.Reason)
+	var place appreset.Placement
+	if in.Placement != nil {
+		place = *in.Placement
+	}
+	result, err := s.resetter.Submit(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"), r.Header.Get("Idempotency-Key"), in.Reason, place)
 	if err != nil {
 		resetError(w, err)
 		return

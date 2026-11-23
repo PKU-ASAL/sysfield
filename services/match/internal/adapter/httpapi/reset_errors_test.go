@@ -75,3 +75,13 @@ func TestResetResponseKeepsPublicFailuresAndHidesStoredDiagnostics(t *testing.T)
 		}
 	}
 }
+
+func TestPlacementErrorsAreForbiddenForTeamsAndBadRequestsForNamesOrModes(t *testing.T) {
+	for err, want := range map[error]int{reset.ErrPlacementForbidden: 403, reset.ErrPlacementInvalid: 400} {
+		w := httptest.NewRecorder()
+		resetError(w, err)
+		if w.Code != want {
+			t.Errorf("%v: got %d want %d", err, w.Code, want)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func TestResetBeforeFirstApplyPersistsSuspensionAndAdvances(t *testing.T) {
 	_, err = pool.Exec(ctx, `UPDATE assignments SET topology_name=$2,sysbox_revision='revision',outcome=NULL WHERE id=$1`, f.AssignmentID, name)
 	require.NoError(t, err)
 	store := postgres.NewAssignmentRepository(pool).WithFlagKey(key)
-	request, err := store.Admit(ctx, f.AssignmentID, "reset-before-apply", "restart preparation", red)
+	request, err := store.Admit(ctx, f.AssignmentID, "reset-before-apply", "restart preparation", red, reset.Placement{})
 	require.NoError(t, err)
 	require.NoError(t, store.AdvanceRequest(ctx, request.ID, time.Now().Add(time.Minute)))
 	runtime := &absentResetRuntime{resetRuntime{ready: map[string]bool{}}}

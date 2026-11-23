@@ -12,11 +12,15 @@ import (
 	"time"
 )
 
-const resetColumns = `id,assignment_id,idempotency_key,status,reason,COALESCE(requester_seat,''),COALESCE(approved_by,''),old_generation,new_generation,COALESCE(failure,''),created_at,updated_at,COALESCE(abandoned_by,''),COALESCE(abandon_reason,''),abandoned_at`
+const resetColumns = `id,assignment_id,idempotency_key,status,reason,COALESCE(requester_seat,''),COALESCE(approved_by,''),old_generation,new_generation,COALESCE(failure,''),created_at,updated_at,COALESCE(abandoned_by,''),COALESCE(abandon_reason,''),abandoned_at,COALESCE(placement_mode,''),COALESCE(placement_worker,'')`
 
 func scanReset(row rowScanner) (reset.Request, error) {
 	var r reset.Request
-	err := row.Scan(&r.ID, &r.AssignmentID, &r.IdempotencyKey, &r.Status, &r.Reason, &r.RequesterSeat, &r.ApprovedBy, &r.OldGeneration, &r.NewGeneration, &r.Failure, &r.CreatedAt, &r.UpdatedAt, &r.AbandonedBy, &r.AbandonReason, &r.AbandonedAt)
+	var mode, worker string
+	err := row.Scan(&r.ID, &r.AssignmentID, &r.IdempotencyKey, &r.Status, &r.Reason, &r.RequesterSeat, &r.ApprovedBy, &r.OldGeneration, &r.NewGeneration, &r.Failure, &r.CreatedAt, &r.UpdatedAt, &r.AbandonedBy, &r.AbandonReason, &r.AbandonedAt, &mode, &worker)
+	if mode != "" {
+		r.Placement = &reset.Placement{Mode: mode, Worker: worker}
+	}
 	return r, err
 }
 
@@ -61,7 +65,7 @@ func resetWindow(ctx context.Context, tx pgx.Tx, id string) (mode string, max, c
 func resetQuota(ctx context.Context, tx pgx.Tx, id string, max, cool int) error {
 	var used int
 	var cooling bool
-	err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(max(started_at)+make_interval(secs=>$2)>clock_timestamp(),false) FROM reset_requests WHERE assignment_id IN (SELECT id FROM assignments WHERE progress_root=(SELECT progress_root FROM assignments WHERE id=$1)) AND started_at IS NOT NULL`, id, cool).Scan(&used, &cooling)
+	err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(max(started_at)+make_interval(secs=>$2)>clock_timestamp(),false) FROM reset_requests WHERE assignment_id IN (SELECT id FROM assignments WHERE progress_root=(SELECT progress_root FROM assignments WHERE id=$1)) AND started_at IS NOT NULL AND NOT quota_exempt`, id, cool).Scan(&used, &cooling)
 	if err != nil {
 		return err
 	}
@@ -76,7 +80,7 @@ func resetQuota(ctx context.Context, tx pgx.Tx, id string, max, cool int) error 
 	}
 	return nil
 }
-func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string, p identity.Principal) (reset.Request, error) {
+func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string, p identity.Principal, place reset.Placement) (reset.Request, error) {
 	if len(key) < 1 || len(key) > 128 {
 		return reset.Request{}, reset.ErrInvalidRequest
 	}
@@ -98,6 +102,9 @@ func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string
 	if err != nil {
 		return reset.Request{}, err
 	}
+	if !place.IsZero() && !admin {
+		return reset.Request{}, reset.ErrPlacementForbidden
+	}
 	previous, err := scanReset(tx.QueryRow(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE assignment_id=$1 AND idempotency_key=$2`, id, key))
 	if err == nil {
 		var owner, kind string
@@ -105,7 +112,8 @@ func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string
 		if err != nil {
 			return previous, err
 		}
-		if owner != p.SubjectID || kind != string(p.Kind) || previous.Reason != reason {
+		same := (previous.Placement == nil && place.IsZero()) || (previous.Placement != nil && *previous.Placement == place)
+		if owner != p.SubjectID || kind != string(p.Kind) || previous.Reason != reason || !same {
 			return previous, reset.ErrPayloadChanged
 		}
 		return previous, tx.Commit(ctx)
@@ -167,8 +175,8 @@ func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string
 		return reset.Request{}, err
 	}
 	requestID := "reset-" + hex.EncodeToString(bytes[:])
-	r, err := scanReset(tx.QueryRow(ctx, `INSERT INTO reset_requests(id,assignment_id,idempotency_key,requester_kind,requester_subject,requester_seat,reason,status,old_generation,approved_by,approved_at)
- SELECT $1,a.id,$3,$4,$5,NULLIF($6,''),$7,$8,a.generation,CASE WHEN $9 THEN $5 ELSE NULL END,CASE WHEN $9 THEN now() ELSE NULL END FROM assignments a WHERE a.id=$2 RETURNING `+resetColumns, requestID, id, key, string(p.Kind), p.SubjectID, seat, reason, status, admin))
+	r, err := scanReset(tx.QueryRow(ctx, `INSERT INTO reset_requests(id,assignment_id,idempotency_key,requester_kind,requester_subject,requester_seat,reason,status,old_generation,approved_by,approved_at,placement_mode,placement_worker,quota_exempt)
+ SELECT $1,a.id,$3,$4,$5,NULLIF($6,''),$7,$8,a.generation,CASE WHEN $9 THEN $5 ELSE NULL END,CASE WHEN $9 THEN now() ELSE NULL END,NULLIF($10,''),NULLIF($11,''),$10<>'' FROM assignments a WHERE a.id=$2 RETURNING `+resetColumns, requestID, id, key, string(p.Kind), p.SubjectID, seat, reason, status, admin, place.Mode, place.Worker))
 	if err != nil {
 		return r, err
 	}

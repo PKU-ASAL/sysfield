@@ -27,15 +27,40 @@ type Worker struct {
 	Available bool
 }
 
+// Hint is an administrator's request about where the next generation of one
+// assignment goes. It applies to that generation only and is never read again
+// once the placement is recorded.
+type Hint struct {
+	// Mode is "" (no hint), "require" (only Worker may take it) or "avoid"
+	// (anything but Worker may).
+	Mode   string
+	Worker string
+}
+
+const (
+	HintRequire = "require"
+	HintAvoid   = "avoid"
+)
+
 // Choose picks the worker for a new topology. load counts live environments
 // per worker. previous is the worker that held the same assignment's earlier
 // generation: staying there keeps images cached and operator attention in one
 // place, so it wins whenever it can still take work. Otherwise the least
 // loaded eligible worker is chosen, ties broken by name.
-func Choose(workers []Worker, load map[string]int, previous string) (string, error) {
+//
+// A hint narrows the candidates and never widens them: a required worker that
+// is unavailable, cordoned or full means no eligible worker now, not another
+// worker.
+func Choose(workers []Worker, load map[string]int, previous string, hint Hint) (string, error) {
+	if hint.Mode == HintRequire {
+		previous = ""
+	}
 	eligible := make([]Worker, 0, len(workers))
 	for _, worker := range workers {
 		if !worker.Available || worker.Cordoned || (worker.Capacity > 0 && load[worker.Name] >= worker.Capacity) {
+			continue
+		}
+		if (hint.Mode == HintRequire && worker.Name != hint.Worker) || (hint.Mode == HintAvoid && worker.Name == hint.Worker) {
 			continue
 		}
 		if worker.Name == previous {

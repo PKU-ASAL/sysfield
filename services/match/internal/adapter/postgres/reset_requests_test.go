@@ -56,15 +56,15 @@ func TestResetApprovalIdempotencyAndAuthorization(t *testing.T) {
 	pool, f, admin, red, blue := resetFixture(t, "adversarial", 2, 60)
 	s := postgres.NewAssignmentRepository(pool)
 	ctx := t.Context()
-	r, err := s.Admit(ctx, f.AssignmentID, "key", "broken service", blue)
+	r, err := s.Admit(ctx, f.AssignmentID, "key", "broken service", blue, reset.Placement{})
 	require.NoError(t, err)
 	require.Equal(t, "awaiting_approval", r.Status)
-	again, err := s.Admit(ctx, f.AssignmentID, "key", "broken service", blue)
+	again, err := s.Admit(ctx, f.AssignmentID, "key", "broken service", blue, reset.Placement{})
 	require.NoError(t, err)
 	require.Equal(t, r.ID, again.ID)
-	_, err = s.Admit(ctx, f.AssignmentID, "key", "changed body", blue)
+	_, err = s.Admit(ctx, f.AssignmentID, "key", "changed body", blue, reset.Placement{})
 	require.ErrorIs(t, err, reset.ErrConflict)
-	_, err = s.Admit(ctx, f.AssignmentID, "another", "also broken", red)
+	_, err = s.Admit(ctx, f.AssignmentID, "another", "also broken", red, reset.Placement{})
 	require.ErrorIs(t, err, reset.ErrConflict)
 	_, err = s.Decision(ctx, r.ID, red, true)
 	require.ErrorIs(t, err, identity.ErrForbidden)
@@ -83,7 +83,7 @@ func TestResetApprovalIdempotencyAndAuthorization(t *testing.T) {
 func TestResetRejectDoesNotChangeEnvironment(t *testing.T) {
 	pool, f, admin, red, _ := resetFixture(t, "adversarial", 2, 0)
 	s := postgres.NewAssignmentRepository(pool)
-	r, err := s.Admit(t.Context(), f.AssignmentID, "request", "reason", red)
+	r, err := s.Admit(t.Context(), f.AssignmentID, "request", "reason", red, reset.Placement{})
 	require.NoError(t, err)
 	r, err = s.Decision(t.Context(), r.ID, admin, false)
 	require.NoError(t, err)
@@ -99,7 +99,7 @@ func TestResetResumesCleanupCutoverAndReadyWithoutDoubleGeneration(t *testing.T)
 	pool, f, admin, red, _ := resetFixture(t, "offensive", 1, 60)
 	ctx := t.Context()
 	s := postgres.NewAssignmentRepository(pool)
-	r, err := s.Admit(ctx, f.AssignmentID, "key", "reason", red)
+	r, err := s.Admit(ctx, f.AssignmentID, "key", "reason", red, reset.Placement{})
 	require.NoError(t, err)
 	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
 	a, err := s.GetAssignment(ctx, f.AssignmentID)
@@ -134,10 +134,10 @@ func TestResetResumesCleanupCutoverAndReadyWithoutDoubleGeneration(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, "succeeded", r.Status)
 	// Exact retry still returns original result even though quota/cooldown is now exhausted.
-	again, err := s.Admit(ctx, f.AssignmentID, "key", "reason", red)
+	again, err := s.Admit(ctx, f.AssignmentID, "key", "reason", red, reset.Placement{})
 	require.NoError(t, err)
 	require.Equal(t, r.ID, again.ID)
-	_, err = s.Admit(ctx, f.AssignmentID, "new", "reason", red)
+	_, err = s.Admit(ctx, f.AssignmentID, "new", "reason", red, reset.Placement{})
 	require.ErrorIs(t, err, reset.ErrPolicy)
 	generations, err := s.List(ctx, f.AssignmentID)
 	require.NoError(t, err)
@@ -146,9 +146,9 @@ func TestResetResumesCleanupCutoverAndReadyWithoutDoubleGeneration(t *testing.T)
 func TestOffensiveResetDisabledByDefaultAndBlueCannotMutate(t *testing.T) {
 	pool, f, _, red, blue := resetFixture(t, "offensive", 0, 0)
 	s := postgres.NewAssignmentRepository(pool)
-	_, err := s.Admit(t.Context(), f.AssignmentID, "red", "reason", red)
+	_, err := s.Admit(t.Context(), f.AssignmentID, "red", "reason", red, reset.Placement{})
 	require.ErrorIs(t, err, reset.ErrPolicy)
-	_, err = s.Admit(t.Context(), f.AssignmentID, "blue", "reason", blue)
+	_, err = s.Admit(t.Context(), f.AssignmentID, "blue", "reason", blue, reset.Placement{})
 	require.ErrorIs(t, err, identity.ErrForbidden)
 }
 
@@ -162,7 +162,10 @@ func TestResetConcurrentRequestDeduplicationAndCooling(t *testing.T) {
 	}
 	results := make(chan result, 8)
 	for range 8 {
-		go func() { r, e := s.Admit(ctx, f.AssignmentID, "same", "reason", red); results <- result{r, e} }()
+		go func() {
+			r, e := s.Admit(ctx, f.AssignmentID, "same", "reason", red, reset.Placement{})
+			results <- result{r, e}
+		}()
 	}
 	id := ""
 	for range 8 {
@@ -179,7 +182,7 @@ func TestResetConcurrentRequestDeduplicationAndCooling(t *testing.T) {
 	require.NoError(t, e)
 	_, e = pool.Exec(ctx, `UPDATE assignments SET active=true WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, e)
-	_, e = s.Admit(ctx, f.AssignmentID, "next", "reason", red)
+	_, e = s.Admit(ctx, f.AssignmentID, "next", "reason", red, reset.Placement{})
 	require.ErrorIs(t, e, reset.ErrPolicy, "cooldown independent of remaining quota")
 	var count int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM reset_requests WHERE assignment_id=$1`, f.AssignmentID).Scan(&count))
@@ -190,7 +193,7 @@ func TestFailedResetAttemptMovesBehindUnattemptedRequest(t *testing.T) {
 	pool, f, _, red, _ := resetFixture(t, "offensive", 5, 0)
 	s := postgres.NewAssignmentRepository(pool)
 	ctx := t.Context()
-	first, e := s.Admit(ctx, f.AssignmentID, "first", "reason", red)
+	first, e := s.Admit(ctx, f.AssignmentID, "first", "reason", red, reset.Placement{})
 	require.NoError(t, e)
 	// A second assignment in the same fixture has its own request history.
 	secondID := randomID(t, "fairness")
@@ -202,7 +205,7 @@ func TestFailedResetAttemptMovesBehindUnattemptedRequest(t *testing.T) {
 	_, e = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at) SELECT $2,campaign_id,team_id,$3,$2,'',ready_deadline_at FROM assignments WHERE id=$1`, f.AssignmentID, secondID, secondRevision)
 	require.NoError(t, e)
 	seedMatch(t, ctx, pool, secondID, f.CampaignID, f.TeamID)
-	second, e := s.Admit(ctx, secondID, "second", "reason", red)
+	second, e := s.Admit(ctx, secondID, "second", "reason", red, reset.Placement{})
 	require.NoError(t, e)
 	require.NoError(t, s.AttemptRequest(ctx, first.ID))
 	due, e := s.DueRequests(ctx)
@@ -218,7 +221,7 @@ func TestAwaitingResetExpiresWhenCampaignCloses(t *testing.T) {
 	pool, f, _, red, _ := resetFixture(t, "adversarial", 2, 0)
 	s := postgres.NewAssignmentRepository(pool)
 	ctx := t.Context()
-	r, e := s.Admit(ctx, f.AssignmentID, "expire", "reason", red)
+	r, e := s.Admit(ctx, f.AssignmentID, "expire", "reason", red, reset.Placement{})
 	require.NoError(t, e)
 	_, e = pool.Exec(ctx, `UPDATE campaigns SET state='closed' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, e)
@@ -258,7 +261,7 @@ func TestResetRejectionsHaveSpecificReasons(t *testing.T) {
 			ctx := t.Context()
 			s := postgres.NewAssignmentRepository(pool)
 			if tc.started || tc.busy != "" {
-				r, err := s.Admit(ctx, f.AssignmentID, "old", "previous", admin)
+				r, err := s.Admit(ctx, f.AssignmentID, "old", "previous", admin, reset.Placement{})
 				require.NoError(t, err)
 				if tc.started {
 					_, err = pool.Exec(ctx, `UPDATE reset_requests SET status='failed',started_at=clock_timestamp() WHERE id=$1`, r.ID)
@@ -293,7 +296,7 @@ func TestResetRejectionsHaveSpecificReasons(t *testing.T) {
 				_, err := pool.Exec(ctx, `UPDATE campaigns SET window_open_at=now()-interval '1 hour',window_close_at=now()-interval '10 minutes' WHERE id=$1`, f.CampaignID)
 				require.NoError(t, err)
 			}
-			_, err := s.Admit(ctx, f.AssignmentID, "new", "new reason", actor)
+			_, err := s.Admit(ctx, f.AssignmentID, "new", "new reason", actor, reset.Placement{})
 			require.Error(t, err)
 			var rejection *reset.Rejection
 			require.ErrorAs(t, err, &rejection)
@@ -314,7 +317,7 @@ func TestResetRejectsWhileAssignmentIsSuspending(t *testing.T) {
 	// a request that can never pass the suspend barrier.
 	_, err := pool.Exec(ctx, `UPDATE assignments SET active=true,suspend_pending=true WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
-	_, err = s.Admit(ctx, f.AssignmentID, "suspending", "wait for cleanup", red)
+	_, err = s.Admit(ctx, f.AssignmentID, "suspending", "wait for cleanup", red, reset.Placement{})
 	require.ErrorIs(t, err, reset.ErrSuspending)
 	var count int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM reset_requests WHERE assignment_id=$1`, f.AssignmentID).Scan(&count))
@@ -342,7 +345,7 @@ func TestAbandonQuarantinesOldGenerationAndUnblocksOtherAssignments(t *testing.T
 		VALUES($1,$2,$3,$4,1)`, matchID, f.CampaignID, second, secondRevision)
 	require.NoError(t, err)
 
-	r, err := s.Admit(ctx, f.AssignmentID, "stuck", "cleanup cannot finish", red)
+	r, err := s.Admit(ctx, f.AssignmentID, "stuck", "cleanup cannot finish", red, reset.Placement{})
 	require.NoError(t, err)
 	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
 	r, err = s.Request(ctx, r.ID, admin)
