@@ -1,8 +1,17 @@
 # 重要变化
 
+## 未发布：`doctor` 的凭据到期改为读平台自己的值，新增只读子命令 `service-credential-status`
+
+影响 `cmd/sysfield-match`、`scripts/`，不改数据库和接口。
+
+- 新增 `sysfield-match service-credential-status --campaign ID --admin USER`：以已批准管理员的身份列出该比赛的服务凭据元数据（身份、范围、到期、平台判定的状态），一行一个 JSON，不含令牌。
+- `doctor` 用它代替推算：能看到撤销、过期、签发者被停用；没有可用凭据报失败，剩 7 天内告警；同身份多张取最晚到期的有效那张（先签发新的、再撤销旧的）。查询不到时退回 `detector up` 记录的推算值并标明。`detector up` 记录签发时使用的管理员。
+- 验证：Go 单元测试（分页、仅元数据、必须是已批准管理员）；Python 用例覆盖平台值优先于过期的推算、撤销与签发者停用、回退。依赖 #137。
+
 ## 未发布：新增分布式部署快速开始
 
 只改文档。`docs/guide/distributed-quickstart.md` 用 `./sysfield` 的命令串起 worker 初始化、登记、控制面启动、赛题导入、检测评分和之后加一台 worker，并列出相比以前省掉了什么、仍然手动的是什么。整条流程尚未在真实多机上完整走过。
+
 
 ## 未发布：`doctor` 提示服务凭据到期，主 README 补多机部署与检测评分，E2E 增加按命令登记 worker 的开关
 

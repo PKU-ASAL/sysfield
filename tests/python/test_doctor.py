@@ -220,3 +220,31 @@ def test_expiry_estimates_warn_then_fail(tmp_path):
     assert [r.level for r in out] == ["ok", "warn"] and "estimate" in out[0].detail
     assert doctor.check_expiry("d", {"CREDENTIAL_EXPIRES_AT_SCORER": at(-2)}, now=now)[0].level == "fail"
     assert doctor.check_expiry("d", {"CREDENTIAL_EXPIRES_AT_SCORER": "junk"}, now=now)[0].level == "warn"
+
+
+def test_platform_listing_is_authoritative_and_beats_the_estimate(tmp_path):
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    iso = lambda days: (now + timedelta(days=days)).isoformat().replace("+00:00", "Z")  # noqa: E731
+    estimate = {"CREDENTIAL_EXPIRES_AT_SCORER": (now - timedelta(days=5)).isoformat()}  # stale guess must be ignored
+    rows = [{"subject": "detector", "status": "active", "expires_at": iso(20)},
+            {"subject": "scorer", "status": "revoked", "expires_at": iso(20)},
+            {"subject": "scorer", "status": "active", "expires_at": iso(3)}]
+    out = doctor.check_credentials("d", estimate, rows, now=now)
+    assert [r.level for r in out] == ["ok", "warn"] and "platform value" in out[0].detail
+    rows[2]["status"] = "issuer_disabled"
+    out = doctor.check_credentials("d", {}, rows, now=now)
+    assert out[1].level == "fail" and "issuer_disabled" in out[1].detail and "revoked" in out[1].detail
+    assert doctor.check_credentials("d", {}, [], now=now)[0].level == "fail"
+    assert "estimate" in doctor.check_credentials("d", {"CREDENTIAL_EXPIRES_AT_SCORER": iso(20)}, None, now=now)[0].detail
+
+
+def test_detector_credentials_are_read_through_the_callback(tmp_path):
+    ctx = instance(tmp_path)
+    directory = detector_dir(ctx)
+    seen = []
+
+    def credentials(d, values):
+        seen.append(d.name)
+        return [{"subject": s, "status": "active", "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()} for s in ("detector", "scorer")]
+    code, lines = run(ctx, report=lambda d: fresh(), credentials=credentials)
+    assert seen == ["cf-1"] and code == 0 and any("platform value" in l for l in lines)

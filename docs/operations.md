@@ -53,7 +53,7 @@ make health
 | 检测与评分 | 每个 `<数据根>/detector/<比赛>/`：四个密钥文件是否齐全且不可被所有人读取、发布模式、检测服务 `/healthz`、评分报告是否新鲜且无错误 |
 | 容器 | 本实例的容器是否都在运行、有无 `unhealthy` |
 
-**服务凭据到期是推算值。** 令牌是不透明字符串，真实到期时间只在数据库里。`detector up` 签发时把“签发时间加 `--days`”记进 `detector.env` 的 `CREDENTIAL_EXPIRES_AT_*`，`doctor` 据此在剩 7 天内告警、过期报失败，并标明“recorded estimate”；`up` 之前建立的实例没有这个记录，会提示去管理页“服务凭据”查看。`--no-containers` 跳过容器检查（例如在没有 Docker 权限的账号上）。
+**服务凭据到期以平台为准。** `doctor` 用一次性容器运行只读命令 `service-credential-status`，读取平台自己的列表（状态 `active`/`expired`/`revoked`/`issuer_disabled` 和到期时间；不含令牌），所以管理页里的撤销、重签、签发者被停用都能被看到：没有可用凭据报失败，剩 7 天内告警。`detector up` 在 `detector.env` 里记下签发时使用的管理员（`CREDENTIAL_ADMIN`）供它查询；查询不到（没有记录、平台不可达、`--no-containers`）时退回到签发时记下的推算值并标明 `recorded estimate`。轮换时先签发新的、再撤销旧的：同一身份有多张时 `doctor` 取最晚到期的有效那张。
 
 ## 比赛日常操作
 

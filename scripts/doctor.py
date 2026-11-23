@@ -111,7 +111,7 @@ def check_registry_source(text: str, registry_path: Path) -> list[Result]:
     return []
 
 
-def check_detector(directory: Path, *, get=None, report=None) -> list[Result]:
+def check_detector(directory: Path, *, get=None, report=None, credentials=None) -> list[Result]:
     name = f'detector {directory.name}'
     env_path = directory / 'detector.env'
     if not env_path.exists():
@@ -147,11 +147,34 @@ def check_detector(directory: Path, *, get=None, report=None) -> list[Result]:
             blockers = detector.publish_blockers(summary, now=_now(), max_age_seconds=3 * interval + 60)
             results.append(ok(f'{name} scorer report', f'{summary["targets"]} targets, {summary["errors"]} errors') if not blockers else
                            warn(f'{name} scorer report', '; '.join(blockers)))
-    results.extend(check_expiry(name, values))
+    results.extend(check_credentials(name, values, credentials(directory, values) if credentials else None))
     return results
 
 
 EXPIRY_WARN_DAYS = 7
+
+
+def check_credentials(name: str, values: dict[str, str], rows: list[dict] | None, now=None) -> list[Result]:
+    """The platform's own listing is authoritative (it sees revocation, expiry and a disabled issuer). Without it
+    (no administrator recorded, or the platform unreachable) fall back to the estimate recorded at issue time."""
+    if rows is None:
+        return check_expiry(name, values, now)
+    from datetime import datetime
+    now = now or _now()
+    results = []
+    for profile in ('detector', 'scorer'):
+        mine = [r for r in rows if r.get('subject') == profile]
+        usable = [r for r in mine if r.get('status') == 'active']
+        label = f'{name} {profile} credential'
+        if not usable:
+            states = ', '.join(sorted({r.get('status', '?') for r in mine})) or 'none issued'
+            results.append(fail(label, f'no active credential ({states}); run `sysfield detector up` after removing the old token file, or issue one on the service-credentials page'))
+            continue
+        best = max(datetime.fromisoformat(r['expires_at'].replace('Z', '+00:00')) for r in usable)
+        left = (best - now).total_seconds() / 86400
+        text = f'{left:.1f} days left (platform value)'
+        results.append(warn(label, text + '; issue a new one first, then revoke the old') if left <= EXPIRY_WARN_DAYS else ok(label, text))
+    return results
 
 
 def check_expiry(name: str, values: dict[str, str], now=None) -> list[Result]:
@@ -226,7 +249,7 @@ def summarize(results: list[Result]) -> tuple[int, int, int]:
 
 
 def run(ctx, *, out=print, get=None, container_lines=None, docker_root=None, probe=worker_registry.probe,
-        report=None, usage=shutil.disk_usage, environ=None) -> int:
+        report=None, credentials=None, usage=shutil.disk_usage, environ=None) -> int:
     """Run every applicable check against one instance. Returns 0 (no failures) or 2."""
     get = get or (lambda url: urlopen(url, timeout=5).close())
     environ = dict(os.environ if environ is None else environ)
@@ -251,7 +274,7 @@ def run(ctx, *, out=print, get=None, container_lines=None, docker_root=None, pro
         detector_root = ctx.data_root / 'detector'
         if detector_root.is_dir():
             for directory in sorted(p for p in detector_root.iterdir() if p.is_dir()):
-                results += check_detector(directory, get=get, report=report)
+                results += check_detector(directory, get=get, report=report, credentials=credentials)
     if container_lines is not None:
         results += check_containers(container_lines)
     for result in results:

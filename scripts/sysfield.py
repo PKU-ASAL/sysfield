@@ -209,8 +209,20 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     def report(directory: Path):
         return detector.read_report(detector.Layout(directory.name, detector.project_name(ctx.project, directory.name), directory))
 
+    def credentials(directory: Path, values: dict):
+        admin = values.get('CREDENTIAL_ADMIN')
+        if not admin:
+            return None
+        try:
+            out = compose.run(ctx, 'run', '--rm', '--no-deps', '-T', 'api', 'service-credential-status',
+                              '--campaign', directory.name, '--admin', admin, capture_output=True).stdout
+            return [json.loads(line) for line in out.splitlines() if line.strip().startswith('{')]
+        except (subprocess.CalledProcessError, OSError, ValueError):
+            return None
+
     root = subprocess.run(['docker', 'info', '--format', '{{.DockerRootDir}}'], capture_output=True, text=True)
     code = doctor.run(ctx, container_lines=None if args.no_containers else containers, report=report,
+                      credentials=None if args.no_containers else credentials,
                       docker_root=root.stdout.strip() if root.returncode == 0 and root.stdout.strip() else None)
     raise SystemExit(code)
 

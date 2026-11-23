@@ -242,6 +242,7 @@ def up(lay: Layout, main: MainCompose, *, admin: str, image: str, platform_url: 
     values = build_env(existing, image=image, campaign=lay.campaign, platform_url=platform_url,
                        gateway_url=gateway_url, secrets_dir=lay.secrets, uid=uid, gid=gid,
                        port=free_port(taken), interval=interval, scorer_interval=scorer_interval)
+    values['CREDENTIAL_ADMIN'] = admin  # who the credentials were issued under; `doctor` asks the platform as this administrator
     values.update(expiries)  # the operator's own estimate; the platform's database holds the real value
     write_private(lay.env, render_env(values), uid, gid)
     if build:
