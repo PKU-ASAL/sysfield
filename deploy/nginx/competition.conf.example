@@ -2,11 +2,41 @@
 limit_req_zone $binary_remote_addr zone=sysfield_api:10m rate=30r/s;
 limit_req_zone $binary_remote_addr zone=sysfield_auth:10m rate=5r/s;
 limit_conn_zone $binary_remote_addr zone=sysfield_connections:10m;
+map $uri $sysfield_route {
+    default other;
+    /auth/team/join team.login;
+    /auth/team/invitation team.invitation;
+    /auth/team/activate team.activate;
+    /auth/local/login local.login;
+    /auth/logout logout;
+    /auth/session session;
+    ~^/auth/ auth;
+    ~^/v1/ api;
+}
+map $sysfield_route $sysfield_audit_enabled {
+    other 0;
+    default 1;
+}
+# The API names the matched route template in X-Sysfield-Audit-Route. Calls rejected before routing
+# (no valid credentials) have none and fall back to the coarse class above.
+map $upstream_http_x_sysfield_audit_route $sysfield_route_logged {
+    ""      $sysfield_route;
+    default $upstream_http_x_sysfield_audit_route;
+}
+# One JSON line per /auth and /v1 call: who (the API states kind, campaign, team and subject), from
+# where (the only place that sees the real client address), what (route template, never path values,
+# query strings or bodies), and the result.
+log_format sysfield_audit escape=json
+    '{"time":"$time_iso8601","client_ip":"$remote_addr","method":"$request_method",'
+    '"route":"$sysfield_route_logged","status":$status,"duration_s":$request_time,'
+    '"kind":"$upstream_http_x_sysfield_audit_kind","campaign_id":"$upstream_http_x_sysfield_audit_campaign",'
+    '"team_id":"$upstream_http_x_sysfield_audit_team","subject":"$upstream_http_x_sysfield_audit_subject"}';
 # Host nginx example, outside the application container.
 # Set SYSFIELD_AUTH_ORIGIN=https://sysfield.pku.edu.cn and keep Web on loopback.
 # Replace certificate paths with the certificates provisioned for your actual domain.
 server {
     listen 80;
+    access_log off;
     server_name sysfield.pku.edu.cn;
     return 308 https://sysfield.pku.edu.cn$request_uri;
 }
@@ -22,15 +52,21 @@ server {
     limit_req_status 429;
     limit_conn_status 503;
     limit_conn sysfield_connections 64;
+    access_log /var/log/nginx/sysfield-audit.log sysfield_audit if=$sysfield_audit_enabled;
+    proxy_hide_header X-Sysfield-Audit-Kind;
+    proxy_hide_header X-Sysfield-Audit-Campaign;
+    proxy_hide_header X-Sysfield-Audit-Team;
+    proxy_hide_header X-Sysfield-Audit-Subject;
+    proxy_hide_header X-Sysfield-Audit-Route;
     location ~ ^/auth/(local/(login|register)|team/(join|invitation|activate)|oauth/login)$ {
         limit_req zone=sysfield_auth burst=20 nodelay;
         proxy_pass http://127.0.0.1:39888;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_read_timeout 30s;
     }
-    # Authentication and download query parameters are not written to access logs.
-    access_log off;
     location / {
         limit_req zone=sysfield_api burst=120 nodelay;
         proxy_pass http://127.0.0.1:39888;

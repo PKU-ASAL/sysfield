@@ -343,6 +343,40 @@ SYSFIELD_WEB_PORT=39888
 
 [宿主 nginx 示例](../deploy/nginx/competition.conf.example) 将真实域名的 HTTPS 请求转发到本机 `127.0.0.1:39888`。配置实际证书后再启用，仓库不会自动申请证书或修改 DNS。示例保留原始请求路径、上传大小和流式读取超时，不记录认证与下载查询参数。
 
+### Web 访问审计
+
+启用该示例后，入口宿主把 HTTPS `/auth/` 和 `/v1/` 请求写入 `/var/log/nginx/sysfield-audit.log`，每行一个 JSON 对象。一行由两方各出一半：只有入口看得到真实来源 IP，只有 API 知道调用者是谁，所以 API 在每个响应上用五个响应头说明调用者，入口把它们写进日志后向浏览器隐藏（`proxy_hide_header`）。
+
+| 字段 | 来源 | 含义 |
+| --- | --- | --- |
+| `time`、`client_ip`、`method`、`status`、`duration_s` | 入口 | 时间、来源 IP、方法、状态码、耗时 |
+| `kind` | `X-Sysfield-Audit-Kind` | `team`（队伍令牌或队伍会话）、`admin`、`service`（服务凭据）、`user`（其余用户） |
+| `campaign_id`、`team_id`、`subject` | `-Campaign`、`-Team`、`-Subject` | 调用者的比赛、队伍和主体（管理员是用户 ID，服务是服务身份，队伍是队伍 ID） |
+| `route` | `X-Sysfield-Audit-Route` | 匹配到的路由模板，如 `POST /v1/contestant/assignments/{assignment_id}/submissions` |
+
+- 身份来自已通过认证的请求，被拒绝的调用（403）同样有身份，所以越权尝试可查。认证失败的 `/v1` 请求没有身份，路由只是 `/v1/`。队伍 Token 登录成功时，API 返回已验证的比赛和队伍，路由是 `POST /auth/team/join`。
+- **不记录**路径参数的具体值、查询串、请求体、令牌和 flag：路由只有模板，日志用 `$uri` 而不是整行请求。静态资源不记。
+- 这是网络层的访问证据；flag 提交、重置请求和环境事件等业务审计仍以数据库里追加式的记录为准，见[评分与审计](scoring-and-audit.md)。
+- 容器内 nginx 不是审计记录：它只写不含查询串的访问日志（时间、地址、方法、路径、状态、耗时）。nginx 默认的访问日志会把查询串一起写进容器日志，所以这里改成了不含查询串的格式。
+
+查询示例：
+
+```sh
+LOG=/var/log/nginx/sysfield-audit.log
+# 某支队伍的全部调用
+sudo jq -c --arg team '队伍ID' 'select(.team_id == $team) | {time, client_ip, route, status}' $LOG
+# 某支队伍提交 flag 的次数和来源
+sudo jq -r --arg team '队伍ID' 'select(.team_id == $team and (.route | test("/submit|/submissions"))) | [.time, .client_ip, .status] | @tsv' $LOG
+# 管理员的写操作
+sudo jq -c 'select(.kind == "admin" and .method != "GET") | {time, client_ip, subject, route, status}' $LOG
+# 被拒绝的调用
+sudo jq -c 'select(.status == 401 or .status == 403) | {time, client_ip, kind, team_id, route, status}' $LOG
+# 某支队伍的成功登录来源
+sudo jq -c --arg team '队伍ID' 'select(.route == "POST /auth/team/join" and .status == 200 and .team_id == $team) | {time, client_ip}' $LOG
+```
+
+部署时同步更新 API、Web 镜像和实际承接公网流量的宿主 Nginx 配置，运行 `sudo nginx -t` 验证后再 reload。保持 Web 端口只绑定回环地址。若入口前有负载均衡，仅对已核实的代理网段配置 `set_real_ip_from` 和对应的 `real_ip_header`，否则 `client_ip` 将记录负载均衡地址。上线前以 `0640` 权限预建日志文件，限制读取人员，并确认宿主的 Nginx logrotate 规则覆盖此文件、轮转后重新打开日志，保留周期覆盖比赛和申诉期。
+
 容器内 nginx 的 `server_name _` 是内部入口，不需要写死公网域名。域名匹配和证书属于外层 TLS 入口。认证、API、观测与比赛 UI 始终同源，不新增跨域 cookie 或 CORS。
 
 Web 默认仅监听回环地址。远程入口代理需要把 `SYSFIELD_WEB_HOST_ADDR` 设置为受控私网地址，并限制到可信代理的连接；不要为此公开内部 API、网关或数据库端口。
