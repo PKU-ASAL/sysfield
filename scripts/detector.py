@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 from urllib.request import urlopen
@@ -226,16 +226,23 @@ def up(lay: Layout, main: MainCompose, *, admin: str, image: str, platform_url: 
         path = lay.secrets / name
         if not path.exists():
             write_private(path, secrets.token_hex(32) + '\n', uid, gid)
+    existing = parse_env(lay.env.read_text(encoding='utf-8')) if lay.env.exists() else {}
+    expiries = {}
     for profile, filename in PROFILES:
+        key = f'CREDENTIAL_EXPIRES_AT_{profile.upper()}'
+        if (lay.secrets / filename).exists() and key in existing:
+            expiries[key] = existing[key]
+        elif not (lay.secrets / filename).exists():
+            expiries[key] = (datetime.now(timezone.utc) + timedelta(days=days)).replace(microsecond=0).isoformat()
         out(f'issuing the {profile} credential for {lay.campaign}')
         main('run', '--rm', '--no-deps', '-T', '--user', f'{uid}:{gid}', '-v', f'{lay.secrets}:/out', 'api',
              'issue-service-credential', '--campaign', lay.campaign, '--profile', profile, '--admin', admin,
              '--days', str(days), '--out', f'/out/{filename}')
-    existing = parse_env(lay.env.read_text(encoding='utf-8')) if lay.env.exists() else {}
     taken = {int(p) for p in (existing.get('DETECTOR_HOST_PORT'),) if p}
     values = build_env(existing, image=image, campaign=lay.campaign, platform_url=platform_url,
                        gateway_url=gateway_url, secrets_dir=lay.secrets, uid=uid, gid=gid,
                        port=free_port(taken), interval=interval, scorer_interval=scorer_interval)
+    values.update(expiries)  # the operator's own estimate; the platform's database holds the real value
     write_private(lay.env, render_env(values), uid, gid)
     if build:
         subprocess.run(lay.compose('build', 'detector'), cwd=ROOT, check=True)

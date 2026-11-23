@@ -1,5 +1,14 @@
 # 重要变化
 
+## 未发布：`doctor` 提示服务凭据到期，主 README 补多机部署与检测评分，E2E 增加按命令登记 worker 的开关
+
+影响 `scripts/`、E2E harness 和文档，不改 Go 服务。
+
+- `detector up` 把本次签发的凭据到期时间（签发时间加 `--days`）记进 `detector.env`；重复运行不改已有凭据的记录，凭据文件被移走重新签发时才更新。`doctor` 在剩 7 天内告警、过期报失败；这是推算值，输出里标明。
+- 主 README 增加“多机部署与检测评分”，列出 `doctor`、`worker`、`detector` 命令并链接三机指南和检测指南。
+- E2E：`E2E_WORKER_REGISTRATION=cli` 让 `e2e-multihost*` 在每台 worker 上运行 `sysfield worker init`，只把 join 文件带回控制面用 `worker_registry` 渲染四个变量。**已写好但没有在真实 lab 上运行**，默认行为不变。
+- 验证：`tests/python`、`tests/e2e/unit` 通过。
+
 ## 未发布：新增 `./sysfield doctor`，只读体检
 
 影响 `scripts/` 和文档，不改 Go 服务、数据库和任何运行行为。

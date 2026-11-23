@@ -100,8 +100,14 @@ def worker_environment(worker: LabWorker, lab: LabConfig, secret: WorkerSecrets,
     return "".join(f"{key}={value}\n" for key, value in values.items())
 
 
+def registration_by_cli() -> bool:
+    """Register workers through `sysfield worker init` and the registry module instead of the harness's own secrets."""
+    return os.environ.get("E2E_WORKER_REGISTRATION") == "cli"
+
+
 class MultiHostStack:
     def __init__(self, lab: WorkerLab, artifact_dir: Path, *, web_host_addr: str = "127.0.0.1", worker_capacity: int = 0):
+        self._worker_capacity = worker_capacity
         for name in ("SYSBOX_IMAGE", "E2E_OBSERVATION_SOURCE_IMAGE"):
             if not os.environ.get(name):
                 raise ValueError(f"multi-host E2E requires an explicit {name}")
@@ -130,11 +136,14 @@ class MultiHostStack:
             for image in (self.sysbox_image, SYSBOX_DATABASE_IMAGE, self.backend_image, self.tetragon_image,
                           *self.lab.config.preload_images):
                 guest.load_image(image)
-            guest.write(GUEST_ENV, worker_environment(
-                worker, self.lab.config, self._workers[worker.name], sysbox_image=self.sysbox_image,
-                backend_image=self.backend_image, tetragon_image=self.tetragon_image,
-                observation_volume_id=self.lab.guest_record(worker.name)["observation_volume_id"],
-                gateway_port=self.stack.ports["gateway"]).encode())
+            if registration_by_cli():
+                self._init_worker_by_cli(worker, guest)
+            else:
+                guest.write(GUEST_ENV, worker_environment(
+                    worker, self.lab.config, self._workers[worker.name], sysbox_image=self.sysbox_image,
+                    backend_image=self.backend_image, tetragon_image=self.tetragon_image,
+                    observation_volume_id=self.lab.guest_record(worker.name)["observation_volume_id"],
+                    gateway_port=self.stack.ports["gateway"]).encode())
             # The single-host procedure, unchanged: nothing is exchanged with another host.
             compose = f"cd {GUEST_HOME} && python3 scripts/compose.py --env-file {GUEST_ENV} -- up -d --pull never --wait --wait-timeout 180"
             guest.run(f"cd {GUEST_HOME} && ./sysfield sysbox prepare --env-file {GUEST_ENV}")
@@ -142,8 +151,40 @@ class MultiHostStack:
             guest.run(f"cd {GUEST_HOME} && ./sysfield sysbox enroll --env-file {GUEST_ENV}")
             guest.run(compose, timeout=400)
         self.wait_agents_online()
+        if registration_by_cli():
+            self._register_workers_by_cli()
         self.stack._compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "240")
         return self.stack.endpoints()
+
+    # ── registration through the operator commands (E2E_WORKER_REGISTRATION=cli) ──
+    # `sysfield worker init` runs on each guest; its join file is the only thing carried to the control plane,
+    # where `worker_registry` (the logic behind `sysfield worker add`) renders the four variables. Written to
+    # replace the harness's private knowledge of every secret; it has not been run against a real lab yet.
+
+    def _init_worker_by_cli(self, worker, guest) -> None:
+        join = f"{GUEST_HOME}/worker.join.json"
+        guest.run(f"cd {GUEST_HOME} && rm -f {GUEST_ENV} {join} && ./sysfield worker init {worker.name} "
+                  f"--advertise {worker.address} --sysbox-image {self.sysbox_image} --image {self.backend_image} "
+                  f"--tetragon-image {self.tetragon_image} "
+                  f"--obs-volume-id {self.lab.guest_record(worker.name)['observation_volume_id']} "
+                  f"--control-url http://{self.lab.config.bridge_address}:{self.stack.ports['gateway']} "
+                  f"--data-dir {GUEST_DATA} --project sysfield-worker --env-out {GUEST_ENV} --join-out {join}")
+        record = json.loads(guest.run(f"cat {join}").stdout)
+        self._joins = getattr(self, "_joins", {})
+        self._joins[worker.name] = record
+        # The harness's own Sysbox calls (self.sysbox) use the token the worker generated.
+        old = self._workers[worker.name]
+        self._workers[worker.name] = WorkerSecrets(old.control_token, old.private_key, old.link_token,
+                                                    record["sysbox"]["token"], old.sysbox_db_password)
+
+    def _register_workers_by_cli(self) -> None:
+        import worker_registry
+        registry = worker_registry.empty()
+        for name in sorted(self._joins):
+            worker_registry.add(registry, dict(self._joins[name]))
+            if self._worker_capacity:
+                worker_registry.set_capacity(registry, name, self._worker_capacity)
+        self.stack.extra_environment = {**self.stack.extra_environment, **worker_registry.render(registry)}
 
     def stop(self) -> None:
         if os.environ.get("E2E_KEEP_STACK") == "1":

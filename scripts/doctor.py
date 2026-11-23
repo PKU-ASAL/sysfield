@@ -5,8 +5,8 @@ It never changes anything and never prints a secret. Every check returns a level
   warn  works, but an operator should look
   fail  the instance will not start or will not work
 
-What it cannot see is said so rather than skipped silently: credential expiry lives only in the database
-(the token is opaque), so it is listed as not checked.
+Credential expiry lives only in the platform database (the token is opaque), so it is an estimate recorded
+by `detector up`, and is labelled as one.
 """
 from __future__ import annotations
 
@@ -147,7 +147,35 @@ def check_detector(directory: Path, *, get=None, report=None) -> list[Result]:
             blockers = detector.publish_blockers(summary, now=_now(), max_age_seconds=3 * interval + 60)
             results.append(ok(f'{name} scorer report', f'{summary["targets"]} targets, {summary["errors"]} errors') if not blockers else
                            warn(f'{name} scorer report', '; '.join(blockers)))
-    results.append(warn(f'{name} credential expiry', 'not checked: the token is opaque and the expiry is only in the database; see the service-credentials page'))
+    results.extend(check_expiry(name, values))
+    return results
+
+
+EXPIRY_WARN_DAYS = 7
+
+
+def check_expiry(name: str, values: dict[str, str], now=None) -> list[Result]:
+    """Expiry as recorded by `detector up` (issue time plus --days). The token is opaque and the platform's
+    database holds the real value, so this is an estimate and says so."""
+    from datetime import datetime
+    now = now or _now()
+    found = {k.removeprefix('CREDENTIAL_EXPIRES_AT_').lower(): v for k, v in values.items() if k.startswith('CREDENTIAL_EXPIRES_AT_')}
+    if not found:
+        return [warn(f'{name} credential expiry', 'not recorded (set up before expiry tracking): check the service-credentials page')]
+    results = []
+    for profile, text in sorted(found.items()):
+        try:
+            left = (datetime.fromisoformat(text) - now).total_seconds() / 86400
+        except ValueError:
+            results.append(warn(f'{name} {profile} credential expiry', 'unreadable recorded value'))
+            continue
+        note = 'recorded estimate, not read from the platform'
+        if left <= 0:
+            results.append(fail(f'{name} {profile} credential expiry', f'expired {-left:.1f} days ago ({note})'))
+        elif left <= EXPIRY_WARN_DAYS:
+            results.append(warn(f'{name} {profile} credential expiry', f'{left:.1f} days left ({note}); issue a new one before then'))
+        else:
+            results.append(ok(f'{name} {profile} credential expiry', f'{left:.0f} days left ({note})'))
     return results
 
 
