@@ -104,7 +104,7 @@ python3 scripts/runtime_recovery.py \
 1. 在控制面给满载的 worker 设 `"cordoned": true`（`./sysfield worker cordon <名字>`；手写变量的实例则直接改 `SYSFIELD_SYSBOX_WORKERS_JSON`）（已有环境保留，不再放新的），或把它的
    `capacity` 设到不大于当前活跃个数。
 2. 重启 `api`（`--no-deps api`，先 `--dry-run`，选在没有环境正在创建的时刻）。
-3. 对被堵住的 Assignment 重置。重置消耗该队的 `reset_max` 和冷却时间。
+3. 管理员对被堵住的 Assignment 发起重置。管理员的重置不受配额和冷却限制，但开始之后会计入该队已用的次数和冷却起点，所以该队之后能自助重置的次数会少一次。
 4. 新一代在另一台 worker 接纳后，撤掉 `cordoned`，或换成与资源相符的 `capacity`。
 
 不要做：换新的幂等键重试；手工删除任务；直接改 `runtime_placements`；在 worker 上手动杀容器（释放必须有运行完成加权威库存为空
