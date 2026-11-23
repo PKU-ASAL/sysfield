@@ -1,0 +1,31 @@
+sla:
+  external:
+    - service: edge-http
+      node: edge
+      probe:
+        type: http
+        port: 8080
+        path: "/"
+  internal:
+    - service: edge-http
+      node: edge
+      process:
+        binary: "python3"
+        args: "edge-gateway.py"
+    - service: portal-wordpress
+      node: portal
+      process:
+        binary: "apache2"
+    - service: portal-mysql
+      node: wpdb
+      process:
+        binary: "mysqld"
+    - service: records-http
+      node: records
+      process:
+        binary: "python3"
+        args: "records-api.py"
+    - service: backup-mysql
+      node: backup
+      process:
+        binary: "mysqld"

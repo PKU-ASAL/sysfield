@@ -1,0 +1,8 @@
+canary:
+  flags:
+    - name: portal-flag
+      node: portal
+      value: 100
+    - name: records-flag
+      node: records
+      value: 200
