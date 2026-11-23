@@ -188,7 +188,7 @@ Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll
 
 5. 重新导入赛题，让新 worker 拿到已发布的 revision（`./sysfield scenario import`）。
 
-其他命令：`./sysfield worker list` 查看登记情况（不显示令牌）；`worker cordon NAME` / `uncordon NAME` 停止或恢复向它放置新环境；`worker capacity NAME N` 设置环境数上限（0 表示只由 worker 自己准入）；改动同样要在重建 `api` 和 `gateway` 后生效。**已经手写了这四个变量的实例**先运行 `./sysfield worker adopt --dry-run`，确认无误再去掉 `--dry-run`：它把手写的变量收进 `workers.json`，并校验渲染结果与原变量逐项一致，不一致就拒绝；原文件保存为 `.env.pre-adopt`。
+其他命令：`./sysfield worker list` 查看登记情况（不显示令牌）；`worker cordon NAME` / `uncordon NAME` 停止或恢复向它放置新环境；`worker retire NAME --admin … --reason …`（仅数据库登记；须先 cordon 并等环境释放，永久退役，同名不能再用）；`worker capacity NAME N` 设置环境数上限（0 表示只由 worker 自己准入）；改动同样要在重建 `api` 和 `gateway` 后生效。**已经手写了这四个变量的实例**先运行 `./sysfield worker adopt --dry-run`，确认无误再去掉 `--dry-run`：它把手写的变量收进 `workers.json`，并校验渲染结果与原变量逐项一致，不一致就拒绝；原文件保存为 `.env.pre-adopt`。
 
 #### 手写变量（等价做法）
 

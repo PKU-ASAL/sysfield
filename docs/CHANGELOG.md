@@ -1,5 +1,15 @@
 # 重要变化
 
+## 未发布：worker 退役（`worker retire`）
+
+影响 `services/match` 的一次性命令 `worker-registry`、`./sysfield worker`。**不新增迁移**（退役终态与“不删除、不改名”的数据库保护在 042 已有）。
+
+- `./sysfield worker retire NAME --admin <管理员> --reason <原因> [--carry-residue]`，仅数据库登记模式；文件模式明确拒绝，因为文件里没有这台 worker 还占着什么的记录。
+- 只能从 `cordoned` 退役；`worker-registry` 在放置锁内检查：没有尚无释放证明的拓扑（口径同放置的 `liveLoad`）、没有未注销的接入租约。有阻塞项就拒绝并给出数量，没有“强制”。
+- `--carry-residue` 只放过**已被管理员确认残留且尚未解决**的世代，记录里写明“带残留退役”；这些世代仍保持未解决，只有 worker 自己的释放证据能解决。
+- `retired` 行永远保留，同名不能再登记，也不能回到 `active`；通用的状态变更接口拒绝直接设为 `retired`。
+- 验证：PostgreSQL 集成测试（只有 cordoned 可退役、未释放拓扑、残留 peer、残留携带的两个条件、终态、原因与操作者），四处变异检查（忽略 peer、不要求确认就放过、不放过已确认的、不要求先 cordon）均被测试捕获；Go 与 Python 单元测试。真实栈验证并入最终的弹性扩容 E2E。
+
 ## 未发布：管理员可以确认不可达 worker 上的残留，让重置继续（迁移 043）
 
 影响 `services/match`（重置、接入吊销、reconcile、OpenAPI）。**新增迁移 043，不改历史迁移。兼容：没有确认就完全不变。**这是重置核心事务里第一次放宽等待条件，所以逐条列出。

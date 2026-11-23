@@ -324,7 +324,7 @@ def main() -> None:
     service.add_argument('--output', help='写入 token 文件；不指定时只打印一次 token')
     service.add_argument('--force', action='store_true', help='允许覆盖已有 token 文件')
     service.set_defaults(func=cmd_create_service)
-    wk = sub.add_parser('worker', help='登记与管理 worker：init（在 worker 上）、add/list/cordon/uncordon/capacity/adopt（在控制面上）')
+    wk = sub.add_parser('worker', help='登记与管理 worker：init（在 worker 上）、add/list/cordon/uncordon/retire/capacity/adopt（在控制面上）')
     wk_actions = wk.add_subparsers(dest='action', required=True)
     init = wk_actions.add_parser('init', help='在 worker 主机上生成秘密、worker.env 和 join 文件')
     init.add_argument('name', help='worker 名，必须等于它的 SYSBOX_AGENT_ID')
@@ -342,6 +342,7 @@ def main() -> None:
     init.set_defaults(func=cmd_worker)
     for action, description in (('add', '登记一台 worker（读 join 文件，先探测可达性）'), ('list', '列出已登记的 worker'),
                                 ('cordon', '不再向该 worker 放新环境'), ('uncordon', '恢复放置'),
+                                ('retire', '永久退役一台已 cordon 且已清空的 worker（仅数据库模式）'),
                                 ('capacity', '设置该 worker 的环境数上限，0 表示只由 worker 自己准入'),
                                 ('adopt', '把 .env 里手写的四个 worker 变量收进 workers.json'),
                 ('import', '把四个 worker 变量导入数据库（此后数据库是唯一来源，改动对运行中的服务生效）')):
@@ -355,15 +356,17 @@ def main() -> None:
             item.add_argument('--no-probe', action='store_true', help='不探测 worker 是否可达')
             item.add_argument('--admin', help='已批准的管理员；数据库模式下必填')
             item.add_argument('--scenarios', action='append', type=Path, help='赛题目录（可重复；缺省 campaigns/scenarios 的 prod 与 test）；数据库模式下用来把赛题回填到新 worker')
-        if action in ('cordon', 'uncordon', 'capacity'):
+        if action in ('cordon', 'uncordon', 'retire', 'capacity'):
             item.add_argument('name')
         if action == 'capacity':
             item.add_argument('value', type=int)
         if action == 'adopt':
             item.add_argument('--dry-run', action='store_true')
-        if action in ('import', 'list', 'cordon', 'uncordon', 'capacity'):
+        if action in ('import', 'list', 'cordon', 'uncordon', 'retire', 'capacity'):
             item.add_argument('--admin', help='已批准的管理员（邮箱或用户 ID）；数据库模式下的改动记在其名下')
-        if action in ('cordon', 'uncordon', 'capacity'):
+        if action == 'retire':
+            item.add_argument('--carry-residue', action='store_true', help='带残留退役：只放过已确认残留的世代，不会标记为已解决')
+        if action in ('cordon', 'uncordon', 'retire', 'capacity'):
             item.add_argument('--reason', help='原因（数据库模式下必填，随改动保存）')
 
 

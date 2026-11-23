@@ -34,13 +34,15 @@ func (s State) Valid() bool {
 	return s == Pending || s == Active || s == Cordoned || s == Retired
 }
 
-// CanTransition reports whether the state machine allows from -> to. Retirement is deliberately absent: it has
-// preconditions (nothing left unreleased on the worker) that are checked where it is implemented.
+// CanTransition reports whether the state machine allows from -> to. Retirement is allowed only from cordoned, and
+// only through the store's Retire, which also checks that nothing is left unreleased on the worker.
 func CanTransition(from, to State) bool {
 	switch {
 	case from == Pending && to == Active:
 		return true
 	case from == Active && to == Cordoned, from == Cordoned && to == Active:
+		return true
+	case from == Cordoned && to == Retired:
 		return true
 	}
 	return false

@@ -213,7 +213,7 @@ python3 scripts/runtime_recovery.py \
 - **这不是释放。** 旧环境可能仍在那台 worker 上运行：它的操作仍未完成并继续重试，接入 peer 仍登记、地址仍被占用，子网和隔离仍被持有。运行视图的 `residue` 字段记录谁、何时、为什么、当时看到了什么；`resolved_at` 只在 worker 自己给出释放证据后出现，不会因为时间过去而出现。
 - 旧代的 flag 对新一代无效，旧环境里拿到的 flag 提交会被判错误。
 - 选手在旧环境里的状态不会带到新环境（和任何重置一样）。
-- 残留会长期占用子网下标；worker 被永久撤走时要在退役时逐条交代（退役尚未实现，见[设计](ongoing/dynamic-workers.md)）。
+- 残留会长期占用子网下标；worker 被永久撤走时要在退役时逐条交代：先 `worker cordon`，再 `worker retire NAME --admin … --reason … --carry-residue`（见[分布式运行时](distributed-runtime.md)）。
 - 只能对不应答、已停用或不在登记里的 worker 确认；这是有意的，防止把它当作绕过正常清理的通用办法。
 
 ### 人工收尾步骤

@@ -110,7 +110,7 @@ access、Tetragon、观测消费者都是 **worker 自己栈里的容器**，随
 
 关闭或归档的比赛不回填；若之后需要在新 worker 上复现，用现有的归档与取证路径。
 
-### 3.5 退役：`active/cordoned → retired`
+### 3.5 退役：`cordoned → retired`（已实现；实现上不允许从 `active` 直接退役）
 
 前置条件（命令检查，全部满足才执行；同一个事务内检查并写状态）：
 

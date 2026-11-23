@@ -22,6 +22,7 @@ type workerAdmin interface {
 	ImportAll(context.Context, []workerregistry.Entry, string) error
 	SetState(context.Context, string, workerregistry.State, string, string, int) error
 	SetCapacity(context.Context, string, int, string, string) error
+	Retire(ctx context.Context, name, reason, actor string, carryResidue bool) (int, error)
 	Insert(context.Context, workerregistry.Entry, string) error
 	NeededRevisions(context.Context) ([]postgres.Revision, error)
 }
@@ -44,7 +45,7 @@ func runWorkerRegistry(args []string) error {
 	return workerRegistryCommand(ctx, args, store, postgres.NewSecurityStore(pool), os.Getenv, os.Stdout)
 }
 
-const workerUsage = "usage: worker-registry {import|list|revisions|add|activate NAME|cordon NAME|uncordon NAME|capacity NAME N} --admin USER [--reason TEXT] [--join-file FILE]"
+const workerUsage = "usage: worker-registry {import|list|revisions|add|activate NAME|cordon NAME|uncordon NAME|retire NAME|capacity NAME N} --admin USER [--reason TEXT] [--join-file FILE] [--carry-residue]"
 
 // workerRegistryCommand changes or shows the worker registry. Every change names an approved administrator and a
 // reason, which are stored with the change; nothing prints a token.
@@ -62,6 +63,7 @@ func workerRegistryCommand(ctx context.Context, args []string, store workerAdmin
 	admin := fs.String("admin", "", "approved administrator (user id or e-mail)")
 	reason := fs.String("reason", "", "why (stored with the change)")
 	joinFile := fs.String("join-file", "", "worker join record (add)")
+	carry := fs.Bool("carry-residue", false, "retire over generations whose residue was acknowledged (retire)")
 	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 || *admin == "" {
 		return errors.New(workerUsage)
 	}
@@ -137,6 +139,24 @@ func workerRegistryCommand(ctx context.Context, args []string, store workerAdmin
 			return err
 		}
 		fmt.Fprintf(out, "%s is now %s; running api and gateway pick this up within seconds\n", positional[0], to)
+		return nil
+	case "retire":
+		if len(positional) != 1 {
+			return errors.New(workerUsage)
+		}
+		why, err := needReason()
+		if err != nil {
+			return err
+		}
+		carried, err := store.Retire(ctx, positional[0], why, actor, *carry)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s is retired for good: its name is never registered again and its history stays", positional[0])
+		if carried > 0 {
+			fmt.Fprintf(out, "; %d acknowledged generations were carried and stay unresolved until that worker produces its own evidence", carried)
+		}
+		fmt.Fprintln(out)
 		return nil
 	case "capacity":
 		if len(positional) != 2 {

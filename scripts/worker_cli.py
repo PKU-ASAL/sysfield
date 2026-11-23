@@ -55,11 +55,12 @@ def run_database(args, ctx, out=print, run=None) -> None:
         raise ValueError('--admin is required: the change is stored under that administrator')
     if action == 'add':
         return add_to_database(args, ctx, out, run)
-    if action in ('cordon', 'uncordon', 'capacity'):
+    if action in ('cordon', 'uncordon', 'retire', 'capacity'):
         if not (args.reason or '').strip():
             raise ValueError('--reason is required: it is stored with the change')
         positional = [args.name] + ([str(args.value)] if action == 'capacity' else [])
-        out(registry_command(ctx, action, *positional, '--admin', args.admin, '--reason', args.reason, run=run).strip())
+        flags = ['--carry-residue'] if action == 'retire' and getattr(args, 'carry_residue', False) else []
+        out(registry_command(ctx, action, *positional, '--admin', args.admin, '--reason', args.reason, *flags, run=run).strip())
     elif action == 'list':
         out(registry_command(ctx, 'list', '--admin', args.admin, run=run).strip())
     else:
@@ -170,6 +171,8 @@ def run_control(args, ctx, out=print) -> None:
         out(REVISION_HINT)
         return
     name = args.name
+    if action == 'retire':
+        raise ValueError('retire needs the database registry: run `./sysfield worker import` first (a file registry has no record of what the worker still holds)')
     if action == 'cordon':
         registry.set_cordon(reg, name, True)
     elif action == 'uncordon':

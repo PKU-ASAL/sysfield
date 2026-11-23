@@ -17,7 +17,7 @@ func entry(name, host string, state State) Entry {
 }
 
 func TestTransitionsAreExactlyTheAllowedOnes(t *testing.T) {
-	allowed := map[[2]State]bool{{Pending, Active}: true, {Active, Cordoned}: true, {Cordoned, Active}: true}
+	allowed := map[[2]State]bool{{Pending, Active}: true, {Active, Cordoned}: true, {Cordoned, Active}: true, {Cordoned, Retired}: true}
 	all := []State{Pending, Active, Cordoned, Retired}
 	for _, from := range all {
 		for _, to := range all {
