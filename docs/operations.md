@@ -80,7 +80,7 @@ python3 scripts/runtime_recovery.py \
 症状：环境一直创建中；`GET /v1/assignments/{id}/runtime` 诊断为 `waiting_for_worker`，错误码 `worker_admission_refused`
 （所在 worker 拒绝，日志里是 `capacity admission rejected: <worker>:capacity_cpu_insufficient`，后缀也可能是内存或磁盘）或
 `placement_unavailable`（没有可选 worker）。放置只写一次、不会换 worker，所以这个请求会按同一幂等键一直重试，直到所在 worker 有空位。
-背景和证据见 [worker 容量与放置](guide/worker-capacity.md)。
+原因、证据和预防见本节末尾的[为什么会堵，以及预防](#为什么会堵以及预防)。
 
 先判断是真的满了，还是名额被泄露占着（只读）：
 
@@ -109,6 +109,36 @@ python3 scripts/runtime_recovery.py \
 
 不要做：换新的幂等键重试；手工删除任务；直接改 `runtime_placements`；在 worker 上手动杀容器（释放必须有运行完成加权威库存为空
 的证据）；把 worker 从清单里删掉（它上面的拓扑会报错，下线要先 `cordoned`）。
+
+#### 为什么会堵，以及预防
+
+**原因。** 控制面按“活跃环境个数最少”选 worker（个数相同按名字），一个拓扑放置后永不更换；worker 的 Sysbox 却按自己的 CPU 和内存准入。
+两者度量不同：个数均衡时，较重的赛题仍可能集中在一台 worker 上；那台 worker 拒绝最后一个环境后，控制面按设计不换 worker，只对同一请求
+退避重试，直到它释放 CPU。表现是该队环境一直 `creating`，另一台 worker 却可能是空的。放置规则见[多 worker 运行](distributed-runtime.md#环境如何分配到-worker)。
+
+**证据。** 2026-11-22 真实栈 `e2e-multihost-detection`（两台 6 vCPU/6 GiB 的 worker，三队并发）失败：三个队的第三道题 `L2-legacy-portal` 都被放到
+`worker-a`，第三个环境被拒绝 35 次（每分钟一次，同一幂等键），约 30 分钟后超时，`worker-b` 上只有较轻的前两道题。当时 harness 登记 worker 没有设置
+`capacity`，所以“按个数限流”这一层没有起作用。E2E 因此加了 `worker_capacity` 参数（默认 0，保持“只由 worker 自己准入”，`e2e-worker-admission` 依赖
+这一点）；部署和检测套件的共享 fixture 默认每台 2 个，可用 `E2E_WORKER_CAPACITY` 覆盖。
+
+**生产现状（2026-11-22 只读核对，1120 联测）。** `worker-01`、`worker-02` 在 `SYSFIELD_SYSBOX_WORKERS_JSON` 里都只有 `token`，没有 `capacity`，
+也没有 `cordoned`；活跃环境个数 5 和 4，分布均衡，没有 `worker_admission_refused` 记录。风险没有发生，但结构上与 E2E 失败时相同。
+**2026-11-23 维护者决定接受现状**，暂不配置 `capacity`，也不加阻塞告警。
+
+**如果要预防，做这三件事（当前未采用）：**
+
+1. 给每台 worker 设置 `capacity`：取这台 worker 在最重赛题组合下能同时准入的环境数（worker 的 vCPU、内存除以最重赛题的占用，Sysbox 拒绝日志里有数字，再留余量），
+   保守起步。超过上限时控制面不选这台、也不记录放置，环境以 `placement_unavailable` 等待，空位出现后放到另一台。已有放置不变。改配置需要重启 `api`，流程同上。
+2. 加告警：apply 处于 `worker_admission_refused` 超过 5 分钟。只读查询：
+   ```sql
+   SELECT o.topology, o.status, o.error_class, o.attempts, now() - o.updated_at AS since_update
+   FROM assignment_runtime_operations o
+   WHERE o.intent = 'apply' AND o.error_class = 'worker_admission_refused'
+     AND o.status NOT IN ('succeeded', 'handed_off');
+   ```
+3. 容量规划：新增赛题要在每台 worker 上各实测一个环境的 CPU/内存，再回写 `capacity`；赛题变重时重新核对。
+
+放置与准入度量不一致的根本方向（按赛题占用加权放置，或在 Sysbox 尚未接受任何 Run 之前有限次重选 worker）尚未决定，见 [ROADMAP](ROADMAP.md#worker-放置与准入的度量不一致)。
 
 ## 卡住处置合同
 

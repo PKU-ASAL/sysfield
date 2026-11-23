@@ -74,7 +74,7 @@
 三队同时开始解题（线程并发），任一队失败时立刻把平台数据库、两台 worker 各自的拓扑状态和
 带时间戳的容器日志写入 `diagnostics/live-team-<队伍>/`，因为随后的清理会归档并销毁拓扑。
 部署和检测套件的控制面按每台 worker 2 个环境设置放置容量（`E2E_WORKER_CAPACITY` 可覆盖，0 表示只由 worker 自己准入；`e2e-worker-admission` 不设置），
-原因见 [worker 容量与放置](../../docs/guide/worker-capacity.md)。
+原因见 [日常运维：为什么会堵](../../docs/operations.md#为什么会堵以及预防)。
 还核对已部署的每个代次在检测服务里不是 `pending` 且无错误，归档后的状态写入证据但不作为通过条件。
 证据写入本次 stack 的 detection 和 dsh 目录，跳过不计通过。运行期间每 15 秒把宿主的内存、swap、负载和压力停顿（PSI）追加到 `host-pressure.log`：
 真实栈在随机步骤超时，多半是宿主停滞，没有这份记录就无法与产品故障区分。归档的事件按代次逐个导出并落盘，不再同时持有十二个代次的全部事件。
