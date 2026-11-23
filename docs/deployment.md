@@ -11,6 +11,7 @@
 | --- | --- | --- |
 | `compose.yaml`、`config/`、`images/`、`nginx/` | sysfield-match 平台、观测和入口 | 平台部署使用 |
 | `worker/` | 远端 worker 宿主栈，见[多宿主运行](distributed-runtime.md#worker-宿主) | 仅 worker 宿主使用 |
+| `detector/` | 检测服务与评分服务，每场比赛一套，见[检测 Docker 部署](../deploy/detector/README.md) | 独立启动，不属于基础 Compose |
 | `optional/vm/` | 赛题 VM 的 Firecracker/libvirt Compose overlay | 关闭，显式选择 |
 | `infrastructure/panabit/` | 独立的 Panabit 流量审计基础设施约定 | 独立部署 |
 | `tools/dsh/` | dsh 工具容器及其技能 | 不属于控制面 |
