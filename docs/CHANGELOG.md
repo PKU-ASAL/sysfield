@@ -1,5 +1,9 @@
 # 重要变化
 
+## 未发布：新增分布式部署快速开始
+
+只改文档。`docs/guide/distributed-quickstart.md` 用 `./sysfield` 的命令串起 worker 初始化、登记、控制面启动、赛题导入、检测评分和之后加一台 worker，并列出相比以前省掉了什么、仍然手动的是什么。整条流程尚未在真实多机上完整走过。
+
 ## 未发布：`doctor` 提示服务凭据到期，主 README 补多机部署与检测评分，E2E 增加按命令登记 worker 的开关
 
 影响 `scripts/`、E2E harness 和文档，不改 Go 服务。
@@ -8,6 +12,7 @@
 - 主 README 增加“多机部署与检测评分”，列出 `doctor`、`worker`、`detector` 命令并链接三机指南和检测指南。
 - E2E：`E2E_WORKER_REGISTRATION=cli` 让 `e2e-multihost*` 在每台 worker 上运行 `sysfield worker init`，只把 join 文件带回控制面用 `worker_registry` 渲染四个变量。**已写好但没有在真实 lab 上运行**，默认行为不变。
 - 验证：`tests/python`、`tests/e2e/unit` 通过。
+
 
 ## 未发布：新增 `./sysfield doctor`，只读体检
 

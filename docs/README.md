@@ -19,6 +19,7 @@
 | 问题 | 文档 | 内容 |
 | --- | --- | --- |
 | 如何准备和启动实例？ | [部署与配置](deployment.md) | 宿主准备、初始化、域名与旧实例迁移 |
+| 分布式部署最短路径？ | [分布式快速开始](guide/distributed-quickstart.md) | 每步一条命令：worker 初始化、登记、检测评分、加 worker |
 | 三台服务器如何部署？ | [三机部署](guide/three-server-deployment.md) | 1 控制平面 + 2 Sysbox host：准备、登记、导入、开赛与检查 |
 | 日常如何备份、恢复和排障？ | [日常运维](operations.md) | 运行实例、比赛操作、卡住处置、导出、备份与账号凭据 |
 | 多 worker 如何放置和清理？ | [多宿主运行](distributed-runtime.md) | worker 网关、子网库存、放置与清理证据 |
