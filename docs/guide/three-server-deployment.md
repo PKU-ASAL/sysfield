@@ -341,6 +341,7 @@ make health
 ## 9. 部署完成检查表
 
 - [ ] 三台机器时间同步，管理网络和参赛者网络按预期隔离。
+- [ ] 在控制面运行 `./sysfield doctor`，没有 `FAIL`，每个 `warn` 都有人确认过（含未设置 `capacity` 的 worker）。
 - [ ] 两台 worker 的 Sysbox `check`/`prepare`/`enroll` 完成，API 健康。
 - [ ] 控制面 `make config-check && make up && make health` 通过，管理端可登录。
 - [ ] 三个按名字索引的 worker 清单（Sysbox、gateway、观测）键一致且等于各自 `SYSBOX_AGENT_ID`；子网库存地址齐全且可达。
