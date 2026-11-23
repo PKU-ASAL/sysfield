@@ -92,3 +92,48 @@ func TestGlobalServiceRequiresSuperAdministratorManagement(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.RevokeManagedService(ctx, root, token.ID, "retired"))
 }
+
+func TestProfileCredentialsFollowTheNamedAdministrator(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	var uid string
+	email := "ops-" + f.CampaignID + "@example.org"
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,email,role,status) VALUES('ops',$1,'admin','approved') RETURNING id`, email).Scan(&uid))
+	var contestant string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,email,role,status) VALUES('c',$1,'contestant','approved') RETURNING id`, "c-"+f.CampaignID+"@example.org").Scan(&contestant))
+	store := postgres.NewSecurityStore(pool)
+	svc := credentials.New(store)
+
+	for _, ref := range []string{uid, email, "  "} {
+		_, err := store.ApprovedAdmin(ctx, ref)
+		if ref == "  " {
+			require.ErrorIs(t, err, identity.ErrForbidden)
+		} else {
+			require.NoError(t, err, ref)
+		}
+	}
+	_, err := store.ApprovedAdmin(ctx, contestant)
+	require.ErrorIs(t, err, identity.ErrForbidden, "only an approved administrator can issue")
+
+	issuer, err := store.ApprovedAdmin(ctx, email)
+	require.NoError(t, err)
+	_, raw, err := svc.IssueProfile(ctx, issuer, f.CampaignID, "scorer", 30)
+	require.NoError(t, err)
+	got, err := svc.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	require.Equal(t, identity.Service, got.Kind)
+	require.Equal(t, "scorer", got.SubjectID)
+	require.Equal(t, f.CampaignID, got.Bounds.CampaignID)
+	require.ElementsMatch(t, []string{"scoring:read", "scoring:adjustment:write"}, got.Scopes)
+
+	_, _, err = svc.IssueProfile(ctx, issuer, "no-such-campaign", "detector", 30)
+	require.Error(t, err, "a campaign that does not exist cannot get a credential")
+
+	_, err = pool.Exec(ctx, `UPDATE users SET status='suspended' WHERE id=$1`, uid)
+	require.NoError(t, err)
+	_, err = svc.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated, "the credential must stop working with its administrator")
+	_, err = store.ApprovedAdmin(ctx, email)
+	require.ErrorIs(t, err, identity.ErrForbidden)
+}

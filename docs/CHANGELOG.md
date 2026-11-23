@@ -1,5 +1,14 @@
 # 重要变化
 
+## 未发布：新增 `issue-service-credential` 运维子命令，命令行签发检测与评分凭据
+
+影响 `cmd/sysfield-match` 和凭据用例，不改数据库、接口和已有凭据。
+
+- 现在可以在控制节点用一次性容器签发 `detector` 或 `scorer` 的比赛级服务凭据：`run --rm --no-deps api issue-service-credential --campaign … --profile … --admin … --out …`。身份和权限由 profile 固定（见[运维指南](operations.md#用命令行签发检测与评分凭据)），令牌只写入文件，不打印。
+- 签发者必须是已批准的管理员（`--admin`）：凭据仍然随这位管理员的状态失效，认证规则没有放宽。没有引入新的签发者类型。
+- 幂等和失败处理：目的文件已有有效凭据则不重复签发；写出失败会吊销刚签发的凭据。
+- 范围外：管理页签发流程不变；不自动续期；`./sysfield detector up` 在后续 PR 里调用这个命令。
+
 ## 未发布：检测与评分的部署面统一改名为 detector
 
 影响 `deploy/detection`（改为 `deploy/detector`）、检测服务读取的环境变量、评分服务的检测服务地址变量和 E2E 夹具。**不兼容：** 使用旧变量名的私有配置必须改名；已运行的生产实例（独立目录里的旧 compose 和旧镜像）不受影响，直到它被重新部署。
