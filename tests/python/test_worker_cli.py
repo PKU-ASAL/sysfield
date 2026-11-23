@@ -1,0 +1,294 @@
+"""`sysfield worker`: the join record, the registry file, the managed block, adoption and the probe."""
+import json
+import os
+import stat
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import worker_cli as cli  # noqa: E402
+import worker_join as join  # noqa: E402
+import worker_registry as reg  # noqa: E402
+
+INIT = dict(advertise="10.0.0.2", endpoint="203.0.113.5", ingest_url="http://10.0.0.1:39882", sysbox_image="sb:1",
+            backend_image="be:1", tetragon_image="tg:1", observation_volume_id="vol-1")
+
+
+def made_record(tmp_path, name="worker-01", **over):
+    messages = []
+    record = join.init(name, env_path=tmp_path / f"{name}.env", join_path=tmp_path / f"{name}.join.json",
+                       out=messages.append, **{**INIT, **over})
+    return record, messages
+
+
+def test_init_writes_private_files_and_never_prints_a_token(tmp_path):
+    record, messages = made_record(tmp_path)
+    for name in ("worker-01.env", "worker-01.join.json"):
+        assert stat.S_IMODE((tmp_path / name).stat().st_mode) == 0o600
+    tokens = [record["sysbox"]["token"], record["gateway"]["control_token"], record["observation"]["token"]]
+    assert all(len(t) >= 32 for t in tokens) and len(set(tokens)) == 3
+    assert not any(t in line for line in messages for t in tokens), "a token must never be printed"
+    env = join.parse_env((tmp_path / "worker-01.env").read_text())
+    assert env["SYSBOX_AGENT_ID"] == "worker-01" and env["SYSFIELD_NODE_ROLE"] == "worker"
+    assert env["SYSFIELD_WG_ENDPOINT"] == "203.0.113.5:39820", "contestants reach the data plane on the endpoint address"
+    assert env["SYSFIELD_WG_LISTEN_ADDR"] == "10.0.0.2:39881", "the control API stays on the management address"
+    assert env["SYSFIELD_OBSERVATION_INGEST_URL"] == "http://10.0.0.1:39882/internal/observation-ingest"
+    assert record["sysbox"]["url"] == "http://10.0.0.2:39876" and record["inventory_url"] == "http://10.0.0.2:39892/network-subnets"
+
+
+def test_a_second_init_keeps_the_secrets_and_the_join_record(tmp_path):
+    first, _ = made_record(tmp_path)
+    env_before = (tmp_path / "worker-01.env").read_text()
+    second, _ = made_record(tmp_path)
+    assert second == first and (tmp_path / "worker-01.env").read_text() == env_before
+    with pytest.raises(ValueError, match="belongs to worker"):
+        join.init("worker-02", env_path=tmp_path / "worker-01.env", join_path=tmp_path / "x.json",
+                  out=lambda *_: None, **INIT)
+    assert not (tmp_path / "x.json").exists(), "a refused init writes nothing"
+
+
+def test_without_observation_the_record_has_no_observation_section(tmp_path):
+    record, _ = made_record(tmp_path, tetragon_image="", observation_volume_id="")
+    assert "observation" not in record
+    assert "SYSFIELD_OBSERVATION_LINK_TOKEN" not in join.parse_env((tmp_path / "worker-01.env").read_text())
+
+
+def test_names_are_validated():
+    for bad in ("", "a b", "../x", "-x", "w" * 64):
+        with pytest.raises(ValueError):
+            join.validate_name(bad)
+
+
+def two_workers(tmp_path):
+    registry = reg.empty()
+    for index, name in enumerate(("worker-02", "worker-01"), 2):
+        record, _ = made_record(tmp_path, name=name, advertise=f"10.0.0.{index}")
+        reg.add(registry, record)
+    return registry
+
+
+def test_render_matches_what_an_operator_would_type(tmp_path):
+    registry = two_workers(tmp_path)
+    rendered = reg.render(registry)
+    sysbox = json.loads(rendered["SYSFIELD_SYSBOX_WORKERS_JSON"])
+    assert list(sysbox) == ["worker-01", "worker-02"] and set(sysbox["worker-01"]) == {"url", "token"}, \
+        "capacity and cordoned are omitted at their defaults"
+    assert json.loads(rendered["SYSFIELD_GATEWAYS_JSON"])["worker-01"]["id"] == "gateway-worker-01"
+    assert json.loads(rendered["SYSFIELD_SUBNET_INVENTORY_URLS"]) == [
+        "http://10.0.0.3:39892/network-subnets", "http://10.0.0.2:39892/network-subnets"]
+    reg.set_capacity(registry, "worker-01", 2)
+    reg.set_cordon(registry, "worker-02", True)
+    sysbox = json.loads(reg.render(registry)["SYSFIELD_SYSBOX_WORKERS_JSON"])
+    assert sysbox["worker-01"]["capacity"] == 2 and sysbox["worker-02"]["cordoned"] is True
+    assert "\n" not in "".join(rendered.values()), "each variable must be one line"
+
+
+def test_add_refuses_duplicates_and_bad_records(tmp_path):
+    registry = two_workers(tmp_path)
+    record, _ = made_record(tmp_path, name="worker-01", advertise="10.0.0.9")
+    with pytest.raises(ValueError, match="already registered"):
+        reg.add(registry, record)
+    clone, _ = made_record(tmp_path, name="worker-09", advertise="10.0.0.2")
+    with pytest.raises(ValueError, match="already registered as"):
+        reg.add(registry, clone)
+    for mutate in (lambda r: r.update(schema=9), lambda r: r["sysbox"].update(url="ftp://x"),
+                   lambda r: r["sysbox"].update(token="a b"), lambda r: r.pop("inventory_url"),
+                   lambda r: r["gateway"].pop("id")):
+        bad = json.loads(json.dumps(clone)); bad["name"] = "worker-10"; mutate(bad)
+        with pytest.raises(ValueError) as error:
+            reg.add(registry, bad)
+        assert clone["sysbox"]["token"] not in str(error.value), "an error must not quote a token"
+
+
+def test_capacity_and_unknown_workers(tmp_path):
+    registry = two_workers(tmp_path)
+    for bad in (-1, 1.5, True, "2"):
+        with pytest.raises(ValueError):
+            reg.set_capacity(registry, "worker-01", bad)
+    with pytest.raises(ValueError, match="not registered"):
+        reg.set_cordon(registry, "worker-77", True)
+
+
+def test_the_managed_block_is_replaced_in_place_and_keeps_everything_else(tmp_path):
+    registry = two_workers(tmp_path)
+    text = "A=1\n\nB=2\n"
+    once = reg.apply_block(text, registry)
+    assert once.startswith("A=1\n\nB=2\n") and once.count(reg.BEGIN) == 1
+    reg.set_cordon(registry, "worker-01", True)
+    twice = reg.apply_block(once + "C=3\n", registry)
+    assert twice.count(reg.BEGIN) == 1 and twice.endswith("C=3\n") and '"cordoned":true' in twice
+    assert reg.apply_block(twice, registry) == twice, "applying again changes nothing"
+
+
+def test_hand_written_variables_are_never_duplicated(tmp_path):
+    registry = two_workers(tmp_path)
+    with pytest.raises(ValueError, match="adopt"):
+        reg.apply_block("SYSFIELD_GATEWAYS_JSON={}\n", registry)
+    reg.apply_block("# SYSFIELD_GATEWAYS_JSON={}\n", registry)  # a comment is fine
+
+
+def test_write_env_is_atomic_keeps_the_mode_and_backs_up(tmp_path):
+    registry = two_workers(tmp_path)
+    env = tmp_path / ".env"
+    env.write_text("A=1\n"); env.chmod(0o600)
+    saved = reg.write_env(env, registry)
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600 and saved.read_text() == "A=1\n"
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def variables_by_hand(registry):
+    return "".join(f"{k}={v}\n" for k, v in reg.render(registry).items())
+
+
+def test_adopt_reproduces_the_hand_written_registry_exactly(tmp_path):
+    registry = two_workers(tmp_path)
+    reg.set_capacity(registry, "worker-02", 4)
+    text = "KEEP=1\n" + variables_by_hand(registry) + "AFTER=2\n"
+    values = reg.parse_env_values(text)
+    adopted = reg.from_variables(values)
+    assert reg.same_meaning(values, adopted) and adopted["workers"].keys() == registry["workers"].keys()
+    stripped = reg.strip_variables(text)
+    assert stripped == "KEEP=1\nAFTER=2\n"
+    final = reg.apply_block(stripped, adopted)
+    after = reg.parse_env_values(final)
+    assert after.keys() == values.keys()
+    assert all(json.loads(after[k]) == json.loads(values[k]) for k in values), "adoption must not change what the control plane reads"
+
+
+def test_adopt_refuses_what_it_cannot_reproduce(tmp_path):
+    registry = two_workers(tmp_path)
+    values = reg.parse_env_values(variables_by_hand(registry))
+    broken = dict(values, SYSFIELD_SUBNET_INVENTORY_URLS=json.dumps(["http://10.9.9.9:39892/network-subnets"]))
+    with pytest.raises(ValueError):
+        reg.from_variables(broken)
+    no_gateway = dict(values, SYSFIELD_GATEWAYS_JSON="{}")
+    with pytest.raises(ValueError, match="no gateway"):
+        reg.from_variables(no_gateway)
+    with pytest.raises(ValueError, match="nothing to adopt"):
+        reg.from_variables({})
+
+
+class Agent(BaseHTTPRequestHandler):
+    agents = ["worker-01"]
+
+    def do_GET(self):
+        if self.path == "/v1/agents" and self.headers.get("Authorization", "").startswith("Bearer "):
+            body = json.dumps([{"id": a} for a in self.agents]).encode()
+        elif self.path == "/network-subnets":
+            body = b"[]"
+        else:
+            self.send_response(404); self.end_headers(); return
+        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+@pytest.fixture()
+def worker_server():
+    server = HTTPServer(("127.0.0.1", 0), Agent)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+
+
+def entry_for(port):
+    base = f"http://127.0.0.1:{port}"
+    return {"sysbox": {"url": base, "token": "t"}, "gateway": {"id": "g", "url": base, "control_token": "c"},
+            "inventory_url": base + "/network-subnets", "observation": {"url": base, "token": "o"}}
+
+
+def test_probe_accepts_a_worker_that_answers_as_itself(worker_server):
+    Agent.agents = ["worker-01"]
+    assert reg.probe(entry_for(worker_server.server_port), "worker-01") == []
+
+
+def test_probe_catches_a_wrong_name_and_an_unreachable_worker(worker_server):
+    Agent.agents = ["someone-else"]
+    problems = reg.probe(entry_for(worker_server.server_port), "worker-01")
+    assert any("expected only" in p for p in problems)
+    gone = reg.probe(entry_for(1), "worker-01", timeout=0.5)
+    assert any("Sysbox API did not answer" in p for p in gone) and any("not reachable" in p for p in gone)
+
+
+def ctx_for(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("A=1\n"); env.chmod(0o600)
+    return SimpleNamespace(data_root=tmp_path / "data", env_file=env)
+
+
+def args(**kw):
+    return SimpleNamespace(**{"workers_file": None, "no_probe": True, "dry_run": False, **kw})
+
+
+def test_the_control_plane_flow_end_to_end(tmp_path):
+    ctx, out = ctx_for(tmp_path), []
+    record, _ = made_record(tmp_path)
+    (tmp_path / "w.json").write_text(json.dumps(record))
+    cli.run_control(args(action="add", join_file=str(tmp_path / "w.json")), ctx, out=out.append)
+    assert (ctx.data_root / "workers.json").exists() and reg.BEGIN in ctx.env_file.read_text()
+    assert any("recreated" in line for line in out), "the operator is told a restart is needed, none is done"
+    cli.run_control(args(action="cordon", name="worker-01"), ctx, out=out.append)
+    assert '"cordoned":true' in ctx.env_file.read_text()
+    cli.run_control(args(action="capacity", name="worker-01", value=2), ctx, out=out.append)
+    cli.run_control(args(action="uncordon", name="worker-01"), ctx, out=out.append)
+    block = ctx.env_file.read_text()
+    assert '"capacity":2' in block and "cordoned" not in block
+    listed = []
+    cli.run_control(args(action="list"), ctx, out=listed.append)
+    assert "worker-01" in listed[0] and record["sysbox"]["token"] not in "".join(listed)
+    with pytest.raises(ValueError, match="already registered"):
+        cli.run_control(args(action="add", join_file=str(tmp_path / "w.json")), ctx, out=out.append)
+
+
+def test_a_failed_probe_registers_nothing(tmp_path, monkeypatch):
+    ctx = ctx_for(tmp_path)
+    record, _ = made_record(tmp_path)
+    (tmp_path / "w.json").write_text(json.dumps(record))
+    a = args(action="add", join_file=str(tmp_path / "w.json")); a.no_probe = False
+    monkeypatch.setattr(reg, "probe", lambda *_a, **_k: ["its Sysbox API did not answer: OSError"])
+    with pytest.raises(ValueError, match="stop the control plane from starting"):
+        cli.run_control(a, ctx, out=lambda *_: None)
+    assert not (ctx.data_root / "workers.json").exists() and ctx.env_file.read_text() == "A=1\n"
+
+
+def test_adopt_moves_the_variables_and_keeps_the_original(tmp_path):
+    ctx = ctx_for(tmp_path)
+    source = two_workers(tmp_path)
+    ctx.env_file.write_text("KEEP=1\n" + variables_by_hand(source))
+    cli.run_control(args(action="adopt"), ctx, out=lambda *_: None)
+    new_text = ctx.env_file.read_text()
+    assert reg.defined_outside_block(new_text) == [] and "KEEP=1" in new_text and reg.BEGIN in new_text
+    original = (ctx.env_file.parent / ".env.pre-adopt").read_text()
+    assert all(json.loads(v) == json.loads(reg.parse_env_values(new_text)[k]) for k, v in reg.parse_env_values(original).items())
+    assert stat.S_IMODE((ctx.env_file.parent / ".env.pre-adopt").stat().st_mode) == 0o600
+    with pytest.raises(ValueError):
+        cli.run_control(args(action="adopt"), ctx, out=lambda *_: None)  # nothing left to adopt
+
+
+def test_adopt_dry_run_changes_nothing(tmp_path):
+    ctx = ctx_for(tmp_path)
+    ctx.env_file.write_text(variables_by_hand(two_workers(tmp_path)))
+    before = ctx.env_file.read_text()
+    cli.run_control(args(action="adopt", dry_run=True), ctx, out=lambda *_: None)
+    assert ctx.env_file.read_text() == before and not (ctx.data_root / "workers.json").exists()
+
+
+def test_adopt_refuses_when_it_would_drop_a_field_it_does_not_know(tmp_path):
+    ctx = ctx_for(tmp_path)
+    values = reg.parse_env_values(variables_by_hand(two_workers(tmp_path)))
+    gateways = json.loads(values["SYSFIELD_GATEWAYS_JSON"])
+    gateways["worker-01"]["region"] = "a field the registry does not model"
+    values["SYSFIELD_GATEWAYS_JSON"] = json.dumps(gateways)
+    assert not reg.same_meaning(values, reg.from_variables(values))
+    ctx.env_file.write_text("".join(f"{k}={v}\n" for k, v in values.items()))
+    before = ctx.env_file.read_text()
+    with pytest.raises(ValueError, match="would not render"):
+        cli.run_control(args(action="adopt"), ctx, out=lambda *_: None)
+    assert ctx.env_file.read_text() == before and not (ctx.data_root / "workers.json").exists()

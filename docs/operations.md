@@ -101,7 +101,7 @@ python3 scripts/runtime_recovery.py \
 上一代所在的 worker 只要还能接纳就优先留在原处，**所以原 worker 只是 CPU 满、没有设 `capacity`、也没有 `cordoned` 时，新一代仍会
 放回原处**。要让它换：
 
-1. 在控制面 `SYSFIELD_SYSBOX_WORKERS_JSON` 里给满载的 worker 设 `"cordoned": true`（已有环境保留，不再放新的），或把它的
+1. 在控制面给满载的 worker 设 `"cordoned": true`（`./sysfield worker cordon <名字>`；手写变量的实例则直接改 `SYSFIELD_SYSBOX_WORKERS_JSON`）（已有环境保留，不再放新的），或把它的
    `capacity` 设到不大于当前活跃个数。
 2. 重启 `api`（`--no-deps api`，先 `--dry-run`，选在没有环境正在创建的时刻）。
 3. 对被堵住的 Assignment 重置。重置消耗该队的 `reset_max` 和冷却时间。

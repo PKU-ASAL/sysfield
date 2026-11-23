@@ -158,6 +158,40 @@ make health
 
 Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll` 只在 worker 本机完成 Sysbox 的 host/agent 身份注册，不会通知控制面；worker 也不会向控制面发现或拉取配置。加入是控制面侧的一次静态登记：
 
+#### 用命令登记（推荐）
+
+登记信息只有一个来源，不需要在四个变量里重复抄同一个 worker：
+
+1. **在 worker 上**生成秘密、`worker.env` 和 join 文件（只生成，不启动任何东西）：
+
+   ```sh
+   ./sysfield worker init worker-01 --advertise <worker-01 管理地址> --endpoint <参赛者可达的 worker-01 地址> \
+     --sysbox-image <SYSBOX_IMAGE> --image <SYSFIELD_IMAGE> \
+     --tetragon-image <观测源镜像> --obs-volume-id <观测盘卷标识> --control-url http://<控制面管理地址>:39882
+   ```
+
+   名字必须等于该 worker 的 `SYSBOX_AGENT_ID`。命令写出 `worker.env` 和 `worker.join.json`（都是 0600，join 文件里有令牌，不会被打印）。重复运行会保留已有的秘密，只重写 join 文件。之后按 2.3 启动这台 worker。
+2. 把 `worker.join.json` 用 `scp` 复制到控制面主机，**不要贴进对话、工单或仓库**。
+3. **在控制面上**登记：
+
+   ```sh
+   ./sysfield worker add --from worker.join.json
+   ```
+
+   命令先从控制面主机探测这台 worker：它的 Sysbox 是否以这个名字应答、接入网关、观测读端和子网库存是否可达。**探测不通过就不登记**，因为任何一台不可达都会让控制面拒绝启动。通过后把条目写进 `<数据根>/workers.json`（0600），并更新 `.env` 里由命令管理的区块（标记行之间，不要手改）。
+4. 命令**不会重启任何服务**。选在没有环境正在创建、没有人提交的时刻，再更新并检查：
+
+   ```sh
+   make deploy SERVICE="api gateway"
+   make health
+   ```
+
+5. 重新导入赛题，让新 worker 拿到已发布的 revision（`./sysfield scenario import`）。
+
+其他命令：`./sysfield worker list` 查看登记情况（不显示令牌）；`worker cordon NAME` / `uncordon NAME` 停止或恢复向它放置新环境；`worker capacity NAME N` 设置环境数上限（0 表示只由 worker 自己准入）；改动同样要在重建 `api` 和 `gateway` 后生效。**已经手写了这四个变量的实例**先运行 `./sysfield worker adopt --dry-run`，确认无误再去掉 `--dry-run`：它把手写的变量收进 `workers.json`，并校验渲染结果与原变量逐项一致，不一致就拒绝；原文件保存为 `.env.pre-adopt`。
+
+#### 手写变量（等价做法）
+
 1. 从每台 worker 的私有 `worker.env` 取得它的 Sysbox API 地址与 `SYSBOX_API_TOKEN`、接入网关控制地址与 `SYSFIELD_WG_CONTROL_TOKEN`、子网库存地址，以及观测只读地址与 `SYSFIELD_OBSERVATION_LINK_TOKEN`。
 2. 在控制面 `.env` 写入 `SYSFIELD_SYSBOX_WORKERS_JSON`、`SYSFIELD_GATEWAYS_JSON`、`SYSFIELD_SUBNET_INVENTORY_URLS` 和 `SYSFIELD_OBSERVATION_WORKERS_JSON`。三个按名字索引的清单使用同一个 worker 名作键；这个名字必须等于该 worker 的 `SYSBOX_AGENT_ID`，因为 Sysbox 的 placement 响应以 agent ID 返回它，控制面按名字路由。子网库存是地址数组，不按名字索引。
 3. 更新并检查：

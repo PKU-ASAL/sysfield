@@ -15,6 +15,7 @@ sys.path.insert(0, str(REPO_ROOT / 'scripts'))
 
 import compose
 import import_scenarios
+import worker_cli
 import lib
 from instance import resolve_instance
 
@@ -164,6 +165,15 @@ def cmd_create_service(args: argparse.Namespace) -> None:
         print(token)
 
 
+def cmd_worker(args: argparse.Namespace) -> None:
+    if args.action == 'init':
+        worker_cli.run_init(args)
+        return
+    ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
+                           environ=os.environ)
+    worker_cli.run_control(args, ctx)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog='sysfield', description=__doc__)
     sub = parser.add_subparsers(dest='cmd')
@@ -261,6 +271,40 @@ def main() -> None:
     service.add_argument('--output', help='写入 token 文件；不指定时只打印一次 token')
     service.add_argument('--force', action='store_true', help='允许覆盖已有 token 文件')
     service.set_defaults(func=cmd_create_service)
+    wk = sub.add_parser('worker', help='登记与管理 worker：init（在 worker 上）、add/list/cordon/uncordon/capacity/adopt（在控制面上）')
+    wk_actions = wk.add_subparsers(dest='action', required=True)
+    init = wk_actions.add_parser('init', help='在 worker 主机上生成秘密、worker.env 和 join 文件')
+    init.add_argument('name', help='worker 名，必须等于它的 SYSBOX_AGENT_ID')
+    init.add_argument('--advertise', required=True, help='控制面访问本机的管理地址')
+    init.add_argument('--endpoint', help='参赛者访问数据面的地址（缺省同 --advertise）')
+    init.add_argument('--sysbox-image', required=True)
+    init.add_argument('--image', required=True, help='后端发布镜像 SYSFIELD_IMAGE，与控制面相同')
+    init.add_argument('--tetragon-image', help='启用观测时的固定版本观测源镜像')
+    init.add_argument('--obs-volume-id', help='启用观测时本机观测盘的卷标识')
+    init.add_argument('--control-url', help='控制面 gateway 的管理地址，如 http://10.0.0.1:39882（启用观测时必填）')
+    init.add_argument('--data-dir', default='/var/lib/sysfield-worker')
+    init.add_argument('--project')
+    init.add_argument('--env-out', type=Path, default=Path('worker.env'))
+    init.add_argument('--join-out', type=Path, default=Path('worker.join.json'))
+    init.set_defaults(func=cmd_worker)
+    for action, description in (('add', '登记一台 worker（读 join 文件，先探测可达性）'), ('list', '列出已登记的 worker'),
+                                ('cordon', '不再向该 worker 放新环境'), ('uncordon', '恢复放置'),
+                                ('capacity', '设置该 worker 的环境数上限，0 表示只由 worker 自己准入'),
+                                ('adopt', '把 .env 里手写的四个 worker 变量收进 workers.json')):
+        item = wk_actions.add_parser(action, help=description)
+        item.add_argument('--project')
+        item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
+        item.add_argument('--workers-file', type=Path, help='缺省 <数据根>/workers.json')
+        item.set_defaults(func=cmd_worker)
+        if action == 'add':
+            item.add_argument('--from', dest='join_file', required=True, help='worker init 生成的 join 文件')
+            item.add_argument('--no-probe', action='store_true', help='不探测 worker 是否可达')
+        if action in ('cordon', 'uncordon', 'capacity'):
+            item.add_argument('name')
+        if action == 'capacity':
+            item.add_argument('value', type=int)
+        if action == 'adopt':
+            item.add_argument('--dry-run', action='store_true')
     reset = sub.add_parser('reset', help='归档本实例比赛并等待资源释放；保留成绩和记录')
     reset.add_argument('--api-url', help='已登录的网页入口；服务端必须报告匹配实例身份')
     reset.add_argument('--project')
