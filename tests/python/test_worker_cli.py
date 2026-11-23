@@ -309,11 +309,11 @@ def test_import_runs_in_the_api_container_and_switches_the_instance_to_the_datab
     ctx = ctx_for(tmp_path)
     calls, run = calls_recorder()
     cli.run_import(SimpleNamespace(admin="ops@example.org"), ctx, out=lambda *_: None, run=run)
-    assert calls == [("run", "--rm", "--no-deps", "-T", "api", "worker-registry", "import", "--admin", "ops@example.org")]
+    assert calls[-1] == ("run", "--rm", "--no-deps", "-T", "api", "worker-registry", "import", "--admin", "ops@example.org")
     assert cli.database_mode(ctx)
     with pytest.raises(ValueError, match="already in the database"):
         cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=run)
-    assert len(calls) == 1, "a second import must not even reach the database"
+    assert len(calls) == 2, "a second import must not even reach the database"
 
 
 def test_a_failed_import_does_not_switch_the_instance(tmp_path):
@@ -509,3 +509,28 @@ def test_the_join_record_can_come_from_standard_input(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(record)))
     cli.add_to_database(a, ctx, out.append, run=run)
     assert json.loads(run.inputs[1]) == record
+
+
+def test_an_import_that_would_lose_observation_links_is_refused_before_it_writes(tmp_path):
+    ctx = ctx_for(tmp_path)
+    ctx.env_file.write_text('SYSFIELD_OBSERVATION_WORKERS_JSON={"worker-01":{"url":"http://h:1","token":"t"}}\n')
+    calls = []
+
+    def run(*argv):
+        calls.append(argv)
+        return "dry run: 1 workers, 0 with an observation link; nothing written\n"
+    with pytest.raises(ValueError, match="observation links"):
+        cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=run)
+    assert all("--dry-run" in call for call in calls) and not cli.database_mode(ctx), "nothing was imported"
+
+
+def test_an_import_that_keeps_every_observation_link_goes_ahead(tmp_path):
+    ctx = ctx_for(tmp_path)
+    ctx.env_file.write_text('SYSFIELD_OBSERVATION_WORKERS_JSON={"worker-01":{"url":"http://h:1","token":"t"}}\n')
+    calls = []
+
+    def run(*argv):
+        calls.append(argv)
+        return "dry run: 1 workers, 1 with an observation link; nothing written\n" if "--dry-run" in argv else "imported\n"
+    cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=run)
+    assert len(calls) == 2 and cli.database_mode(ctx)

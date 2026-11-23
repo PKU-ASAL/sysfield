@@ -1,6 +1,7 @@
 """Command dispatch for `sysfield worker`; the logic lives in worker_join and worker_registry."""
 from __future__ import annotations
 
+import re
 import sys
 import argparse
 import json
@@ -119,12 +120,33 @@ def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None
     out('Running api and gateway will start using it within seconds; no restart is needed.')
 
 
+def check_import_is_complete(ctx, admin, run) -> None:
+    """Refuse to import when the container would see fewer observation links than the operator's file names.
+
+    The import runs in the api image, so it only sees the variables the api service is given. A variable it was
+    not given used to be dropped silently, leaving workers whose observation could never be read."""
+    import json
+    try:
+        values = registry.parse_env_values(ctx.env_file.read_text(encoding='utf-8'))
+    except OSError:
+        return  # no environment file to compare with (variables come from the process environment)
+    raw = values.get('SYSFIELD_OBSERVATION_WORKERS_JSON', '')
+    wanted = len(json.loads(raw)) if raw.strip() else 0
+    seen = registry_command(ctx, 'import', '--admin', admin, '--dry-run', run=run)
+    match = re.search(r'(\d+) with an observation link', seen or '')
+    got = int(match.group(1)) if match else None
+    if got is not None and got != wanted:
+        raise ValueError(f'the import would register {got} observation links but {ctx.env_file} names {wanted}: '
+                         'the api service is not given SYSFIELD_OBSERVATION_WORKERS_JSON. Nothing was imported.')
+
+
 def run_import(args, ctx, out=print, run=None) -> None:
     """Move the registry from the four environment variables into the database. The command runs in the api
     container, so it reads exactly the variables the control plane starts with, and refuses unless they can be
     reproduced exactly."""
     if database_mode(ctx):
         raise ValueError('the registry is already in the database')
+    check_import_is_complete(ctx, args.admin, run)
     out(registry_command(ctx, 'import', '--admin', args.admin, run=run).strip())
     ctx.data_root.mkdir(parents=True, exist_ok=True)
     (ctx.data_root / DATABASE_MARKER).write_text('database\n', encoding='utf-8')
