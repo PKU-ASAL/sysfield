@@ -212,3 +212,9 @@ def test_up_records_expiry_only_for_credentials_it_issued(tmp_path, monkeypatch)
     renewed = detector.parse_env(item.env.read_text())
     assert renewed["CREDENTIAL_EXPIRES_AT_SCORER"] > first["CREDENTIAL_EXPIRES_AT_SCORER"]
     assert renewed["CREDENTIAL_EXPIRES_AT_DETECTOR"] == first["CREDENTIAL_EXPIRES_AT_DETECTOR"]
+
+
+def test_up_records_which_administrator_issued_the_credentials(tmp_path, monkeypatch):
+    item, recorder = lay(tmp_path), Recorder(monkeypatch)
+    run_up(item, recorder, tmp_path, admin="ops@example.org")
+    assert detector.parse_env(item.env.read_text())["CREDENTIAL_ADMIN"] == "ops@example.org"

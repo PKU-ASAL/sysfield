@@ -83,8 +83,10 @@ func main() {
 			err = runLocalAdminReset()
 		case os.Args[1] == "issue-service-credential":
 			err = runIssueServiceCredential(os.Args[2:])
+		case os.Args[1] == "service-credential-status":
+			err = runServiceCredentialStatus(os.Args[2:])
 		default:
-			fmt.Fprintln(os.Stderr, "usage: sysfield-match [local-admin-reset | issue-service-credential ...]")
+			fmt.Fprintln(os.Stderr, "usage: sysfield-match [local-admin-reset | issue-service-credential ... | service-credential-status ...]")
 			os.Exit(2)
 		}
 		if err != nil {
