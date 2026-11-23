@@ -302,7 +302,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/credentials", srv.handleListCredentials)
 	mux.HandleFunc("POST /v1/credentials", srv.handleCreateCredential)
 	mux.HandleFunc("DELETE /v1/credentials/{credential_id}", srv.handleRevokeCredential)
-	public.Handle("/v1/", srv.requireAuthentication(mux))
+	public.Handle("/v1/", srv.authenticated(mux))
 	srv.mux = public
 	return srv
 }
@@ -323,7 +323,7 @@ func (s *Server) WithDashboards(scoreboard scoreboardSource, sla slaSource) *Ser
 	return s
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h := http.Handler(s.mux)
+	h := auditHeaders(s.mux)
 	if s.auth != nil {
 		h = s.auth(h)
 	}

@@ -17,10 +17,20 @@ map $sysfield_route $sysfield_audit_enabled {
     other 0;
     default 1;
 }
+# The API names the matched route template in X-Sysfield-Audit-Route. Calls rejected before routing
+# (no valid credentials) have none and fall back to the coarse class above.
+map $upstream_http_x_sysfield_audit_route $sysfield_route_logged {
+    ""      $sysfield_route;
+    default $upstream_http_x_sysfield_audit_route;
+}
+# One JSON line per /auth and /v1 call: who (the API states kind, campaign, team and subject), from
+# where (the only place that sees the real client address), what (route template, never path values,
+# query strings or bodies), and the result.
 log_format sysfield_audit escape=json
     '{"time":"$time_iso8601","client_ip":"$remote_addr","method":"$request_method",'
-    '"route":"$sysfield_route","status":$status,"duration_s":$request_time,'
-    '"campaign_id":"$upstream_http_x_sysfield_audit_campaign","team_id":"$upstream_http_x_sysfield_audit_team"}';
+    '"route":"$sysfield_route_logged","status":$status,"duration_s":$request_time,'
+    '"kind":"$upstream_http_x_sysfield_audit_kind","campaign_id":"$upstream_http_x_sysfield_audit_campaign",'
+    '"team_id":"$upstream_http_x_sysfield_audit_team","subject":"$upstream_http_x_sysfield_audit_subject"}';
 # Host nginx example, outside the application container.
 # Set SYSFIELD_AUTH_ORIGIN=https://sysfield.pku.edu.cn and keep Web on loopback.
 # Replace certificate paths with the certificates provisioned for your actual domain.
@@ -43,8 +53,11 @@ server {
     limit_conn_status 503;
     limit_conn sysfield_connections 64;
     access_log /var/log/nginx/sysfield-audit.log sysfield_audit if=$sysfield_audit_enabled;
+    proxy_hide_header X-Sysfield-Audit-Kind;
     proxy_hide_header X-Sysfield-Audit-Campaign;
     proxy_hide_header X-Sysfield-Audit-Team;
+    proxy_hide_header X-Sysfield-Audit-Subject;
+    proxy_hide_header X-Sysfield-Audit-Route;
     location ~ ^/auth/(local/(login|register)|team/(join|invitation|activate)|oauth/login)$ {
         limit_req zone=sysfield_auth burst=20 nodelay;
         proxy_pass http://127.0.0.1:39888;

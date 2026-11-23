@@ -66,7 +66,7 @@ func TestFirstLoginFillsConfiguredParallelSlots(t *testing.T) {
 	if w.Code != 200 || len(activate.ids) != 0 {
 		t.Fatalf("login status=%d activated=%v", w.Code, activate.ids)
 	}
-	if w.Header().Get("X-Sysfield-Audit-Team") != "red" || w.Header().Get("X-Sysfield-Audit-Campaign") != "c" {
+	if w.Header().Get("X-Sysfield-Audit-Team") != "red" || w.Header().Get("X-Sysfield-Audit-Campaign") != "c" || w.Header().Get("X-Sysfield-Audit-Kind") != "team" {
 		t.Fatal("missing verified login identity")
 	}
 }
