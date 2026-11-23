@@ -56,7 +56,7 @@ chmod 600 .env
 | `archive` | 可选本地压缩 worker，不上传或删除原始证据 |
 | `test` | 仅用于一次性数据库测试，不用于生产部署 |
 
-首次部署还必须填写主密钥、WireGuard 私钥及控制凭据、数据库和 Grafana 密码；这些不由示例中的默认值代替。已有实例必须保留原 project、数据根与持久身份。`SYSFIELD_MASTER_KEY` 也用来派生 gateway 的游标签名密钥（观测导出和翻页游标）：它缺失或短于 32 字节时 gateway 拒绝启动；轮换它会让所有在途游标失效，检测服务等消费者收到 `410 cursor_expired` 后从头重读。
+首次部署还必须填写主密钥、WireGuard 私钥及控制凭据、数据库和 Grafana 密码；这些不由示例中的默认值代替。已有实例必须保留原 project、数据根与持久身份。`SYSFIELD_MASTER_KEY` 也用来派生 gateway 的游标签名密钥（观测导出和翻页游标）：它缺失或短于 32 字节时 gateway 拒绝启动；轮换它会让所有在途游标失效，检测服务等消费者收到 `410 cursor_expired` 后从头重读。同一个主密钥还派生每个 Assignment 的 flag canary、Apply 输入和 `verify-flag` 的校验，所以**比赛期间不要轮换它**：已发放的 flag 将无法再通过校验。
 
 **本地认证：**设置 `SYSFIELD_AUTH_MODE=local`、匹配访问地址的 `SYSFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
 

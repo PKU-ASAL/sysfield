@@ -123,7 +123,7 @@ python3 scripts/runtime_recovery.py \
 | 控制面轮次间隔 | 5 秒（`SYSFIELD_RECONCILE_INTERVAL`） | sysfield | 本轮未完成的操作留到下一轮，不改变状态 |
 | 单次适配层请求 | 5 秒 | sysfield 适配层 | 请求失败按可重试处理；不据此推断宿主状态 |
 | 单步操作预算 | 10 秒 | sysfield 循环 | 该步骤本轮未推进，下一轮重试 |
-| Apply 截止 | `min(ready_deadline, now + SYSFIELD_APPLY_TTL)`，部署 5 分钟（程序回退 12 秒） | sysfield 选择、Sysbox 执行 | Sysbox 以 `convergence_deadline_exceeded` 结束 Run（类别 `unknown`）；控制面判为 `apply_failed`，环境进入等待清理 |
+| Apply 截止 | `min(ready_deadline, now + SYSFIELD_APPLY_TTL)`，部署 25 分钟（`deploy/compose.yaml` 缺省 `25m`；程序回退 12 秒） | sysfield 选择、Sysbox 执行 | Sysbox 以 `convergence_deadline_exceeded` 结束 Run（类别 `unknown`）；控制面判为 `apply_failed`，环境进入等待清理 |
 | 环境就绪期限 | 30 分钟（`SYSFIELD_READY_TTL`） | sysfield | 未按期就绪由比赛决策处理；不自动删除资源 |
 | 执行命令租约 | 30 秒（`agent.lease.command_ttl`） | Sysbox | 未续期的命令回到可投递；结局未知时保留证据，不重放新 key |
 | 命令续期间隔 | 30 秒（`agent.lease.renew_interval`） | Sysbox Agent | 同上 |
