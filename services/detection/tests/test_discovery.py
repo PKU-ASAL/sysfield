@@ -1,3 +1,4 @@
+import io
 import threading
 from urllib.error import HTTPError, URLError
 
@@ -256,3 +257,147 @@ def test_mixed_environments_only_the_started_ones_have_data_and_nothing_is_an_er
     result = states(store)
     assert sorted(v[0] for v in result.values()) == ["active", "active", "pending", "pending", "pending"]
     assert all(error is None for _, error in result.values())
+
+
+# ---- a stored cursor the gateway can no longer verify (gateway restart): 410 cursor_expired -------------------------
+
+
+def gone(body=b'{"error":"cursor_expired"}'):
+    """What the gateway answers for a cursor whose signature it cannot verify."""
+    return HTTPError("u", 410, "gone", {}, io.BytesIO(body))
+
+
+class Scripted(Platform):
+    """An export whose answers are scripted per request; ``queries`` records what was asked."""
+
+    def __init__(self, *args, script, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.script = list(script)
+        self.queries = []
+
+    def frames(self, path, **query):
+        self.queries.append(dict(query))
+        step = self.script.pop(0) if self.script else complete_page()
+        step = step(query) if callable(step) else step
+        if isinstance(step, Exception):
+            def failing():
+                raise step
+                yield
+            return failing()
+        return iter(step)
+
+
+def source_row(store, aid="a"):
+    return next(row for row in store.sources() if row["assignment_id"] == aid)
+
+
+def alert_counts(store, aid="a"):
+    return {alert["id"]: alert["occurrence_count"] for alert in store.query(scope(aid))["alerts"]}
+
+
+def test_an_expired_cursor_is_dropped_and_the_source_is_read_from_the_beginning_in_the_same_round(tmp_path):
+    store = store_at(tmp_path / "db")
+    platform = Scripted([environment("a")], {"a": [RUNNING]}, script=[
+        complete_page([event(1), event(2)], cursor="c1"),
+        lambda query: gone(),
+        complete_page([event(1), event(2), event(3)], cursor="c2"),
+    ])
+    run(platform, store)
+    assert store.checkpoint(scope("a")) == "c1"
+    run(platform, store)
+    assert [query.get("cursor") for query in platform.queries] == [None, "c1", None]
+    assert store.checkpoint(scope("a")) == "c2"
+    row = source_row(store)
+    assert (row["state"], row["error"]) == ("active", None)
+    assert row["cursor_resets"] == 1 and row["last_cursor_reset"]
+
+
+def test_rereading_after_a_reset_gives_the_alerts_of_an_uninterrupted_read(tmp_path):
+    healed = store_at(tmp_path / "healed")
+    platform = Scripted([environment("a")], {"a": [RUNNING]}, script=[
+        complete_page([event(1), event(2)], cursor="c1"),
+        lambda query: gone(),
+        complete_page([event(1), event(2), event(3)], cursor="c2"),
+    ])
+    run(platform, healed)
+    run(platform, healed)
+    straight = store_at(tmp_path / "straight")
+    run(Scripted([environment("a")], {"a": [RUNNING]}, script=[complete_page([event(1), event(2), event(3)], cursor="c2")]), straight)
+    assert alert_counts(healed) == alert_counts(straight) and alert_counts(healed)
+    assert list(alert_counts(healed).values()) == [3], "events 1 and 2 appear in both reads and are counted once"
+
+
+@pytest.mark.parametrize("failure", [
+    lambda: HTTPError("u", 400, "bad", {}, io.BytesIO(b'{"error":"invalid or mismatched export cursor"}')),
+    lambda: gone(b'{"error":"something_else"}'),
+    lambda: gone(b"not json at all"),
+    lambda: gone(b""),
+    lambda: gone(b'["cursor_expired"]'),
+    lambda: HTTPError("u", 410, "gone", {}, None),
+])
+def test_only_a_410_cursor_expired_is_healed_everything_else_stays_rejected(tmp_path, failure):
+    store = store_at(tmp_path / "db")
+    platform = Scripted([environment("a")], {"a": [RUNNING]}, script=[complete_page([event(1)], cursor="c1"), lambda query: failure()])
+    run(platform, store)
+    run(platform, store)
+    row = source_row(store)
+    assert row["error"] == "rejected" and row["cursor_resets"] == 0
+    assert store.checkpoint(scope("a")) == "c1", "the stored cursor is kept"
+    assert len(platform.queries) == 2
+
+
+def test_a_410_on_the_request_without_a_cursor_is_an_error_and_does_not_loop(tmp_path):
+    store = store_at(tmp_path / "db")
+    platform = Scripted([environment("a")], {"a": [RUNNING]}, script=[
+        complete_page([event(1)], cursor="c1"), lambda query: gone(), lambda query: gone()])
+    run(platform, store)
+    run(platform, store)
+    assert [query.get("cursor") for query in platform.queries] == [None, "c1", None]
+    row = source_row(store)
+    assert row["error"] == "rejected" and row["cursor_resets"] == 1
+    assert store.checkpoint(scope("a")) is None
+
+
+def test_a_source_is_reset_at_most_once_per_round(tmp_path):
+    store = store_at(tmp_path / "db")
+    more = [{"type": "checkpoint", "count": 0, "complete": False, "next_cursor": "n1"}]
+    platform = Scripted([environment("a")], {"a": [RUNNING]}, script=[
+        complete_page([event(1)], cursor="c1"), lambda query: gone(), more, lambda query: gone()])
+    run(platform, store)
+    run(platform, store)
+    assert [query.get("cursor") for query in platform.queries] == [None, "c1", None, "n1"]
+    row = source_row(store)
+    assert row["error"] == "rejected" and row["cursor_resets"] == 1
+
+
+def test_a_reset_source_that_then_answers_404_is_an_error_not_pending(tmp_path):
+    """Data was read before the reset, so an archive that now holds nothing is a vanished archive."""
+    store = store_at(tmp_path / "db")
+    platform = Scripted([environment("a")], {"a": [RUNNING]}, script=[
+        complete_page([event(1)], cursor="c1"), lambda query: gone(), lambda query: not_captured()])
+    run(platform, store)
+    run(platform, store)
+    row = source_row(store)
+    assert (row["state"], row["error"]) == ("active", "not_found")
+
+
+def test_other_sources_of_the_round_are_not_reset_by_one_expired_cursor(tmp_path):
+    store = store_at(tmp_path / "db")
+    platform = Scripted([environment("a"), environment("b")], {"a": [RUNNING], "b": [RUNNING]}, script=[
+        complete_page([event(1)], cursor="ca"), complete_page([event(1)], cursor="cb"),
+        lambda query: gone(), complete_page([event(1)], cursor="ca2"), complete_page([event(1)], cursor="cb2")])
+    run(platform, store)
+    run(platform, store)
+    assert source_row(store, "a")["cursor_resets"] == 1 and source_row(store, "b")["cursor_resets"] == 0
+    assert store.checkpoint(scope("a")) == "ca2" and store.checkpoint(scope("b")) == "cb2"
+
+
+def test_pending_and_sealed_sources_report_no_resets_and_are_untouched(tmp_path):
+    store = store_at(tmp_path / "db")
+    platform = Scripted([environment("done"), environment("never")], {"never": [], "done": [SEALABLE]},
+                        script=[complete_page([event(1)], cursor="c1")])
+    run(platform, store)
+    run(platform, store)
+    assert [query.get("cursor") for query in platform.queries] == [None]
+    assert states(store) == {("never", 0): ("pending", None), ("done", 0): ("sealed", None)}
+    assert all(row["cursor_resets"] == 0 and row["last_cursor_reset"] is None for row in store.sources())

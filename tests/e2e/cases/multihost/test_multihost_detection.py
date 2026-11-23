@@ -13,7 +13,7 @@ from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.deploy import FIXTURE, ROOT, observer_ring, platform
 from tests.e2e.support.detection import (LiveInvariants, alerts_for, assert_service_boundaries, detection_stack, expected_bps,
-                                           sample_host_pressure, save_environment_record, save_run_summary, watch_live)
+                                           restart_problems, sample_host_pressure, save_environment_record, save_run_summary, watch_live)
 
 
 TASK = (
@@ -194,6 +194,27 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
         healthy = wait_until("deployed generations are consumed without error", deployed_sources_healthy, timeout=120, interval=3)
         assert all(healthy[identity]["state"] in ("active", "draining", "sealed") for identity in expected), healthy
         evidence.passed("detection_source_lifecycle")
+
+        # The gateway signs the export cursors the detection service has stored. Restarting it must not
+        # strand them (2026-11-23 production: every source stuck in `rejected` until fixed by hand).
+        def alert_counts():
+            return {identity: {row["id"]: row["occurrence_count"] for row in alerts_for(detection, flow.campaign_id, *identity)}
+                    for identity in expected}
+        gateway_before_sources, gateway_before_alerts = source_rows(), alert_counts()
+        resets_before = sum(row.get("cursor_resets", 0) for row in gateway_before_sources.values())
+        stack.stack._compose("restart", "gateway")
+        gateway_problems = []
+
+        def detection_recovered():
+            gateway_problems[:] = restart_problems(gateway_before_sources, gateway_before_alerts, source_rows(), alert_counts())
+            return not gateway_problems
+        try:
+            wait_until("detection recovers after the gateway restarted", detection_recovered, timeout=240, interval=3)
+        except AssertionError as error:
+            raise AssertionError(f"{error}: {gateway_problems}") from None
+        evidence.data["gateway_restart_cursor_resets"] = sum(
+            row.get("cursor_resets", 0) for row in source_rows().values()) - resets_before
+        evidence.passed("detection_survives_gateway_restart")
         a_board = admin.get(f"/v1/scoreboard/snapshot?campaign_id={flow.campaign_id}")
         assert len(a_board["standings"]) == 3 and all(row["score"] > 0 for row in a_board["standings"])
 
