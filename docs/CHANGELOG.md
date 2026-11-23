@@ -1,5 +1,14 @@
 # 重要变化
 
+## 未发布：`./sysfield worker up` 一步启动 worker 主机
+
+影响 `scripts/sysfield.py` 与部署文档。不改后端，不新增迁移。
+
+- `./sysfield worker up --env-file worker.env [--no-pull]` 把三机指南里手动的五步合成一条：确认 Sysbox 镜像、只读 `check`（有冲突在写任何东西前停下）、`prepare`、启动 `sysbox-postgres`/`sysbox-api` 并等待健康、`enroll` 与再次 `check`、启动其余服务。
+- 每一步本来就幂等（setup 各阶段对已完成的返回 0，Compose 只改变有差异的部分），所以失败后修好再运行即可接着做，不会重复注册；`enroll` 失败时不会启动其余服务。
+- 原来的手动步骤保留在指南里，用于排障。
+- 验证：单元测试覆盖步骤顺序、检查冲突时不写任何东西、注册失败时不启动其余服务。真实栈验证并入最终的弹性扩容 E2E（它会在三台 worker 上使用该命令）。
+
 ## 未发布：worker 退役（`worker retire`）
 
 影响 `services/match` 的一次性命令 `worker-registry`、`./sysfield worker`。**不新增迁移**（退役终态与“不删除、不改名”的数据库保护在 042 已有）。
