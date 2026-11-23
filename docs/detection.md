@@ -62,7 +62,7 @@ generation 和规则身份。不同代次即使容器名相同也保持独立。
 
 ## 业务日志
 
-设置 `DETECTION_BUSINESS_ROOT`，只读挂载规范化 JSONL，路径为
+设置 `DETECTOR_BUSINESS_ROOT`，只读挂载规范化 JSONL，路径为
 `<root>/<campaign>/<assignment>/<generation>/*.jsonl`。记录包含稳定
 `event_id`、带时区 `time` 和 `record`。源采集器在容器删除前保存日志。
 每个文件独立游标，只提交完整行。截断或读取期间轮转报错；新 inode 从头

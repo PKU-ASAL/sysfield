@@ -82,10 +82,10 @@ def stack(tmp_path, monkeypatch):
     detection, detection_url = _server(detection_routes, detection_log)
     (tmp_path / "platform").write_text(PLATFORM_TOKEN + "\n")
     (tmp_path / "detection").write_text(DETECTION_TOKEN + "\n")
-    for name, value in {"BSCORE_PLATFORM_URL": platform_url, "BSCORE_DETECTION_URL": detection_url,
+    for name, value in {"BSCORE_PLATFORM_URL": platform_url, "BSCORE_DETECTOR_URL": detection_url,
                         "BSCORE_CAMPAIGN": CAMPAIGN, "BSCORE_DATA": str(tmp_path / "data"),
                         "BSCORE_PLATFORM_TOKEN_FILE": str(tmp_path / "platform"),
-                        "BSCORE_DETECTION_TOKEN_FILE": str(tmp_path / "detection")}.items():
+                        "BSCORE_DETECTOR_TOKEN_FILE": str(tmp_path / "detection")}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("BSCORE_MODE", raising=False)
     monkeypatch.setitem(DETECTION_SOURCES, "rows", None)

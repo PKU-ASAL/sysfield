@@ -1,6 +1,0 @@
-services:
-  detection:
-    environment:
-      DETECTION_BUSINESS_ROOT: /business
-    volumes:
-      - ${DETECTION_BUSINESS_DIR:?set normalized business log directory}:/business:ro

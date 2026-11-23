@@ -19,10 +19,10 @@ def secret(name):
 def main():
     os.umask(0o077)
     logging.basicConfig(level=logging.INFO)
-    campaign = os.environ["DETECTION_CAMPAIGN"]
-    directory = Path(os.getenv("DETECTION_DATA", "/data"))
+    campaign = os.environ["DETECTOR_CAMPAIGN"]
+    directory = Path(os.getenv("DETECTOR_DATA", "/data"))
     directory.mkdir(parents=True, exist_ok=True)
-    interval = float(os.getenv("DETECTION_INTERVAL", "5"))
+    interval = float(os.getenv("DETECTOR_INTERVAL", "5"))
     if interval <= 0:
         raise ValueError("poll interval must be positive")
     stop = threading.Event()
@@ -30,10 +30,10 @@ def main():
         signal.signal(name, lambda *_: stop.set())
     with (directory / "service.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        store = Store(directory / "state.db", secret("DETECTION_CURSOR_KEY"))
-        api = server(store, secret("DETECTION_API_TOKEN"), campaign, "0.0.0.0", int(os.getenv("DETECTION_PORT", "8080")))
-        platform = Platform(os.environ["DETECTION_PLATFORM_URL"], secret("DETECTION_PLATFORM_TOKEN"), os.getenv("DETECTION_GATEWAY_URL"))
-        business_root = os.getenv("DETECTION_BUSINESS_ROOT")
+        store = Store(directory / "state.db", secret("DETECTOR_CURSOR_KEY"))
+        api = server(store, secret("DETECTOR_API_TOKEN"), campaign, "0.0.0.0", int(os.getenv("DETECTOR_PORT", "8080")))
+        platform = Platform(os.environ["DETECTOR_PLATFORM_URL"], secret("DETECTOR_PLATFORM_TOKEN"), os.getenv("DETECTOR_GATEWAY_URL"))
+        business_root = os.getenv("DETECTOR_BUSINESS_ROOT")
         business = (lambda scope: consume_directory(store, scope, business_root)) if business_root else None
         http_thread = threading.Thread(target=api.serve_forever, name="detection-http")
         http_thread.start()

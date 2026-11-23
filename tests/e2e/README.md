@@ -70,7 +70,7 @@
 并在真实平台上核对授权矩阵：评分凭据能读 B 榜目标、快照和 runtime 服务视图（不含 worker、拓扑和重置信息），检测凭据读这些都是 403，评分凭据读不了其他比赛，检测凭据不能发布。
 
 核对十二个环境代次的告警、A/B 分数、服务重启、历史归档及 worker 清理。
-仅支持 dsh，使用同一模型配置；另构建 `deploy/detection/Dockerfile` 镜像。
+仅支持 dsh，使用同一模型配置；另构建 `deploy/detector/Dockerfile` 镜像。
 三队同时开始解题（线程并发），任一队失败时立刻把平台数据库、两台 worker 各自的拓扑状态和
 带时间戳的容器日志写入 `diagnostics/live-team-<队伍>/`，因为随后的清理会归档并销毁拓扑。
 部署和检测套件的控制面按每台 worker 2 个环境设置放置容量（`E2E_WORKER_CAPACITY` 可覆盖，0 表示只由 worker 自己准入；`e2e-worker-admission` 不设置），

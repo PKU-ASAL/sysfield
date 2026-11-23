@@ -171,7 +171,7 @@ def main():
     directory = Path(os.environ.get("BSCORE_DATA", "/data"))
     directory.mkdir(parents=True, exist_ok=True)
     platform = Client(os.environ["BSCORE_PLATFORM_URL"], secret("BSCORE_PLATFORM_TOKEN"))
-    detection = Client(os.environ["BSCORE_DETECTION_URL"], secret("BSCORE_DETECTION_TOKEN"))
+    detection = Client(os.environ["BSCORE_DETECTOR_URL"], secret("BSCORE_DETECTOR_TOKEN"))
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())

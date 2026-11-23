@@ -122,7 +122,7 @@ adjusted_score = 1000 × (1 - 40%) = 600
 | POC | 按来源和 30 秒窗口聚合固定利用模式，如 `union select`、`sleep()`、`${…}`、`cmd=`、`jndi:`、`../..`、`sqlmap` |
 | 蜜罐 | 按稳定事件身份或交互段聚合，同一来源空闲超过 900 秒就切段，忽略本机回环地址 |
 
-业务链路需要设置 `DETECTION_BUSINESS_ROOT`，并用 `deploy/detection/compose.business.yaml` 叠加。启用后某一代缺少日志目录会阻止该目标结算，真实的空日志文件可以正常提交零告警。**未启用时只有行为告警，B 榜扣分只来自行为类。** 规则文件是 `services/detection/src/detection/core/rules/business-rule-policy.v1.json`。
+业务链路需要设置 `DETECTOR_BUSINESS_ROOT`，并用 `deploy/detector/compose.business.yaml` 叠加。启用后某一代缺少日志目录会阻止该目标结算，真实的空日志文件可以正常提交零告警。**未启用时只有行为告警，B 榜扣分只来自行为类。** 规则文件是 `services/detection/src/detection/core/rules/business-rule-policy.v1.json`。
 
 ### 告警字段
 
@@ -240,15 +240,15 @@ Authorization: Bearer <campaign-bound scoring:adjustment:write token>
 
 ## 运行与诊断
 
-Docker 部署、凭据文件和启动命令见 [deploy/detection/README.md](../deploy/detection/README.md)。评分器的主要配置：
+Docker 部署、凭据文件和启动命令见 [deploy/detector/README.md](../deploy/detector/README.md)。评分器的主要配置：
 
 | 变量 | 含义 |
 | --- | --- |
-| `BSCORE_PLATFORM_URL`、`BSCORE_DETECTION_URL`、`BSCORE_CAMPAIGN` | 平台、检测服务地址和比赛 |
+| `BSCORE_PLATFORM_URL`、`BSCORE_DETECTOR_URL`、`BSCORE_CAMPAIGN` | 平台、检测服务地址和比赛 |
 | `BSCORE_INTERVAL` | 每轮结束后的等待，默认 3600 秒 |
 | `BSCORE_MODE` | `preview`（缺省，只读）或 `publish` |
 | `BSCORE_PLATFORM_TOKEN_FILE` | 评分凭据：读平台目标、快照、运行记录并发布，服务身份 `scorer` |
-| `BSCORE_DETECTION_TOKEN_FILE` | 检测服务查询 token |
+| `BSCORE_DETECTOR_TOKEN_FILE` | 检测服务查询 token |
 
 每轮把结果写入 `report.json` 并保留带时间戳的历史文件。`--once` 只跑一轮，存在任何目标错误时退出码为 1。排查按以下顺序进行：
 

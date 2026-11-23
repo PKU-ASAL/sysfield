@@ -33,8 +33,8 @@ def expected_bps(alerts):
     return min(6000, min(3500, deductions["scan"] + deductions["poc"] + deductions["honeypot"]) + deductions["behavior"])
 
 
-# The service profiles in deploy/detection/README.md: one identity per workload.
-DETECTION_PROFILE = ("detection", ["analysis:observations:read"])
+# The service profiles in deploy/detector/README.md: one identity per workload.
+DETECTION_PROFILE = ("detector", ["analysis:observations:read"])
 SCORER_PROFILE = ("scorer", ["scoring:read", "scoring:adjustment:write"])
 
 
@@ -58,7 +58,7 @@ def status(base, path, token, method="GET"):
 
 def assert_service_boundaries(base, campaign, assignment, tokens):
     """What each service credential may read on the real platform (the authorization matrix, end to end)."""
-    scorer, detection = tokens["scorer-platform-token"], tokens["detection-platform-token"]
+    scorer, detection = tokens["scorer-platform-token"], tokens["detector-platform-token"]
     targets = f"/v1/campaigns/{campaign}/b-score/targets?limit=1"
     snapshot = f"/v1/b-score/snapshot?campaign_id={campaign}&limit=1"
     runtime = f"/v1/assignments/{assignment}/runtime"
@@ -87,9 +87,9 @@ def detection_stack(admin, endpoints, campaign, diagnostics):
         directory = Path(raw)
         directory.chmod(0o750)
         query_token = secrets.token_hex(32)
-        tokens = {"detection-platform-token": credential(admin, campaign, DETECTION_PROFILE),
+        tokens = {"detector-platform-token": credential(admin, campaign, DETECTION_PROFILE),
                   "scorer-platform-token": credential(admin, campaign, SCORER_PROFILE),
-                  "detection-api-token": query_token, "detection-cursor-key": secrets.token_hex(32)}
+                  "detector-api-token": query_token, "detector-cursor-key": secrets.token_hex(32)}
         for name, token in tokens.items():
             path = directory / name
             path.write_text(token)
@@ -98,19 +98,19 @@ def detection_stack(admin, endpoints, campaign, diagnostics):
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         project = "detection-e2e-" + secrets.token_hex(5)
-        environment = {**os.environ, "DETECTION_CAMPAIGN": campaign, "DETECTION_UID": "10001", "DETECTION_GID": str(os.getgid()),
-            "DETECTION_PLATFORM_URL": endpoints.web.replace("127.0.0.1", "host.docker.internal"),
-            "DETECTION_GATEWAY_URL": endpoints.web.replace("127.0.0.1", "host.docker.internal"),
-            "DETECTION_SECRET_DIR": raw, "DETECTION_HOST_PORT": str(port),
-            "DETECTION_INTERVAL": "2", "BSCORE_INTERVAL": "3", "BSCORE_MODE": "publish"}
-        command = ["docker", "compose", "-p", project, "-f", str(ROOT / "deploy/detection/compose.yaml"), "--profile", "scoring"]
+        environment = {**os.environ, "DETECTOR_CAMPAIGN": campaign, "DETECTOR_UID": "10001", "DETECTOR_GID": str(os.getgid()),
+            "DETECTOR_PLATFORM_URL": endpoints.web.replace("127.0.0.1", "host.docker.internal"),
+            "DETECTOR_GATEWAY_URL": endpoints.web.replace("127.0.0.1", "host.docker.internal"),
+            "DETECTOR_SECRET_DIR": raw, "DETECTOR_HOST_PORT": str(port),
+            "DETECTOR_INTERVAL": "2", "BSCORE_INTERVAL": "3", "BSCORE_MODE": "publish"}
+        command = ["docker", "compose", "-p", project, "-f", str(ROOT / "deploy/detector/compose.yaml"), "--profile", "scoring"]
         def compose(*args):
             return subprocess.run([*command, *args], env=environment, cwd=ROOT,
                                   capture_output=True, text=True, timeout=600, check=True)
         diagnostics.mkdir(parents=True, exist_ok=True)
         client = Client(f"http://127.0.0.1:{port}", query_token)
         try:
-            compose("build", "detection")
+            compose("build", "detector")
             compose("up", "-d", "--pull", "never")
             def ready():
                 try:
