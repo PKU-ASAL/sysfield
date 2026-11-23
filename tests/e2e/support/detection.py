@@ -2,8 +2,8 @@ import json
 import os
 from pathlib import Path
 import secrets
-import socket
 import subprocess
+import sys
 import tempfile
 from collections import Counter
 from contextlib import contextmanager
@@ -36,12 +36,6 @@ def expected_bps(alerts):
 # The service profiles in deploy/detector/README.md: one identity per workload.
 DETECTION_PROFILE = ("detector", ["analysis:observations:read"])
 SCORER_PROFILE = ("scorer", ["scoring:read", "scoring:adjustment:write"])
-
-
-def credential(admin, campaign, profile):
-    service, scopes = profile
-    return admin.post("/v1/credentials", {"name": service, "service": service, "campaign_id": campaign,
-        "scopes": scopes, "expires_at": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()})["token"]
 
 
 def status(base, path, token, method="GET"):
@@ -80,55 +74,67 @@ def assert_service_boundaries(base, campaign, assignment, tokens):
 
 
 @contextmanager
-def detection_stack(admin, endpoints, campaign, diagnostics):
+def detection_stack(admin, endpoints, campaign, diagnostics, main_compose):
+    """The campaign's detector and scorer, brought up the way an operator does it.
+
+    `sysfield detector up` issues the two credentials through the one-shot command and starts the pair in
+    preview; `publish` is then the confirmed switch. Nothing here talks to the credential API directly.
+    """
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import detector
     admin.post(f"/v1/campaigns/{campaign}/b-score/config", {"publisher": SCORER_PROFILE[0],
         "accept_until": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()})
-    with tempfile.TemporaryDirectory(prefix="sysfield-detection-secrets-") as raw:
-        directory = Path(raw)
-        directory.chmod(0o750)
-        query_token = secrets.token_hex(32)
-        tokens = {"detector-platform-token": credential(admin, campaign, DETECTION_PROFILE),
-                  "scorer-platform-token": credential(admin, campaign, SCORER_PROFILE),
-                  "detector-api-token": query_token, "detector-cursor-key": secrets.token_hex(32)}
-        for name, token in tokens.items():
-            path = directory / name
-            path.write_text(token)
-            path.chmod(0o640)
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-        project = "detection-e2e-" + secrets.token_hex(5)
-        environment = {**os.environ, "DETECTOR_CAMPAIGN": campaign, "DETECTOR_UID": "10001", "DETECTOR_GID": str(os.getgid()),
-            "DETECTOR_PLATFORM_URL": endpoints.web.replace("127.0.0.1", "host.docker.internal"),
-            "DETECTOR_GATEWAY_URL": endpoints.web.replace("127.0.0.1", "host.docker.internal"),
-            "DETECTOR_SECRET_DIR": raw, "DETECTOR_HOST_PORT": str(port),
-            "DETECTOR_INTERVAL": "2", "BSCORE_INTERVAL": "3", "BSCORE_MODE": "publish"}
-        command = ["docker", "compose", "-p", project, "-f", str(ROOT / "deploy/detector/compose.yaml"), "--profile", "scoring"]
-        def compose(*args):
-            return subprocess.run([*command, *args], env=environment, cwd=ROOT,
-                                  capture_output=True, text=True, timeout=600, check=True)
+    admin_id = admin.get("/auth/session")["user"]["id"]
+    image = "sysfield-detector:e2e-" + secrets.token_hex(4)
+    platform = endpoints.web.replace("127.0.0.1", "host.docker.internal")
+    messages = []
+    with tempfile.TemporaryDirectory(prefix="sysfield-detector-") as raw:
+        lay = detector.layout("e2e" + secrets.token_hex(3), Path(raw), campaign, root=Path(raw) / "detector")
         diagnostics.mkdir(parents=True, exist_ok=True)
-        client = Client(f"http://127.0.0.1:{port}", query_token)
+
+        def compose(*args):
+            return subprocess.run(lay.compose(*args), cwd=ROOT, capture_output=True, text=True, timeout=600, check=True)
+
+        client = None
         try:
-            compose("build", "detector")
-            compose("up", "-d", "--pull", "never")
-            def ready():
+            detector.up(lay, main_compose, admin=admin_id, image=image, platform_url=platform, gateway_url=platform,
+                        days=1, build=True, interval="2", scorer_interval="3", out=messages.append)
+            env = detector.parse_env(lay.env.read_text())
+            assert env["BSCORE_MODE"] == "preview", "up must start the scorer in preview"
+            tokens = {name: (lay.secrets / name).read_text().strip()
+                      for name in ("detector-platform-token", "scorer-platform-token", "detector-api-token", "detector-cursor-key")}
+            port = int(env["DETECTOR_HOST_PORT"])
+            client = Client(f"http://127.0.0.1:{port}", tokens["detector-api-token"])
+
+            refusal = ["never tried"]
+
+            def published():
                 try:
-                    return client.get("/healthz")
-                except OSError:
+                    detector.publish(lay, confirm=campaign, out=messages.append)
+                    return True
+                except ValueError as error:
+                    refusal[0] = str(error)
                     return None
-            wait_until("detection container", ready, timeout=90, interval=2)
+            try:
+                wait_until("scorer report passes the publish gate", published, timeout=240, interval=5)
+            except Exception as error:
+                raise AssertionError(f"`detector publish` stayed refused: {refusal[0]}") from error
+            assert detector.parse_env(lay.env.read_text())["BSCORE_MODE"] == "publish"
             yield client, compose, tokens
         finally:
             try:
                 (diagnostics / "services.log").write_text(sanitize(compose("logs", "--no-color").stdout))
-                try:
-                    (diagnostics / "sources.json").write_text(json.dumps(client.get("/v1/sources"), indent=2))
-                except OSError:
-                    pass
-                compose("stop")
-            finally:
-                compose("down", "-v", "--remove-orphans")
+                if client is not None:
+                    try:
+                        (diagnostics / "sources.json").write_text(json.dumps(client.get("/v1/sources"), indent=2))
+                    except OSError:
+                        pass
+                (diagnostics / "detector-cli.log").write_text(sanitize("\n".join(messages)))
+            except Exception:
+                pass
+            if lay.env.exists():
+                detector.down(lay, purge_state=True, out=messages.append)
+            subprocess.run(["docker", "rmi", "-f", image], capture_output=True, text=True)
 
 
 def alerts_for(client, campaign, assignment, generation):
