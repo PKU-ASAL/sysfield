@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,6 +194,13 @@ func (f *fakeAdminStore) Insert(_ context.Context, e workerregistry.Entry, actor
 func (f *fakeAdminStore) NeededRevisions(context.Context) ([]postgres.Revision, error) {
 	return []postgres.Revision{{ID: "sha256:aa", RuntimeRef: "rt-1"}}, nil
 }
+func (f *fakeAdminStore) Retire(_ context.Context, name, reason, actor string, carry bool) (int, error) {
+	f.calls = append(f.calls, fmt.Sprintf("retire:%s:%s:%s:%v", name, reason, actor, carry))
+	if carry {
+		return 2, nil
+	}
+	return 0, nil
+}
 func (f *fakeAdminStore) SetCapacity(_ context.Context, name string, n int, reason, actor string) error {
 	f.calls = append(f.calls, "capacity:"+name+":"+reason)
 	return nil
@@ -265,4 +273,20 @@ func tmpJoin(t *testing.T, name string) string {
 	path := filepath.Join(t.TempDir(), "join.json")
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 	return path
+}
+
+func TestRetireNeedsAReasonAndSaysWhatWasCarried(t *testing.T) {
+	store := &fakeAdminStore{}
+	var out bytes.Buffer
+	run := func(args ...string) error {
+		out.Reset()
+		return workerRegistryCommand(t.Context(), args, store, fakeAdmins{}, envOf(nil), &out)
+	}
+	require.ErrorContains(t, run("retire", "worker-a", "--admin", "ops"), "--reason is required")
+	require.Empty(t, store.calls)
+	require.NoError(t, run("retire", "worker-a", "--admin", "ops", "--reason", "decommissioned"))
+	require.NotContains(t, out.String(), "carried")
+	require.NoError(t, run("retire", "worker-a", "--admin", "ops", "--reason", "lost", "--carry-residue"))
+	require.Contains(t, out.String(), "2 acknowledged generations were carried")
+	require.Equal(t, []string{"retire:worker-a:decommissioned:admin:ops:false", "retire:worker-a:lost:admin:ops:true"}, store.calls)
 }

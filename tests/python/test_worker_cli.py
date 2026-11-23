@@ -349,6 +349,28 @@ def test_in_database_mode_changes_go_to_the_database_with_an_admin_and_a_reason(
     assert len(calls) == 3, "refused commands never reach the database"
 
 
+def test_retire_goes_to_the_database_with_a_reason_and_only_carries_residue_when_asked(tmp_path):
+    ctx = database_ctx(tmp_path)
+    calls, run = calls_recorder()
+    out = []
+    cli.run_database(args(action="retire", name="worker-02", admin="ops", reason="decommissioned"), ctx, out=out.append, run=run)
+    cli.run_database(args(action="retire", name="worker-02", admin="ops", reason="lost", carry_residue=True), ctx, out=out.append, run=run)
+    assert calls[0][-7:] == ("worker-registry", "retire", "worker-02", "--admin", "ops", "--reason", "decommissioned")
+    assert calls[1][-8:] == ("worker-registry", "retire", "worker-02", "--admin", "ops", "--reason", "lost", "--carry-residue")
+    with pytest.raises(ValueError):
+        cli.run_database(args(action="retire", name="worker-02", admin="ops", reason=" "), ctx, out=out.append, run=run)
+    assert len(calls) == 2
+
+
+def test_retire_is_refused_in_file_mode_because_nothing_records_what_the_worker_holds(tmp_path):
+    ctx = ctx_for(tmp_path)
+    record, _ = made_record(tmp_path)
+    (tmp_path / "w.json").write_text(json.dumps(record))
+    cli.run_control(args(action="add", join_file=str(tmp_path / "w.json")), ctx, out=lambda *_: None)
+    with pytest.raises(ValueError, match="database registry"):
+        cli.run_control(args(action="retire", name="worker-01"), ctx, out=lambda *_: None)
+
+
 def test_file_mode_is_unchanged_until_an_import_has_happened(tmp_path):
     ctx = ctx_for(tmp_path)
     assert not cli.database_mode(ctx)
