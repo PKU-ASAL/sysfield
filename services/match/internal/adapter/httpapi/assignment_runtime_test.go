@@ -26,6 +26,9 @@ type fakeResetStatus struct {
 func (f fakeResetStatus) ListRequests(context.Context, identity.Principal, string) ([]appreset.Request, error) {
 	return f.requests, f.err
 }
+func (f fakeResetStatus) AcknowledgeResidue(context.Context, identity.Principal, string, int, string) error {
+	return nil
+}
 func (f fakeResetStatus) Submit(context.Context, identity.Principal, string, string, string, appreset.Placement) (appreset.Request, error) {
 	return appreset.Request{}, nil
 }

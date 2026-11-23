@@ -54,6 +54,7 @@ type resetter interface {
 	GetRequest(context.Context, identity.Principal, string) (appreset.Request, error)
 	DecideRequest(context.Context, identity.Principal, string, bool) (appreset.Request, error)
 	AbandonRequest(context.Context, identity.Principal, string, string) (appreset.Request, error)
+	AcknowledgeResidue(ctx context.Context, p identity.Principal, assignmentID string, generation int, reason string) error
 }
 
 type scoreboardSource interface {

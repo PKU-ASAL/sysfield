@@ -27,7 +27,17 @@ func (inner ScopedMutations) RevokeForReset(ctx context.Context, assignmentID st
 	if !ok {
 		return fmt.Errorf("access: reset requires scoped pending-revocation support")
 	}
-	if err := u.revokeAccess(ctx, assignmentID); err != nil {
+	// A peer of a generation an administrator has acknowledged as stranded on a worker that cannot be reached
+	// cannot be confirmed deleted, and waiting for it would hold the reset forever. It stays revoked and
+	// unconfirmed, its address stays reserved, and the periodic sweep keeps retrying it; the reset just does not
+	// wait for it. Stores that keep no such record confirm every peer, as before.
+	revoke := u.leases.RevokeLease
+	if scoped, ok := u.leases.(interface {
+		RevokeLeaseForReset(context.Context, string) ([]string, error)
+	}); ok {
+		revoke = scoped.RevokeLeaseForReset
+	}
+	if err := u.revokeWith(ctx, assignmentID, revoke); err != nil {
 		return err
 	}
 	pending, err := reader.PendingDeregistrationForAssignment(ctx, assignmentID)

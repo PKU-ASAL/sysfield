@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
@@ -141,6 +142,10 @@ func applyWillNotRun(op RuntimeOperation) bool {
 // recoverPriorOperations also scans retained generations. Reset and archive
 // cannot make an unknown external operation disappear by changing generation.
 func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r AssignmentRecord) (bool, string, error) {
+	stranded, err := l.strandedGenerations(ctx, r.Assignment.ID)
+	if err != nil {
+		return true, "", err
+	}
 	for generation := 0; generation <= r.Assignment.Generation; generation++ {
 		name, err := r.Assignment.TopologyForGeneration(generation)
 		if err != nil {
@@ -151,6 +156,16 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 			return true, name, err
 		}
 		if op == nil {
+			continue
+		}
+		if stranded[generation] && generation < r.Assignment.Generation && op.Intent != RuntimeIntentApply && op.Intent != RuntimeIntentRebuild {
+			// An administrator has acknowledged that this older generation is stranded on a worker that cannot be
+			// reached. Its release is still tried, with the journal's own backoff, because the worker may come
+			// back and the evidence is what resolves the residue; but it no longer holds up the current generation.
+			// The current generation is never excused: a release of it still blocks everything behind it.
+			if err := l.releaseStranded(ctx, *op); err != nil {
+				log.Printf("reconcile: stranded generation %d of %s is not released yet: %v", generation, r.Assignment.ID, err)
+			}
 			continue
 		}
 		if op.Intent != RuntimeIntentApply && op.Intent != RuntimeIntentRebuild {
@@ -207,6 +222,28 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 		return true, name, l.stepRuntime(ctx, *op)
 	}
 	return false, "", nil
+}
+
+// strandedGenerations asks the journal which generations of the assignment an administrator has acknowledged as
+// stranded. A journal that does not keep that record has none.
+func (l *Loop) strandedGenerations(ctx context.Context, assignment string) (map[int]bool, error) {
+	source, ok := l.runtimeStore.(interface {
+		ResidueGenerations(context.Context, string) (map[int]bool, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	return source.ResidueGenerations(ctx, assignment)
+}
+
+// releaseStranded tries the release of a stranded generation once: by catalog absence first, as for any release,
+// then by the executor. Its outcome only ever comes from the worker's own evidence.
+func (l *Loop) releaseStranded(ctx context.Context, op RuntimeOperation) error {
+	resolved, err := l.resolveAbsentRelease(ctx, op)
+	if err != nil || resolved {
+		return err
+	}
+	return l.stepRuntime(ctx, op)
 }
 
 func (l *Loop) suspendDurable(ctx context.Context, r AssignmentRecord, name string) error {

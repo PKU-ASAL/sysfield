@@ -7,6 +7,7 @@ import (
 	appreset "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"net/http"
+	"strconv"
 )
 
 func resetError(w http.ResponseWriter, err error) {
@@ -133,4 +134,27 @@ func resetResponse(r appreset.Request) appreset.Request {
 		r.Failure = "重置失败"
 	}
 	return r
+}
+
+// handleAcknowledgeResidue lets an administrator say that an older generation may still exist on a worker that
+// cannot be reached, so the reset waiting on it can continue. It never marks anything released.
+func (s *Server) handleAcknowledgeResidue(w http.ResponseWriter, r *http.Request) {
+	generation, err := strconv.Atoi(r.PathValue("generation"))
+	if err != nil || generation < 0 {
+		writeError(w, 400, appreset.ErrInvalidRequest)
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
+		writeError(w, 400, appreset.ErrInvalidRequest)
+		return
+	}
+	if err := s.resetter.AcknowledgeResidue(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"), generation, in.Reason); err != nil {
+		resetError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"assignment_id": r.PathValue("assignment_id"), "generation": generation, "acknowledged": true, "released": false})
 }

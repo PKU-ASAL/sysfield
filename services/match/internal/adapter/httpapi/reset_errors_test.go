@@ -85,3 +85,14 @@ func TestPlacementErrorsAreForbiddenForTeamsAndBadRequestsForNamesOrModes(t *tes
 		}
 	}
 }
+
+func TestResidueRejectionsAreConflictsWithTheirOwnCodes(t *testing.T) {
+	for _, err := range []*reset.Rejection{reset.ErrResidueNotNeeded, reset.ErrResidueWrongWorker, reset.ErrResidueNoWaitingReset, reset.ErrWorkerAnswering} {
+		w := httptest.NewRecorder()
+		resetError(w, err)
+		var body map[string]string
+		if e := json.Unmarshal(w.Body.Bytes(), &body); e != nil || w.Code != 409 || body["code"] != err.Code() || body["code"] == "" {
+			t.Errorf("%v: %d %s", err, w.Code, w.Body.String())
+		}
+	}
+}

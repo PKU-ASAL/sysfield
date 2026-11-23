@@ -118,6 +118,17 @@ func (s *AccessStore) RevokePeer(ctx context.Context, peerID string) error {
 // RevokeLease atomically revokes leases and invalidates the cached package.
 // Repeated calls return unconfirmed peers until deletion has been acknowledged.
 func (s *AccessStore) RevokeLease(ctx context.Context, assignmentID string) ([]string, error) {
+	return s.revokeLease(ctx, assignmentID, "TRUE")
+}
+
+// RevokeLeaseForReset is RevokeLease for the reset barrier: it returns the peers the reset must see confirmed
+// deleted, which leaves out those of a generation whose residue an administrator has acknowledged. Those are
+// revoked all the same and stay unconfirmed until the worker's gateway confirms them.
+func (s *AccessStore) RevokeLeaseForReset(ctx context.Context, assignmentID string) ([]string, error) {
+	return s.revokeLease(ctx, assignmentID, notStrandedLease)
+}
+
+func (s *AccessStore) revokeLease(ctx context.Context, assignmentID, confirm string) ([]string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -126,7 +137,7 @@ func (s *AccessStore) RevokeLease(ctx context.Context, assignmentID string) ([]s
 	if _, err = tx.Exec(ctx, "UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id=$1 AND deregistered_at IS NULL", assignmentID); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, "SELECT peer_id FROM access_leases WHERE assignment_id=$1 AND deregistered_at IS NULL", assignmentID)
+	rows, err := tx.Query(ctx, "SELECT l.peer_id FROM access_leases l WHERE l.assignment_id=$1 AND l.deregistered_at IS NULL AND "+confirm, assignmentID)
 	if err != nil {
 		return nil, err
 	}

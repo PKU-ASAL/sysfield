@@ -22,6 +22,8 @@ type UseCase struct {
 	clock         Clock
 	readyTimeout  time.Duration
 	workers       func(context.Context) []string
+	residue       ResidueStore
+	workerStatus  func(context.Context, string) (observation string, answering bool)
 	accessRevoker interface {
 		RevokeForReset(context.Context, string) error
 	}

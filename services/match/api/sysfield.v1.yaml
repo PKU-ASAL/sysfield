@@ -2651,6 +2651,61 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
+  /v1/assignments/{assignment_id}/generations/{generation}/residue:
+    post:
+      operationId: acknowledgeResidue
+      summary: Administrator acknowledges that an older generation may be stranded on an unreachable worker
+      description: >-
+        For a reset that is waiting for the old generation to be cleaned up on a worker that cannot be
+        reached. The worker is observed first: if it still answers as a runtime and accepts work the
+        request is refused (409 residue_worker_answering), because a healthy worker is cleaned up
+        normally. A worker that is cordoned, retired, unregistered or not answering qualifies. Once
+        acknowledged, the reset stops waiting for that generation's own unfinished operation, live peer and
+        missing suspend proof and moves on to a new generation, which is placed away from that worker
+        unless the request named one. **Nothing is marked released**: the operation stays unfinished, the
+        peer stays registered and its address reserved, the subnet and quarantine stay held, and the
+        release is still tried until the worker's own evidence resolves it (residue.resolved_at). The
+        old generation's flags are not valid for the new one. Repeating the request changes nothing.
+        Refused with 409 when no reset is waiting on that generation, the generation is not on a worker
+        that qualifies, or its release has already been proved.
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      - name: generation
+        in: path
+        required: true
+        schema: {type: integer, minimum: 0}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 2000}
+      responses:
+        '200':
+          description: Acknowledged (or already acknowledged)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignment_id, generation, acknowledged, released]
+                properties:
+                  assignment_id: {type: string}
+                  generation: {type: integer}
+                  acknowledged: {type: boolean, enum: [true]}
+                  released: {type: boolean, enum: [false], description: Always false; the acknowledgement is not a release}
+        '400': {description: Invalid reason or generation}
+        '401': {description: Authentication required}
+        '403': {description: Administrators only}
+        '404': {description: Assignment not found}
+        '409':
+          description: Not acknowledgeable (see description)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
+        '503': {description: Storage unavailable}
   /v1/assignments/{assignment_id}/runtime:
     get:
       operationId: getAssignmentRuntime
@@ -4964,6 +5019,17 @@ components:
                   error_code: {type: string, description: "Bounded local code, never provider text"}
                   attempts: {type: integer, minimum: 0}
                   retries: {type: integer, minimum: 0, description: Earlier attempts of this release that failed on the worker}
+              residue:
+                type: object
+                description: Present when an administrator acknowledged this generation as stranded. A record of that decision, not proof about the worker; nothing is proved until resolved_at appears.
+                required: [acknowledged_by, acknowledged_at, reason, worker, observation]
+                properties:
+                  acknowledged_by: {type: string}
+                  acknowledged_at: {type: string, format: date-time}
+                  reason: {type: string}
+                  worker: {type: string}
+                  observation: {type: string, description: What was seen of the worker when it was acknowledged}
+                  resolved_at: {type: string, format: date-time, description: Set only when the worker's own release evidence arrived}
     AssignmentDetail:
       type: object
       required:
