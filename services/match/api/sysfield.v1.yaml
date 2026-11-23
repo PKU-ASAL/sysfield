@@ -2952,6 +2952,7 @@ paths:
         record limit and occupies its own chunk; envelope bytes are additional.
         Snapshot digest covers normalized manifest metadata, not a content hash.
         Later appends are ignored; unsupported non-manifest archives fail explicitly.
+        Cursors are signed with a key derived from SYSFIELD_MASTER_KEY, so they stay valid across gateway restarts.
         Prefer sysfield-incremental adds resume_cursor to completed checkpoints.
         Pass it as cursor to verify the earlier manifest prefix and read subsequent appends.
         Gateway and worker readers must both support extension.
@@ -2969,10 +2970,22 @@ paths:
                 oneOf:
                 - $ref: '#/components/schemas/ArchiveExportEvent'
                 - $ref: '#/components/schemas/ArchiveExportCheckpoint'
-        '400': {description: Invalid or mismatched cursor}
+        '400': {description: A cursor that verifies but does not belong to this assignment, topology or generation, or is malformed after verification}
         '401': {description: Authentication required}
         '403': {description: Assignment scope denied}
         '404': {description: Canonical archive not captured}
+        '410':
+          description: >-
+            The cursor cannot be verified by this gateway (malformed, or issued under a different cursor key
+            because SYSFIELD_MASTER_KEY was rotated). Body is {"error":"cursor_expired"}. The caller did nothing
+            wrong: discard the stored cursor and read the export again from the beginning.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: {type: string, enum: [cursor_expired]}
         '409': {description: Archive snapshot changed or unsupported historical format}
         '503': {description: Archive unavailable}
   /v1/scoreboard/snapshot:

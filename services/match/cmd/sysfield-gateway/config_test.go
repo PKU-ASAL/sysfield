@@ -1,8 +1,15 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+// useMasterKey gives loadConfig the master key it now requires.
+func useMasterKey(t *testing.T) { t.Helper(); t.Setenv("SYSFIELD_MASTER_KEY", strings.Repeat("m", 32)) }
 
 func TestGatewayUsesDeploymentAuthenticationMode(t *testing.T) {
+	useMasterKey(t)
 	t.Setenv("SYSFIELD_AUTH_MODE", "local")
 	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
 	cfg, err := loadConfig()
@@ -19,6 +26,7 @@ func TestGatewayUsesDeploymentAuthenticationMode(t *testing.T) {
 }
 
 func TestGatewayRequiresExactTrustedBrowserOrigin(t *testing.T) {
+	useMasterKey(t)
 	t.Setenv("SYSFIELD_AUTH_MODE", "local")
 	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example")
 	t.Setenv("SYSFIELD_AUTH_ORIGIN", "https://field.example:8443")
@@ -35,6 +43,7 @@ func TestGatewayRequiresExactTrustedBrowserOrigin(t *testing.T) {
 }
 
 func TestGatewayRequiresPublicOrigin(t *testing.T) {
+	useMasterKey(t)
 	t.Setenv("SYSFIELD_AUTH_MODE", "oidc")
 	t.Setenv("SYSFIELD_AUTH_ORIGIN", "")
 	if _, err := loadConfig(); err == nil {

@@ -16,7 +16,7 @@ func TestReleaseRecheckedForExistingBlueSession(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
 	defer upstream.Close()
 	reader := &fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "asg-1", CampaignID: "campaign-1", RedTeamID: "red", BlueTeamID: "team-a"}, Release: release.Evaluate(release.Auto, true, nil)}}
-	h, err := newHandler(authentication.Authenticator{Sessions: fakeSessions{}}, reader, upstream.URL, upstream.URL)
+	h, err := newHandler(authentication.Authenticator{Sessions: fakeSessions{}}, reader, upstream.URL, upstream.URL, testCursorKey)
 	require.NoError(t, err)
 	require.Equal(t, 200, doRequest(h, "GET", "/v1/assignments/asg-1/observations", "campaign-1/team-a").Code)
 	reader.assignment.Release = release.Evaluate(release.ForceClosed, true, nil)

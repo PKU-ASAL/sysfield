@@ -121,6 +121,22 @@ online reads must be scoped to it while the old committed archive remains
 readable.
 Evidence: `e2e-multihost-lifecycle`.
 
+**A credential, cursor or signature another process stores must outlive its issuer.**
+Do not sign what a consumer keeps with a per-process random key: the gateway
+generated its export-cursor key at start, so one restart invalidated every
+cursor the detection service had stored and every source stayed `rejected`
+until the cursors were cleared by hand. Derive the key from deployment
+configuration. When verification can still fail (key rotation), answer with a
+status and body that cannot be confused with a caller mistake (`410
+cursor_expired`, against `400` for a cursor that verifies but belongs to another
+environment), and let the consumer heal from exactly that signal: drop the
+checkpoint and read again, safe because ingestion is idempotent. A test that
+restarts only the consumer proves nothing about the issuer; restart both.
+Evidence: `test_an_expired_cursor_is_dropped_and_the_source_is_read_from_the_beginning_in_the_same_round`,
+`test_rereading_after_a_reset_gives_the_alerts_of_an_uninterrupted_read`,
+`test_only_a_410_cursor_expired_is_healed_everything_else_stays_rejected`,
+`detection_survives_gateway_restart` in `e2e-multihost-detection`.
+
 ## Tests and harness
 
 **A test environment is part of the system.**

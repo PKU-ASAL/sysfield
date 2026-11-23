@@ -20,6 +20,7 @@ type config struct {
 	archiveRoot    string // read-only canonical archive root for NDJSON export
 	authOrigin     string
 	authMode       string // browser user sessions must match the control plane mode
+	cursorKey      []byte // signs export and page cursors; derived from SYSFIELD_MASTER_KEY, stable across restarts
 	// Worker hosts that hold their own archives; empty in the single-host layout.
 	observationWorkers []observationlink.Worker
 }
@@ -29,7 +30,12 @@ func loadConfig() (config, error) {
 	if authMode != "oidc" && authMode != "local" {
 		return config{}, errors.New("SYSFIELD_AUTH_MODE must be oidc or local")
 	}
+	cursorKey, err := deriveCursorKey([]byte(os.Getenv("SYSFIELD_MASTER_KEY")))
+	if err != nil {
+		return config{}, err
+	}
 	cfg := config{
+		cursorKey:      cursorKey,
 		compressedRoot: os.Getenv("SYSFIELD_OBS_COMPRESSED_ROOT"),
 		listenAddr:     getenv("SYSFIELD_GATEWAY_LISTEN_ADDR", "127.0.0.1:39882"),
 		databaseURL:    getenv("SYSFIELD_DATABASE_URL", "postgres://sysfield:sysfield@localhost:5432/sysfield?sslmode=disable"),

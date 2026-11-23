@@ -282,3 +282,30 @@ def test_window_length_comes_from_the_policy(tmp_path, monkeypatch):
     alerts = store.query(scope())["alerts"]
     assert [alert["window_seconds"] for alert in alerts] == [60]
     assert alerts[0]["occurrence_count"] == 2
+
+
+def test_reset_cursor_clears_only_the_checkpoint_and_keeps_state_and_data(tmp_path):
+    store = store_at(tmp_path / "state.db")
+    store.consume(scope(), [event(1)], "cursor-1")
+    store.consume(scope("other"), [event(1)], "other-cursor")
+    before = store.query(scope())["alerts"]
+    store.reset_cursor(scope())
+    assert store.checkpoint(scope()) is None and store.checkpoint(scope("other")) == "other-cursor"
+    row = next(item for item in store.sources() if item["assignment_id"] == "a")
+    assert (row["state"], row["error"], row["cursor_resets"]) == ("active", None, 1) and row["last_cursor_reset"]
+    assert store.query(scope())["alerts"] == before
+    store.consume(scope(), [event(1), event(2)], "cursor-2")
+    assert store.query(scope())["alerts"][0]["occurrence_count"] == 2
+    assert next(item for item in store.sources() if item["assignment_id"] == "a")["cursor_resets"] == 1
+
+
+def test_database_from_before_cursor_resets_is_upgraded_in_place(tmp_path):
+    import sqlite3
+    store_at(tmp_path / "state.db").close()
+    with sqlite3.connect(tmp_path / "state.db") as db:
+        db.executescript("ALTER TABLE sources RENAME TO old; CREATE TABLE sources(scope TEXT PRIMARY KEY,cursor TEXT,updated TEXT,error TEXT,state TEXT);"
+                         "INSERT INTO sources SELECT scope,cursor,updated,error,state FROM old; DROP TABLE old;")
+        db.execute("INSERT INTO sources(scope,cursor,updated,state) VALUES('{\"assignment_id\":\"a\",\"campaign_id\":\"c\",\"generation\":0,\"source\":\"observation\"}','x','2026-11-21T00:00:00+00:00','active')")
+    store = store_at(tmp_path / "state.db")
+    row = store.sources()[0]
+    assert row["cursor_resets"] == 0 and row["last_cursor_reset"] is None and row["state"] == "active"

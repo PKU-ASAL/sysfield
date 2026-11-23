@@ -21,6 +21,14 @@
 每页重新授权。gateway 和 worker reader 均须支持此协议；旧 reader 显式拒绝扩展。
 缺失或截断 checkpoint 时消费者不得推进。检测消费见[独立告警服务](detection.md)。
 
+导出游标的签名密钥由 `SYSFIELD_MASTER_KEY` 派生（`HMAC-SHA256(主密钥, "sysfield-gateway-cursor-v1")`），不再是每次进程启动随机生成：
+gateway 重启后，重启前签发的 `next_cursor` 和 `resume_cursor` 仍然有效，独立消费者保存的断点不会因为重启而作废。
+`SYSFIELD_MASTER_KEY` 缺失或短于 32 字节时 gateway 拒绝启动，不会退回随机密钥。**轮换主密钥会让在途游标失效。**
+gateway 对无法验签的游标（格式损坏，或由另一把密钥签发）返回 `410 Gone`，体为 `{"error":"cursor_expired"}`：消费者没有做错，
+应丢弃保存的断点并从头读取（读取端按事件 ID 加内容摘要去重，重读不会重复计数）。游标验签通过但不属于本次请求的
+assignment、拓扑或 generation 仍是 `400 invalid or mismatched export cursor`，这是调用方的错误，不能被当作过期吞掉。
+选手和管理员翻页用的观测页游标使用同一把密钥，因此同样跨重启有效；它们的失败状态码不变。
+
 | 能力 | 当前状态 |
 | --- | --- |
 | 规范写入 | 固定版本 Tetragon 是 `campaigns/observations` 的唯一 writer |

@@ -79,7 +79,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	handler, err := newHandler(authentication.Authenticator{Origin: cfg.authOrigin, Sessions: postgres.NewSecurityStore(pool), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, assignments, cfg.sysfieldURL, cfg.lokiURL, archives)
+	handler, err := newHandler(authentication.Authenticator{Origin: cfg.authOrigin, Sessions: postgres.NewSecurityStore(pool), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, assignments, cfg.sysfieldURL, cfg.lokiURL, cfg.cursorKey, archives)
 	if err != nil {
 		return err
 	}

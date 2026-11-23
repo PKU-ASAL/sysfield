@@ -30,27 +30,33 @@ func (h *handler) signExport(cursor exportCursor) string {
 	mac.Write(b)
 	return base64.RawURLEncoding.EncodeToString(b) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
+
+// errCursorExpired means the token cannot be verified by this gateway: malformed, or signed with a
+// different key (the master key was rotated). The caller did nothing wrong and should restart the
+// export from the beginning. A token that verifies but does not fit the request stays a plain 400.
+var errCursorExpired = errors.New("cursor_expired")
+
 func (h *handler) parseExport(token string) (exportCursor, error) {
 	var c exportCursor
 	if len(token) > 4096 {
-		return c, errors.New("invalid export cursor")
+		return c, errCursorExpired
 	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 2 {
-		return c, errors.New("invalid export cursor")
+		return c, errCursorExpired
 	}
 	raw, e := base64.RawURLEncoding.DecodeString(parts[0])
 	if e != nil {
-		return c, e
+		return c, errCursorExpired
 	}
 	sig, e := base64.RawURLEncoding.DecodeString(parts[1])
 	if e != nil {
-		return c, e
+		return c, errCursorExpired
 	}
 	mac := hmac.New(sha256.New, h.cursorKey)
 	mac.Write(raw)
 	if !hmac.Equal(sig, mac.Sum(nil)) {
-		return c, errors.New("invalid export cursor")
+		return c, errCursorExpired
 	}
 	if json.Unmarshal(raw, &c) != nil || (c.Kind != "archive-export-v1" && c.Kind != "archive-resume-v1") || len(c.Snapshot.PrefixDigest) != 64 || c.Snapshot.TailSequence == 0 || c.Snapshot.TailBytes < 0 || c.Position.Offset < 0 {
 		return c, errors.New("invalid export cursor")
@@ -76,6 +82,10 @@ func (h *handler) handleObservationExport(w http.ResponseWriter, r *http.Request
 	var snapshot *observationexport.Snapshot
 	if token := r.URL.Query().Get("cursor"); token != "" {
 		cursor, e = h.parseExport(token)
+		if errors.Is(e, errCursorExpired) {
+			writeError(w, http.StatusGone, errCursorExpired)
+			return
+		}
 		if e != nil || cursor.Assignment != r.PathValue("assignment_id") || cursor.Topology != topology || cursor.Generation != generation {
 			writeError(w, 400, errors.New("invalid or mismatched export cursor"))
 			return
