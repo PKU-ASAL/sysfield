@@ -19,6 +19,23 @@
 平台的持久运行数据、虚机磁盘、Panabit 安装介质和授权文件放在仓库外的明确路径；
 不要把这些运行状态写入 `deploy/`。
 
+### 数据放在哪里
+
+一台主机上有三类持久数据，位置不同，规划磁盘时要分别对待：
+
+| 数据 | 位置 | 说明 |
+| --- | --- | --- |
+| 实例数据根目录 | `SYSFIELD_DATA_DIR`（必填，建议 `/data/sysfield/<project>`） | 观测归档与导出（`campaigns/`、`observation-consumers/`、`exports/`）、Sysbox 状态与缓存（`sysbox/`、`cache/sysbox/`、`sysbox-*`）。 |
+| Docker 命名卷 | Docker 的 `data-root`（缺省 `/var/lib/docker`） | `sysfield-pg`（比赛数据库）、`sysfield-service-tokens`、`sysfield-observation-identity`、`sysfield-process-state`、`loki-data`、`prometheus-data`、`sysbox-postgres-data`、`grafana-data`。 |
+| 入口宿主日志 | `/var/log/nginx/` | [Web 访问审计](#web-访问审计)的 JSON 日志；日志轮转由宿主的 logrotate 管理。 |
+
+要点：
+
+- **根分区小的主机，要在首次启动前**把 Docker 的 `data-root` 设到大盘（`/etc/docker/daemon.json` 的 `"data-root"`，重启 Docker 后生效），否则比赛数据库和 Loki 会写在根分区上。已有实例改 `data-root` 需要停服并迁移卷，按[运维指南](operations.md)的备份流程做，不要在比赛期间改。
+- Prometheus 的保留期和大小上限由 `PROMETHEUS_RETENTION_TIME`、`PROMETHEUS_RETENTION_SIZE` 限制（缺省 15 天、5GB）。
+- 把审计日志放到大盘：创建 `/data/sysfield/logs/nginx/`，属主与 nginx 日志属主一致，把示例里两处 `access_log` 路径改过去，并为该目录添加 logrotate；`nginx -t` 通过后 reload。示例默认仍用 `/var/log/nginx/`，因为那里已有宿主的轮转配置。
+- `SYSFIELD_DATA_DIR` 一旦确定就不要改：已有的观测归档和 Sysbox 状态都在它下面，换目录等于换了一个空实例。
+
 本指南负责准备实例和启动服务；发布、排障、备份与恢复见[运维指南](operations.md)。配置默认值以 [`.env.example`](../.env.example) 与 [`compose.yaml`](../deploy/compose.yaml) 为准。
 
 ## 部署前提

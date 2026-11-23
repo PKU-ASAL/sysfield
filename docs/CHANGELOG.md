@@ -1,5 +1,12 @@
 # 重要变化
 
+## 未发布：`.env.example` 只保留必须确认的项，部署文档说明数据放在哪里
+
+只改示例和文档，不改任何运行行为。42 个与 `deploy/compose.yaml` 缺省值相同的变量在 `.env.example` 里改为注释行（缺省值），不再看起来像必填；文件头说明怎么读，`SYSFIELD_DATA_DIR` 的示例改为 `/data/sysfield/sysfield-match`。`docs/deployment.md` 新增“数据放在哪里”，列出实例数据根目录、Docker 命名卷和入口宿主日志三类位置，以及根分区小的主机应在首次启动前设置 Docker `data-root`。
+
+- 验证：用旧、新两份示例（补齐必填项）分别渲染 `deploy/compose.yaml` 和 `deploy/worker/compose.yaml`，输出逐行相同。
+- 范围外：没有新增 `SYSFIELD_DATA_ROOT`（`SYSFIELD_DATA_DIR` 已经是数据根目录）；没有把命名卷改成绑定挂载（已有实例需要迁移数据，另行设计）。
+
 ## 未发布：修复 OpenAPI 中导出接口 400 响应描述未加引号，契约测试恢复通过
 
 只改 `services/match/api/sysfield.v1.yaml` 的一行，不改接口行为。#119 新增的 400 响应描述含逗号，写在未加引号的 YAML 流式映射里，被拆成了多个键，`tests/contract` 因此在 `dev` 上失败。现在加了引号。
