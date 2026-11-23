@@ -15,6 +15,7 @@ sys.path.insert(0, str(REPO_ROOT / 'scripts'))
 
 import compose
 import detector
+import doctor
 import import_scenarios
 import worker_cli
 import lib
@@ -198,6 +199,22 @@ def cmd_detector(args: argparse.Namespace) -> None:
         detector.status(lay)
 
 
+def cmd_doctor(args: argparse.Namespace) -> None:
+    ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
+                           environ=os.environ)
+
+    def containers() -> str:
+        return compose.run(ctx, 'ps', '--format', 'json', capture_output=True).stdout
+
+    def report(directory: Path):
+        return detector.read_report(detector.Layout(directory.name, detector.project_name(ctx.project, directory.name), directory))
+
+    root = subprocess.run(['docker', 'info', '--format', '{{.DockerRootDir}}'], capture_output=True, text=True)
+    code = doctor.run(ctx, container_lines=None if args.no_containers else containers, report=report,
+                      docker_root=root.stdout.strip() if root.returncode == 0 and root.stdout.strip() else None)
+    raise SystemExit(code)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog='sysfield', description=__doc__)
     sub = parser.add_subparsers(dest='cmd')
@@ -354,6 +371,11 @@ def main() -> None:
             item.add_argument('--confirm', help='再输入一次比赛 ID 以确认发布')
         if action == 'down':
             item.add_argument('--purge-state', action='store_true', help='同时删除状态卷')
+    check = sub.add_parser('doctor', help='只读体检：配置、密钥强度、磁盘、worker 可达性、检测服务和容器状态')
+    check.add_argument('--project')
+    check.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
+    check.add_argument('--no-containers', action='store_true', help='不检查容器状态')
+    check.set_defaults(func=cmd_doctor)
     reset = sub.add_parser('reset', help='归档本实例比赛并等待资源释放；保留成绩和记录')
     reset.add_argument('--api-url', help='已登录的网页入口；服务端必须报告匹配实例身份')
     reset.add_argument('--project')

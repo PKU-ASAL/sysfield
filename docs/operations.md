@@ -40,6 +40,21 @@ make health
 
 生产 Web 镜像只包含比赛 UI；公开网站与 Benchmark 独立发布。入口、路由和同源代理见[应用部署](deployment.md#独立域名与应用入口)。
 
+## 体检：`./sysfield doctor`
+
+一条只读命令，一次报完整个实例的问题；不改任何东西，也不打印任何秘密（只说哪个变量有问题）。输出每项是 `ok`、`warn` 或 `FAIL`，有失败时退出码为 2。
+
+| 检查 | 内容 |
+| --- | --- |
+| 环境文件 | 权限是否过宽（应为 0600）；compose 要求的变量是否都已设置（从 `deploy/compose.yaml` 读取，不另维护清单）；主密钥、WireGuard 私钥、控制令牌的长度和格式；数据库、Grafana 密码是否还是缺省或过于简单的值 |
+| 磁盘 | 数据根目录和 Docker 存储（`docker info` 的 `DockerRootDir`）剩余空间，低于 20 GiB 或 10% 告警 |
+| worker | 已登记的每台 worker 是否以自己的名字应答 Sysbox、接入网关与观测读端是否可达、子网库存是否应答；未设置 `capacity` 或已 `cordoned` 会提示；手写变量与 `workers.json` 同时存在会报失败 |
+| API | `/health`、`/ready` |
+| 检测与评分 | 每个 `<数据根>/detector/<比赛>/`：四个密钥文件是否齐全且不可被所有人读取、发布模式、检测服务 `/healthz`、评分报告是否新鲜且无错误 |
+| 容器 | 本实例的容器是否都在运行、有无 `unhealthy` |
+
+**没有检查的：服务凭据的到期时间。** 令牌是不透明字符串，到期时间只在数据库里，查询需要管理员会话；`doctor` 会在检测与评分那一项里明确写“not checked”，到期要在管理页“服务凭据”里看。`--no-containers` 跳过容器检查（例如在没有 Docker 权限的账号上）。
+
 ## 比赛日常操作
 
 账号审批、报名、配对、赛题增删、开场、重置与结束操作见[比赛运行](competition.md)。归档保留历史；只有 `assignment_cleanup=complete` 表示对应环境、接入和拓扑已释放，HTTP 202 只代表持久受理。
