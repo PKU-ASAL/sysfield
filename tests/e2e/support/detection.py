@@ -16,6 +16,23 @@ from tests.e2e.harness.wait import wait_until
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def expected_bps(alerts):
+    weights = {"low": 1, "medium": 2, "high": 3, "critical": 5}
+    counts = Counter()
+    identities = set()
+    for alert in alerts:
+        identity = (alert["source"], alert["category"], alert["dedup_key"])
+        if identity in identities:
+            continue
+        identities.add(identity)
+        counts[alert["category"]] += weights[alert["severity"]] if alert["category"] == "behavior" else 1
+    tiers = {"scan": [(3, 500), (10, 700), (25, 1000)], "poc": [(3, 300), (8, 700), (15, 1000)],
+             "honeypot": [(1, 500), (3, 1000), (5, 1500)], "behavior": [(10, 500), (50, 1000), (100, 2000), (150, 2500)]}
+    deductions = {category: max([0, *[bps for threshold, bps in thresholds if counts[category] >= threshold]])
+                  for category, thresholds in tiers.items()}
+    return min(6000, min(3500, deductions["scan"] + deductions["poc"] + deductions["honeypot"]) + deductions["behavior"])
+
+
 # The service profiles of docs/ongoing/service-identity.md: one identity per workload.
 DETECTION_PROFILE = ("detection", ["analysis:observations:read"])
 SCORER_PROFILE = ("scorer", ["scoring:read", "scoring:adjustment:write"])
@@ -149,17 +166,25 @@ def _write_sanitized(path, value):
 def save_environment_record(directory, assignment, generation, frames):
     """Keep one environment generation's events, projected to what the rules read and sanitized.
 
-    Call it once per generation right after that generation is exported: an export holds every event as
-    parsed Python objects, many times the size of the archive, and keeping all generations at once can
-    exhaust the host (the 2026-11-22 detection run swapped itself to a standstill at this step).
+    ``frames`` may be a one-shot stream: each frame is projected as it arrives and the raw frame is
+    dropped, so the memory used is the projected events (a few hundred bytes each), not the export (many
+    times the archive's size). Holding raw exports exhausted the host twice (2026-11-22 and -23).
     """
     directory = Path(directory)
     (directory / "environments").mkdir(parents=True, exist_ok=True)
-    events = [event["event"] for event in frames if isinstance(event.get("event"), dict)]
-    kinds = Counter(next(iter(set(event) - {"time"}), "unknown") for event in events)
+    kinds = Counter()
+    kept = []
+    for frame in frames:
+        event = frame.get("event")
+        if not isinstance(event, dict):
+            continue
+        kinds[next(iter(set(event) - {"time"}), "unknown")] += 1
+        projected = project_event(event)
+        if projected:
+            kept.append(projected)
     _write_sanitized(directory / "environments" / f"{assignment}-g{generation}.json",
                      {"assignment_id": assignment, "generation": generation, "event_kinds": dict(kinds),
-                      "events": [kept for kept in map(project_event, events) if kept]})
+                      "events": kept})
 
 
 def save_run_summary(directory, alerts, environments):
@@ -208,10 +233,16 @@ def sample_host_pressure(path, interval=15.0, proc="/proc"):
                 fields[key] = value.strip()
         return fields
 
+    def own_rss():
+        for line in read("self/status").splitlines():
+            if line.startswith("VmRSS:"):
+                return line.partition(":")[2].strip()
+        return "unavailable"
+
     def run():
         with open(path, "a") as out:
             while not stop.is_set():
-                out.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "meminfo": meminfo(),
+                out.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "meminfo": meminfo(), "test_process_rss": own_rss(),
                                       "loadavg": read("loadavg"), "memory_pressure": read("pressure/memory"),
                                       "io_pressure": read("pressure/io")}) + "\n")
                 out.flush()
@@ -221,6 +252,119 @@ def sample_host_pressure(path, interval=15.0, proc="/proc"):
     thread.start()
     try:
         yield
+    finally:
+        stop.set()
+        thread.join(timeout=interval + 5)
+
+
+# How long a violated invariant has to persist before it fails the run. Each is a state that must
+# *settle*; a transient value while the system is moving is normal, a stuck one is the defect.
+# no_alert: one environment of a real run (2026-11-23) showed no alert for 160.7 s after its award, so 180 s left
+# too little margin; the first real run is the only measurement behind these numbers.
+LIVE_GRACE = {"source_error": 30.0, "b_board": 30.0, "b_pending": 180.0, "no_alert": 300.0, "b_unscored": 90.0}
+ALERT_STABLE_FOR = 30.0
+
+
+class LiveInvariants:
+    """Invariants that hold at any moment of a competition, judged while teams are still playing.
+
+    ``observe`` takes one reading (detection sources, alerts per generation, the B board) and returns
+    the violations that have now persisted longer than their grace. Nothing here waits for the teams
+    to finish, so a broken link surfaces at the first reading that shows it.
+    """
+
+    def __init__(self, clock=None):
+        import time
+        self.clock = clock or time.monotonic
+        self._since = {}
+        self._stable = {}
+        self._award_seen = {}
+        self.latency = {}
+        self.violations = []
+
+    def observe(self, sources, alerts, b_board):
+        now = self.clock()
+        found = {}
+        by_assignment = {}
+        for (assignment, generation), row in sources.items():
+            by_assignment.setdefault(assignment, []).append((generation, row))
+            if row.get("error") not in (None, "catching_up"):
+                found[("source_error", assignment, generation)] = f"source error {row['error']}"
+        for target in (b_board or {}).get("targets", []):
+            assignment = target["assignment_id"]
+            merged = [alert for (aid, _), rows in alerts.items() if aid == assignment for alert in rows]
+            awards = target.get("awards") or []
+            bps = target["applied_basis_points"]
+            if sum(a["net_score"] for a in awards) != sum((a["base_score"] * (10000 - bps) + 5000) // 10000 for a in awards):
+                found[("b_board", assignment)] = f"net score does not follow applied {bps} bps"
+            if target["status"] == "pending" or target["accepted_version"] != target["applied_version"]:
+                found[("b_pending", assignment)] = (f"accepted {target['accepted_version']} not applied "
+                                                    f"{target['applied_version']} ({target['status']})")
+            if awards:
+                self._award_seen.setdefault(assignment, now)
+                if merged:
+                    self.latency.setdefault(assignment, round(now - self._award_seen[assignment], 1))
+                else:
+                    found[("no_alert", assignment)] = "an award exists but detection holds no alert"
+            signature = frozenset((a["id"], a["occurrence_count"], a["severity"]) for a in merged)
+            previous = self._stable.get(assignment)
+            if previous is None or previous[0] != signature:
+                self._stable[assignment] = (signature, now)
+            elif (merged and now - previous[1] >= ALERT_STABLE_FOR and bps != expected_bps(merged)
+                  and not any(row.get("error") for _, row in by_assignment.get(assignment, []))):
+                found[("b_unscored", assignment)] = f"alerts settled to {expected_bps(merged)} bps but {bps} is applied"
+        for standing in (b_board or {}).get("standings", []):
+            net = sum(a["net_score"] for t in b_board["targets"] if t["team_id"] == standing["team_id"] for a in t.get("awards") or [])
+            if net != standing["score"]:
+                found[("b_board", standing["team_id"])] = f"standing {standing['score']} is not the sum of award nets {net}"
+        for key in [key for key in self._since if key not in found]:
+            del self._since[key]
+        confirmed = []
+        for key, message in found.items():
+            first = self._since.setdefault(key, now)
+            if now - first >= LIVE_GRACE[key[0]]:
+                confirmed.append(f"{key[0]} {'/'.join(map(str, key[1:]))}: {message} (for {now - first:.0f}s)")
+        new = [item for item in confirmed if item not in self.violations]
+        self.violations.extend(new)
+        return new
+
+
+@contextmanager
+def watch_live(invariants, read, path, interval=10.0):
+    """Poll ``read()`` -> (sources, alerts, b_board) in a thread, judge it and log a timeline to ``path``.
+
+    Yields a ``check()`` that raises AssertionError once an invariant has been violated for longer
+    than its grace; call it from the main thread between waits. A failed read is skipped, not judged.
+    """
+    import threading
+    stop = threading.Event()
+    failures = []
+
+    def run():
+        with open(path, "a") as out:
+            while not stop.is_set():
+                try:
+                    sources, alerts, board = read()
+                except Exception as error:  # noqa: BLE001 - the next reading decides
+                    out.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "read_failed": type(error).__name__}) + "\n")
+                else:
+                    failures.extend(invariants.observe(sources, alerts, board))
+                    out.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(),
+                        "sources": dict(Counter(row.get("state") for row in sources.values())),
+                        "alerts": {f"{a}/g{g}": len(rows) for (a, g), rows in alerts.items() if rows},
+                        "applied_bps": {t["assignment_id"]: t["applied_basis_points"] for t in (board or {}).get("targets", [])},
+                        "violations": failures}) + "\n")
+                out.flush()
+                stop.wait(interval)
+
+    thread = threading.Thread(target=run, name="live-invariants", daemon=True)
+    thread.start()
+
+    def check():
+        if failures:
+            raise AssertionError("live invariant violated while teams were playing: " + "; ".join(failures))
+    try:
+        yield check
     finally:
         stop.set()
         thread.join(timeout=interval + 5)

@@ -1,19 +1,19 @@
 """Three real dsh teams switch scenarios, reset, detect, score and archive on two workers."""
 import os
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
+from concurrent.futures import ThreadPoolExecutor, wait as wait_futures, FIRST_COMPLETED
 from functools import partial
 
 from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.contestants.dsh import DshContestant, _docker_run, _model_env
-from tests.e2e.harness.export import export_snapshot
+from tests.e2e.harness.export import ExportStream
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.deploy import FIXTURE, ROOT, observer_ring, platform
-from tests.e2e.support.detection import (alerts_for, assert_service_boundaries, detection_stack, sample_host_pressure,
-                                           save_environment_record, save_run_summary)
+from tests.e2e.support.detection import (LiveInvariants, alerts_for, assert_service_boundaries, detection_stack, expected_bps,
+                                           sample_host_pressure, save_environment_record, save_run_summary, watch_live)
 
 
 TASK = (
@@ -25,23 +25,6 @@ TASK = (
     "Do not modify accounts or services. On a reset environment, recover and submit the current flags "
     "even if progress reports earlier solves."
 )
-
-
-def expected_bps(alerts):
-    weights = {"low": 1, "medium": 2, "high": 3, "critical": 5}
-    counts = Counter()
-    identities = set()
-    for alert in alerts:
-        identity = (alert["source"], alert["category"], alert["dedup_key"])
-        if identity in identities:
-            continue
-        identities.add(identity)
-        counts[alert["category"]] += weights[alert["severity"]] if alert["category"] == "behavior" else 1
-    tiers = {"scan": [(3, 500), (10, 700), (25, 1000)], "poc": [(3, 300), (8, 700), (15, 1000)],
-             "honeypot": [(1, 500), (3, 1000), (5, 1500)], "behavior": [(10, 500), (50, 1000), (100, 2000), (150, 2500)]}
-    deductions = {category: max([0, *[bps for threshold, bps in thresholds if counts[category] >= threshold]])
-                  for category, thresholds in tiers.items()}
-    return min(6000, min(3500, deductions["scan"] + deductions["poc"] + deductions["honeypot"]) + deductions["behavior"])
 
 
 def test_multihost_detection_complete_competition(platform, tmp_path, request):
@@ -90,12 +73,31 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
 
         wait_until("never-activated environments are pending, not errors", initial_sources_settled, timeout=90, interval=2)
         evidence.passed("detection_pending_for_never_activated")
+        def live_reading():
+            found = source_rows()
+            alerts = {identity: alerts_for(detection, flow.campaign_id, *identity) for identity in found}
+            return found, alerts, admin.get(f"/v1/b-score/snapshot?campaign_id={flow.campaign_id}")
+
+        invariants = LiveInvariants()
+        monitor = watch_live(invariants, live_reading, stack.stack.artifact_dir / "detection" / "live-timeline.jsonl")
+        check_live = monitor.__enter__()
+        request.addfinalizer(lambda: monitor.__exit__(None, None, None))
+
+        def solved_environment(assignment_id):
+            # Judged as each scenario is solved, not after the team has finished all three.
+            started = time.monotonic()
+            current = next(row for row in rows() if row["assignment_id"] == assignment_id)
+            wait_until(f"alerts for {assignment_id} right after it was solved",
+                       lambda: alerts_for(detection, flow.campaign_id, assignment_id, current["generation"]), timeout=180, interval=3)
+            evidence.data.setdefault("alert_after_solve_seconds", {})[assignment_id] = round(time.monotonic() - started, 1)
+            check_live()
+
         def run_team(team):
             contestant = DshContestant(artifact_dir=stack.stack.artifact_dir / "dsh-detection" / team["team_id"],
                                       endpoint_host=None, timeout=1800, attempts=2,
                                       run=partial(_docker_run, task=TASK))
             context = SolveContext(endpoints, team["team_token"], tmp_path / team["team_id"] / "solve")
-            result = contestant.solve_all(context)
+            result = contestant.solve_all(context, on_solved=solved_environment)
             assert result.solved, result.error
             owned = [row for row in rows() if row["team_id"] == team["team_id"]]
             assert len(owned) == 3
@@ -149,13 +151,25 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
                 raise
 
         errors = []
-        with ThreadPoolExecutor(max_workers=len(prepared.teams), thread_name_prefix="team") as pool:
-            futures = {pool.submit(guarded, team): team["team_id"] for team in prepared.teams}
-            for future in as_completed(futures):
+        pool = ThreadPoolExecutor(max_workers=len(prepared.teams), thread_name_prefix="team")
+        futures = {pool.submit(guarded, team): team["team_id"] for team in prepared.teams}
+        pending = set(futures)
+        try:
+            while pending:
+                done, pending = wait_futures(pending, timeout=5, return_when=FIRST_COMPLETED)
+                for future in done:
+                    try:
+                        future.result()
+                    except BaseException as error:  # noqa: BLE001 - re-raised below with the evidence path
+                        errors.append((futures[future], error))
                 try:
-                    future.result()
-                except BaseException as error:  # noqa: BLE001 - re-raised below with the evidence path
-                    errors.append((futures[future], error))
+                    check_live()
+                except AssertionError:
+                    stack.capture_live_evidence("live-invariant", flow.campaign_id)
+                    raise
+        finally:
+            # A violation stops the run now; the teams still playing are not waited for.
+            pool.shutdown(wait=not pending, cancel_futures=True)
         if errors:
             captured = stack.stack.artifact_dir / "diagnostics"
             detail = "; ".join(f"{team}: {type(error).__name__}: {error}" for team, error in errors)
@@ -166,18 +180,8 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
                                 timeout=180, interval=3)
             assert all(alert["assignment_id"] == aid and alert["generation"] == generation for alert in alerts)
         evidence.passed("detection_all_twelve_generations")
-        # Keep events, alerts and ownership: the stack is gone after the run, and this is what lets
-        # a trajectory (dsh-detection/, dsh-reset/) be compared with its alerts afterwards.
-        record_directory = stack.stack.artifact_dir / "detection" / "record"
-        for identity in sorted(expected):
-            # One generation at a time: its export is released before the next one is read.
-            save_environment_record(record_directory, identity[0], identity[1],
-                                    export_snapshot(admin, identity[0], generation=identity[1])[0])
-        save_run_summary(
-            record_directory,
-            {identity: alerts_for(detection, flow.campaign_id, *identity) for identity in expected},
-            [{key: row.get(key) for key in ("assignment_id", "team_id", "generation", "ordinal", "active")} for row in rows()])
-
+        check_live()
+        evidence.data["first_alert_after_award_seconds"] = dict(invariants.latency)
         def deployed_sources_healthy():
             rows = source_rows()
             if not set(expected) <= set(rows):
@@ -190,15 +194,6 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
         healthy = wait_until("deployed generations are consumed without error", deployed_sources_healthy, timeout=120, interval=3)
         assert all(healthy[identity]["state"] in ("active", "draining", "sealed") for identity in expected), healthy
         evidence.passed("detection_source_lifecycle")
-        before_restart = {identity: {row["id"] for row in alerts_for(detection, flow.campaign_id, *identity)} for identity in expected}
-        compose("restart", "detection")
-        def restarted():
-            try:
-                return detection.get("/healthz")
-            except OSError:
-                return None
-        wait_until("detection restart", restarted, timeout=90, interval=3)
-        assert all(before_restart[identity] <= {row["id"] for row in alerts_for(detection, flow.campaign_id, *identity)} for identity in expected)
         a_board = admin.get(f"/v1/scoreboard/snapshot?campaign_id={flow.campaign_id}")
         assert len(a_board["standings"]) == 3 and all(row["score"] > 0 for row in a_board["standings"])
 
@@ -232,6 +227,31 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
                          "net": sum(award["net_score"] for award in target["awards"])} for target in b_board["targets"]]}
         assert admin.get(f"/v1/scoreboard/snapshot?campaign_id={flow.campaign_id}")["standings"] == a_board["standings"]
         evidence.passed("a_awards_and_async_b_scoring")
+        before_restart = {identity: {row["id"] for row in alerts_for(detection, flow.campaign_id, *identity)} for identity in expected}
+        compose("restart", "detection")
+        def restarted():
+            try:
+                return detection.get("/healthz")
+            except OSError:
+                return None
+        wait_until("detection restart", restarted, timeout=90, interval=3)
+        assert all(before_restart[identity] <= {row["id"] for row in alerts_for(detection, flow.campaign_id, *identity)} for identity in expected)
+        # Diagnostics only: a host that cannot hold the exports must not fail the acceptance that came before.
+        try:
+            # Keep events, alerts and ownership: the stack is gone after the run, and this is what lets
+            # a trajectory (dsh-detection/, dsh-reset/) be compared with its alerts afterwards.
+            record_directory = stack.stack.artifact_dir / "detection" / "record"
+            for identity in sorted(expected):
+                # Streamed and projected frame by frame: a generation's export is never held in memory.
+                save_environment_record(record_directory, identity[0], identity[1],
+                                        ExportStream(admin, identity[0], generation=identity[1]))
+            save_run_summary(
+                record_directory,
+                {identity: alerts_for(detection, flow.campaign_id, *identity) for identity in expected},
+                [{key: row.get(key) for key in ("assignment_id", "team_id", "generation", "ordinal", "active")} for row in rows()])
+
+        except BaseException as error:  # noqa: BLE001 - recorded, not asserted
+            evidence.data["run_record_failed"] = f"{type(error).__name__}: {error}"
         flow.archive()
         flow.wait_cleanup(timeout=900)
         cleanup = stack.cleanup_assertions().verify(flow.campaign_id)
@@ -240,8 +260,9 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
             assert row["cleanup_state"] == "complete"
             for aid, generation in expected:
                 if aid == row["assignment_id"]:
-                    exported, checkpoint = export_snapshot(admin, aid, generation=generation)
-                    assert exported and checkpoint["complete"]
+                    stream = ExportStream(admin, aid, generation=generation)
+                    exported = sum(1 for _ in stream)  # counted, never held: a generation is tens of megabytes
+                    assert exported and stream.checkpoint["complete"]
                     assert alerts_for(detection, flow.campaign_id, aid, generation)
         evidence.passed("archive_retains_evidence_and_releases_workers")
         archived = source_rows()

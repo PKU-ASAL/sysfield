@@ -90,6 +90,50 @@ def export_status(
     return response.status
 
 
+class ExportStream:
+    """Drain one snapshot chunk by chunk, yielding event frames without keeping them.
+
+    Same protocol checks as ``export_snapshot``. A real run exports tens of millions of bytes per
+    generation; holding every parsed frame at once exhausted a 31 GiB host (an OOM kill of the test
+    process at 9 GiB resident), so callers that only need to count or project events use this.
+    ``checkpoint`` and ``count`` are available once the stream has been drained.
+    """
+
+    def __init__(self, client: APIClient, assignment_id: str, generation: int = 0, *, budget: int = PAGE_BUDGET):
+        self.client, self.assignment_id, self.generation, self.budget = client, assignment_id, generation, budget
+        self.checkpoint = None
+        self.count = 0
+
+    def __iter__(self):
+        cursor = ""
+        snapshot = None
+        positions: set[tuple[int, int]] = set()
+        for _ in range(self.budget):
+            batch, checkpoint = read_chunk(
+                self.client, self.assignment_id, cursor=cursor, generation=self.generation
+            )
+            if snapshot is None:
+                snapshot = checkpoint["snapshot"]
+            assert checkpoint["snapshot"] == snapshot, (
+                "export snapshot changed while following cursors"
+            )
+            for frame in batch:
+                position = (frame["sequence"], frame["offset"])
+                assert position not in positions, "export repeated an event position"
+                positions.add(position)
+            self.count += len(batch)
+            yield from batch
+            if checkpoint["complete"]:
+                self.checkpoint = checkpoint
+                return
+            next_cursor = checkpoint.get("next_cursor")
+            assert batch and next_cursor and next_cursor != cursor, (
+                "incomplete export made no progress"
+            )
+            cursor = next_cursor
+        raise AssertionError("export exceeded the bounded snapshot page budget")
+
+
 def export_snapshot(
     client: APIClient,
     assignment_id: str,
@@ -98,32 +142,9 @@ def export_snapshot(
     budget: int = PAGE_BUDGET,
 ):
     """Drain the bounded protocol from the first chunk and return every event."""
-    cursor = ""
-    snapshot = None
-    events: list[dict] = []
-    positions: set[tuple[int, int]] = set()
-    for _ in range(budget):
-        batch, checkpoint = read_chunk(
-            client, assignment_id, cursor=cursor, generation=generation
-        )
-        if snapshot is None:
-            snapshot = checkpoint["snapshot"]
-        assert checkpoint["snapshot"] == snapshot, (
-            "export snapshot changed while following cursors"
-        )
-        for frame in batch:
-            position = (frame["sequence"], frame["offset"])
-            assert position not in positions, "export repeated an event position"
-            positions.add(position)
-        events.extend(batch)
-        if checkpoint["complete"]:
-            return events, checkpoint
-        next_cursor = checkpoint.get("next_cursor")
-        assert batch and next_cursor and next_cursor != cursor, (
-            "incomplete export made no progress"
-        )
-        cursor = next_cursor
-    raise AssertionError("export exceeded the bounded snapshot page budget")
+    stream = ExportStream(client, assignment_id, generation, budget=budget)
+    events = list(stream)
+    return events, stream.checkpoint
 
 
 def drain_with_cursor(
