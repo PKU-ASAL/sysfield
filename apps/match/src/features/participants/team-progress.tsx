@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Tabs } from "@base-ui/react/tabs";
 import { Check, ChevronDown, Copy, TriangleAlert } from "lucide-react";
 import { useCampaign } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
-import { ResourceState } from "../../components/page";
+import { Choice, ResourceState } from "../../components/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -59,6 +60,41 @@ type Team = {
   matches: Match[];
 };
 type ProgressPage = { snapshot_at: string; teams: Team[]; next?: string };
+function ProgressSummary({
+  teams,
+  scenarios,
+}: {
+  teams: Team[];
+  scenarios: number;
+}) {
+  const environments = new Map<string, Lane>();
+  for (const team of teams)
+    for (const match of team.matches)
+      for (const lane of match.lanes)
+        environments.set(lane.assignment_id, lane);
+  const checkpoints = [...environments.values()].reduce(
+    (sum, lane) => ({
+      solved: sum.solved + lane.solved,
+      total: sum.total + lane.total,
+    }),
+    { solved: 0, total: 0 },
+  );
+  return (
+    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4">
+      {[
+        ["本页队伍", teams.length],
+        ["比赛赛题", scenarios],
+        ["本页环境", environments.size],
+        ["本页已完成检查点", `${checkpoints.solved} / ${checkpoints.total}`],
+      ].map(([label, value]) => (
+        <div key={label} className="bg-card px-4 py-2">
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="text-xl font-semibold tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 type Submission = {
   id: string;
   occurred_at: string;
@@ -182,6 +218,8 @@ export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
   const { campaign } = useCampaign();
   const [input, setInput] = useState(initialTeam);
   const [search, setSearch] = useState(initialTeam);
+  const [mode, setMode] = useState(initialTeam ? "table" : "matrix");
+  const [pageSize, setPageSize] = useState(10);
   const [cursors, setCursors] = useState<string[]>([""]);
   const after = cursors[cursors.length - 1] ?? "";
   const [expanded, setExpanded] = useState<string | undefined>(
@@ -201,7 +239,7 @@ export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
     document.addEventListener("visibilitychange", change);
     return () => document.removeEventListener("visibilitychange", change);
   }, []);
-  const query = `after=${encodeURIComponent(after)}&search=${encodeURIComponent(search)}&limit=25`;
+  const query = `after=${encodeURIComponent(after)}&search=${encodeURIComponent(search)}&limit=${pageSize}`;
   const path = `/v1/campaigns/${encodeURIComponent(campaign.id)}/team-progress?${query}`;
   const resource = useResource(
     `team-progress:${campaign.id}:${query}`,
@@ -214,8 +252,29 @@ export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
     .find((l) => l.assignment_id === goalRef?.assignment);
   const goal = goalLane?.goals.find((g) => g.number === goalRef?.number);
   return (
-    <div className="space-y-4">
+    <Tabs.Root
+      value={mode}
+      onValueChange={(value) => setMode(String(value))}
+      className="min-w-0 space-y-3"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs.List
+          aria-label="进度显示方式"
+          className="flex rounded-lg bg-muted p-1"
+        >
+          {[
+            ["matrix", "矩阵"],
+            ["table", "表格"],
+          ].map(([value, label]) => (
+            <Tabs.Tab
+              key={value}
+              value={value}
+              className="rounded-md px-3 py-1 text-sm data-active:bg-background data-active:shadow-sm"
+            >
+              {label}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
         <form
           className="flex flex-wrap gap-2"
           onSubmit={(e) => {
@@ -248,129 +307,198 @@ export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
           </a>
         </div>
       </div>
-      <p className="text-sm text-muted-foreground">
-        每 15
-        秒刷新；隐藏页面暂停轮询。检查点表示计分目标，环境状态取持久快照，实时资源请进入环境详情。蓝席和观察者展示对应红席进度。
-      </p>
+      <details className="text-xs text-muted-foreground">
+        <summary className="w-fit cursor-pointer">
+          数据说明 · 每 15 秒刷新
+        </summary>
+        <p className="mt-1">
+          每 15
+          秒刷新；隐藏页面暂停轮询。检查点表示计分目标，环境状态取持久快照，实时资源请进入环境详情。蓝席和观察者展示对应红席进度。
+        </p>
+      </details>
       <ResourceState resource={resource}>
         {resource.data && (
           <>
             <p className="text-xs text-muted-foreground">
               快照：{new Date(resource.data.snapshot_at).toLocaleString()}
             </p>
-            {resource.data.teams.length === 0 ? (
-              <p role="status">暂无符合条件的队伍</p>
-            ) : (
-              <div className="overflow-x-auto rounded-md border">
-                <Table aria-label="队伍赛题进度">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="sticky left-0 z-10 min-w-48 bg-background">
-                        队伍
-                      </TableHead>
-                      {campaign.scenarios.map((sc) => (
-                        <TableHead className="min-w-36" key={sc.revision_id}>
-                          {sc.display_name || sc.revision_id}
+            <Tabs.Panel value={mode}>
+              <div className="mb-3">
+                <ProgressSummary
+                  teams={resource.data.teams}
+                  scenarios={campaign.scenarios.length}
+                />
+              </div>
+              {resource.data.teams.length === 0 ? (
+                <p role="status">暂无符合条件的队伍</p>
+              ) : (
+                <div className="overflow-x-auto rounded-md border">
+                  <Table
+                    aria-label={
+                      mode === "matrix" ? "检查点矩阵" : "队伍赛题进度"
+                    }
+                    containerClassName="max-h-[60vh] overflow-auto"
+                    className="[&_td]:py-1"
+                  >
+                    <TableHeader className="sticky top-0 z-20 bg-muted">
+                      <TableRow>
+                        <TableHead className="sticky left-0 z-10 min-w-48 bg-background">
+                          队伍
                         </TableHead>
-                      ))}
-                      <TableHead>记录</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {resource.data.teams.map((team) => (
-                      <TableRow key={team.id}>
-                        <TableCell className="sticky left-0 bg-background">
-                          <Button
-                            variant="ghost"
-                            onClick={() =>
-                              setExpanded(
-                                expanded === team.id ? undefined : team.id,
-                              )
-                            }
-                            aria-label={`展开 ${team.name || team.id}`}
-                            aria-expanded={expanded === team.id}
-                          >
-                            <ChevronDown
-                              className={
-                                expanded === team.id ? "rotate-180" : ""
-                              }
-                            />
-                            {team.name || team.id}
-                          </Button>
-                          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <span className="font-mono">{team.id}</span>
+                        {campaign.scenarios.map((sc) => (
+                          <TableHead className="min-w-36" key={sc.revision_id}>
+                            {sc.display_name || sc.revision_id}
+                          </TableHead>
+                        ))}
+                        <TableHead>记录</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {resource.data.teams.map((team) => (
+                        <TableRow key={team.id}>
+                          <TableCell className="sticky left-0 bg-background">
                             <Button
                               variant="ghost"
-                              size="icon-sm"
-                              aria-label={`复制 ${team.id}`}
                               onClick={() =>
-                                void navigator.clipboard.writeText(team.id)
+                                setExpanded(
+                                  expanded === team.id ? undefined : team.id,
+                                )
                               }
+                              aria-label={`展开 ${team.name || team.id}`}
+                              aria-expanded={expanded === team.id}
                             >
-                              <Copy />
+                              <ChevronDown
+                                className={
+                                  expanded === team.id ? "rotate-180" : ""
+                                }
+                              />
+                              {team.name || team.id}
                             </Button>
-                          </div>
-                          <span className="text-xs text-muted-foreground">
-                            {team.activated ? "已激活" : "待激活"}
-                            {team.matches.length === 0
-                              ? " · 等待配对/分配"
-                              : ""}
-                          </span>
-                        </TableCell>
-                        {campaign.scenarios.map((sc) => {
-                          const lanes = team.matches.flatMap((m) =>
-                            m.lanes
-                              .filter((l) => l.revision_id === sc.revision_id)
-                              .map((l) => ({ lane: l, match: m })),
-                          );
-                          return (
-                            <TableCell key={sc.revision_id}>
-                              {lanes.length === 0 ? (
-                                <span className="text-muted-foreground">
-                                  未分配
-                                </span>
-                              ) : (
-                                lanes.map(({ lane, match }) => (
-                                  <div
-                                    key={match.id}
-                                    className="space-y-1 py-1"
-                                  >
-                                    <span className="font-medium">
-                                      {lane.solved}/{lane.total}
-                                    </span>
-                                    <span className="ml-2 text-xs text-muted-foreground">
-                                      {roles[match.role]}
-                                    </span>
-                                    <p className="text-xs text-muted-foreground">
-                                      {laneState(lane)}
-                                    </p>
-                                    {lane.foreign_submissions > 0 && (
-                                      <span className="inline-flex items-center gap-1 text-xs text-destructive">
-                                        <TriangleAlert size={12} />
-                                        {lane.foreign_submissions} 次异常
-                                      </span>
-                                    )}
-                                  </div>
-                                ))
-                              )}
-                            </TableCell>
-                          );
-                        })}
-                        <TableCell>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setAuditTeam(team)}
-                          >
-                            提交记录
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
+                            <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                              <span className="font-mono">{team.id}</span>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`复制 ${team.id}`}
+                                onClick={() =>
+                                  void navigator.clipboard.writeText(team.id)
+                                }
+                              >
+                                <Copy />
+                              </Button>
+                            </div>
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              {team.activated ? "已激活" : "待激活"}
+                              {team.matches.length === 0
+                                ? " · 等待配对/分配"
+                                : ""}
+                            </span>
+                          </TableCell>
+                          {campaign.scenarios.map((sc) => {
+                            const lanes = team.matches.flatMap((m) =>
+                              m.lanes
+                                .filter((l) => l.revision_id === sc.revision_id)
+                                .map((l) => ({ lane: l, match: m })),
+                            );
+                            return (
+                              <TableCell key={sc.revision_id}>
+                                {lanes.length === 0 ? (
+                                  <span className="text-muted-foreground">
+                                    未分配
+                                  </span>
+                                ) : (
+                                  lanes.map(({ lane, match }) => (
+                                    <div
+                                      key={lane.assignment_id}
+                                      className="flex items-center gap-1 py-0.5"
+                                    >
+                                      {mode === "matrix" ? (
+                                        <>
+                                          {lane.goals.length === 0 && (
+                                            <span className="text-xs text-muted-foreground">
+                                              无检查点
+                                            </span>
+                                          )}
+                                          {lane.goals.map((goal) => {
+                                            const label = `${team.name || team.id} · ${roles[match.role]} ${match.red_name} · ${lane.name} · 检查点 ${goal.number} · ${goal.solved ? "已完成" : "未完成"}`;
+                                            return (
+                                              <button
+                                                key={goal.number}
+                                                type="button"
+                                                title={label}
+                                                aria-label={label}
+                                                onClick={() =>
+                                                  setGoalRef({
+                                                    team: team.id,
+                                                    assignment:
+                                                      lane.assignment_id,
+                                                    number: goal.number,
+                                                  })
+                                                }
+                                                className={`inline-flex h-6 min-w-6 items-center justify-center rounded-sm border px-1 text-xs tabular-nums focus-visible:outline-ring ${goal.solved ? "border-ok/40 bg-ok/15 text-ok" : "bg-muted text-muted-foreground"}`}
+                                              >
+                                                {goal.solved && (
+                                                  <Check size={12} />
+                                                )}{" "}
+                                                {goal.number}
+                                              </button>
+                                            );
+                                          })}
+                                          {(match.role !== "red" ||
+                                            lanes.length > 1) && (
+                                            <span className="text-xs text-muted-foreground">
+                                              {roles[match.role]} ·{" "}
+                                              {match.red_name} · {match.id}
+                                            </span>
+                                          )}
+                                        </>
+                                      ) : (
+                                        <>
+                                          <span className="font-medium">
+                                            {lane.solved}/{lane.total}
+                                          </span>
+                                          <span className="ml-2 text-xs text-muted-foreground">
+                                            {roles[match.role]}
+                                          </span>
+                                          <span className="text-xs text-muted-foreground">
+                                            {laneState(lane)}
+                                          </span>
+                                        </>
+                                      )}
+                                      {lane.foreign_submissions > 0 && (
+                                        <span className="inline-flex items-center gap-1 text-xs text-destructive">
+                                          <TriangleAlert size={12} />
+                                          {lane.foreign_submissions} 次异常
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))
+                                )}
+                              </TableCell>
+                            );
+                          })}
+                          <TableCell>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setAuditTeam(team)}
+                            >
+                              提交记录
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+              {mode === "matrix" && resource.data.teams.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  <Check size={14} className="inline text-ok" /> 已完成 ·
+                  数字为检查点编号，选择可查看详情。
+                </p>
+              )}
+            </Tabs.Panel>
             {resource.data.teams
               .filter((t) => t.id === expanded)
               .map((team) => (
@@ -468,7 +596,27 @@ export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
                   )}
                 </section>
               ))}
-            <div className="flex gap-2">
+            <nav
+              aria-label="队伍分页"
+              className="flex flex-wrap items-center gap-2 text-sm"
+            >
+              <span className="mr-auto text-muted-foreground">
+                第 {cursors.length} 页 · 本页 {resource.data.teams.length} 队
+              </span>
+              <span>每页</span>
+              <Choice
+                label="每页记录数"
+                value={String(pageSize)}
+                options={[10, 25, 50].map((size) => ({
+                  value: String(size),
+                  label: `${size} 队`,
+                }))}
+                onChange={(value) => {
+                  setPageSize(Number(value));
+                  setCursors([""]);
+                  setExpanded(undefined);
+                }}
+              />
               <Button
                 variant="outline"
                 disabled={cursors.length === 1}
@@ -489,7 +637,7 @@ export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
               >
                 下一页队伍
               </Button>
-            </div>
+            </nav>
           </>
         )}
       </ResourceState>
@@ -511,7 +659,9 @@ export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
               <p>
                 {goal.solved ? "已完成" : "未完成"} · {goal.points} 分
               </p>
-              <p>当前环境 G{goalLane.generation}</p>
+              <p>
+                当前环境 G{goalLane.generation} · {laneState(goalLane)}
+              </p>
               {goal.solved && (
                 <p>
                   完成于{" "}
@@ -554,6 +704,6 @@ export function TeamProgress({ initialTeam = "" }: { initialTeam?: string }) {
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs.Root>
   );
 }
