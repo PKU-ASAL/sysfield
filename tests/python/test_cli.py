@@ -260,6 +260,56 @@ def test_sysbox_bootstrap_prepares_identity_before_starting_stack(monkeypatch, t
     ]
 
 
+def _worker_up_events(monkeypatch, tmp_path, fail_at=None):
+    from types import SimpleNamespace
+
+    module = _load_cli()
+    ctx = SimpleNamespace(project='demo', env_file=(tmp_path / 'worker.env').resolve())
+    events = []
+    monkeypatch.setattr(module, 'resolve_instance', lambda **kwargs: ctx)
+    monkeypatch.setattr(module, '_sysbox_image', lambda instance: 'sysbox:v1')
+    monkeypatch.setattr(module, '_ensure_sysbox_image', lambda image, *, pull: events.append(('image', image, pull)))
+
+    def step(args, action):
+        events.append(('sysbox', action))
+        if fail_at == (action, events.count(('sysbox', action))):
+            raise RuntimeError(f'{action} blocked')
+    monkeypatch.setattr(module, '_run_sysbox_step', step)
+    monkeypatch.setattr(module.compose, 'preflight', lambda instance, *, services: events.append(('preflight', services)))
+    monkeypatch.setattr(module.compose, 'run', lambda instance, *command: events.append(('compose', command)))
+    monkeypatch.setattr(sys, 'argv', ['sysfield', 'worker', 'up', '--env-file', str(ctx.env_file), '--no-pull'])
+    return module, events
+
+
+def test_worker_up_runs_the_guides_five_steps_in_order_and_checks_first(monkeypatch, tmp_path):
+    module, events = _worker_up_events(monkeypatch, tmp_path)
+    module.main()
+    assert events == [
+        ('image', 'sysbox:v1', False),
+        ('sysbox', 'check'),
+        ('sysbox', 'prepare'),
+        ('preflight', ('sysbox-postgres', 'sysbox-api')),
+        ('compose', ('up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '120', 'sysbox-postgres', 'sysbox-api')),
+        ('sysbox', 'enroll'),
+        ('sysbox', 'check'),
+        ('compose', ('up', '-d')),
+    ]
+
+
+def test_worker_up_stops_on_a_conflicting_host_before_writing_or_starting_anything(monkeypatch, tmp_path):
+    module, events = _worker_up_events(monkeypatch, tmp_path, fail_at=('check', 1))
+    with pytest.raises(RuntimeError, match='check blocked'):
+        module.main()
+    assert events == [('image', 'sysbox:v1', False), ('sysbox', 'check')]
+
+
+def test_worker_up_does_not_start_the_other_services_when_enrollment_fails(monkeypatch, tmp_path):
+    module, events = _worker_up_events(monkeypatch, tmp_path, fail_at=('enroll', 1))
+    with pytest.raises(RuntimeError):
+        module.main()
+    assert ('compose', ('up', '-d')) not in events
+
+
 def test_create_e2e_service_writes_restricted_token_file(monkeypatch, tmp_path, capsys):
     spec = importlib.util.spec_from_file_location('sysfield_cli', ROOT / 'scripts/sysfield.py')
     module = importlib.util.module_from_spec(spec)

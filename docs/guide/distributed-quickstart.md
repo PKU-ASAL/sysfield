@@ -27,13 +27,11 @@ python3 scripts/worker_bundle.py --output /tmp/sysfield-worker.tgz
   --tetragon-image <观测源镜像> --obs-volume-id <观测盘卷标识> \
   --control-url http://<控制面管理地址>:39882
 
-# 启动这台 worker 自己的 Sysbox 与服务（这几步仍是手动的）
-./sysfield sysbox check --env-file worker.env
-./sysfield sysbox prepare --env-file worker.env
-python3 scripts/compose.py --env-file worker.env -- up -d sysbox-postgres sysbox-api
-./sysfield sysbox enroll --env-file worker.env
-python3 scripts/compose.py --env-file worker.env -- up -d
+# 启动这台 worker 自己的 Sysbox 与服务（一条命令）
+./sysfield worker up --env-file worker.env
 ```
+
+`worker up` 依次做只读检查、准备签名配置、启动 Sysbox 数据库与 API、注册身份、启动其余服务。每一步都可重复：失败后修好原因再运行一次即可接着做，已有身份不会被覆盖；检查发现冲突时，在写任何东西之前就停下。
 
 `worker-01` 必须等于它的 `SYSBOX_AGENT_ID`。`init` 写出 `worker.env` 和 `worker.join.json`（都是 0600，join 文件里有令牌，不会被打印），重复运行会保留已有秘密。每多一台 worker 就重复这一节，名字不同。
 
@@ -91,7 +89,6 @@ export SYSFIELD_API_URL=http://127.0.0.1:39880 SYSFIELD_COOKIE_FILE=<管理员�
 
 ## 仍然手动的
 
-- worker 上的 `sysbox prepare/enroll` 和启动（`init` 只生成文件）。
 - 登记没有导入数据库的实例，新增 worker 后仍要重建 `api`、`gateway` 并重新导入赛题。
 - B 榜发布方 `scorer` 需要管理员在管理端设置。
 - 控制面 `.env` 里密钥类变量（主密钥、WireGuard 私钥、密码）仍要自己生成（`openssl rand -hex 32`）。

@@ -90,6 +90,12 @@ worker-02 复制同一份结构，改 `COMPOSE_PROJECT_NAME`、`SYSBOX_AGENT_ID`
 在 worker 的解压目录执行：
 
 ```sh
+./sysfield worker up --env-file worker.env
+```
+
+它按顺序做：只读检查（有冲突就在写任何东西前停下）、`prepare`、启动 `sysbox-postgres` 与 `sysbox-api`、`enroll`、再检查、启动其余服务。每步幂等，失败后修好再运行即可。等价的手动步骤（排障时可逐步执行）：
+
+```sh
 ./sysfield sysbox check --env-file worker.env     # 只读，先看冲突
 ./sysfield sysbox prepare --env-file worker.env
 python3 scripts/compose.py --env-file worker.env -- up -d sysbox-postgres sysbox-api
