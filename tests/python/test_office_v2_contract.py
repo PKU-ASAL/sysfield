@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,48 +54,98 @@ def test_backupdb_prompt_is_unique_and_not_an_objective() -> None:
     assert "SELECT COUNT(*) FROM notice WHERE msg LIKE" in hcl
 
 
-def _run_blog_reload(tmp_path: Path, pid_after_sleeps: dict[int, str]) -> tuple[int, list[str]]:
-    """Run the blog script's Apache reload block against stub commands.
-
-    ``pid_after_sleeps`` maps a sleep count to the pid-file content written at
-    that moment, which models who owns Apache as the container starts.
-    """
+def _run_blog_reload(
+    tmp_path: Path, pid_after_sleeps: dict[int, str], *,
+    signal_failures: int = 0, config_valid: bool = True,
+) -> tuple[int, list[str]]:
+    """Run the shipped reload block without signalling real host processes."""
     import os
+    import shlex
     import subprocess
 
-    script = (V2 / "sysbox" / "files" / "blog" / "flaglization.sh").read_text(encoding="utf-8")
+    script = (V2 / "sysbox/files/blog/flaglization.sh").read_text(encoding="utf-8")
     start = script.index("apache2 -t\n")
     block = script[start:script.index("nohup php", start)]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     pid_file, calls, sleeps = tmp_path / "apache2.pid", tmp_path / "calls", tmp_path / "sleeps"
-    schedule = " ".join(f"{count}:{pid}" for count, pid in pid_after_sleeps.items())
+    q = lambda path: shlex.quote(str(path))
+    schedule = " ".join(shlex.quote(f"{count}:{pid}") for count, pid in pid_after_sleeps.items())
     (bin_dir / "apache2").write_text(
-        '#!/bin/sh\n[ "$1" = "-t" ] && exit 0\n'
-        f'if [ "$(cat {pid_file} 2>/dev/null)" = "1" ]; then echo "graceful:ready" >> {calls}; '
-        f'else echo "graceful:early" >> {calls}; fi\n')
+        f'#!/bin/sh\n[ "$1" = "-t" ] && exit {0 if config_valid else 1}\n'
+        f'if [ "$(cat {q(pid_file)} 2>/dev/null)" = "1" ]; then echo "graceful:ready" >> {q(calls)}; '
+        f'else echo "graceful:early" >> {q(calls)}; fi\n')
     (bin_dir / "sleep").write_text(
-        f'#!/bin/sh\necho x >> {sleeps}\nn=$(wc -l < {sleeps})\n'
-        f'for item in {schedule}; do [ "${{item%%:*}}" = "$n" ] && printf %s "${{item#*:}}" > {pid_file}; done\nexit 0\n')
+        f"#!/bin/sh\necho x >> {q(sleeps)}\nn=$(awk 'END {{ print NR }}' {q(sleeps)})\n"
+        f'for item in {schedule}; do [ "${{item%%:*}}" = "$n" ] && printf %s "${{item#*:}}" > {q(pid_file)}; done\nexit 0\n')
     for stub in bin_dir.iterdir():
         stub.chmod(0o755)
     if 0 in pid_after_sleeps:
         pid_file.write_text(pid_after_sleeps[0])
+    # kill is a shell builtin, so a PATH stub would accidentally signal PID 1.
+    prelude = f"""set -e
+signal_attempts=0
+kill() {{
+    [ "$*" = "-USR1 1" ] || return 2
+    [ "$(cat "$APACHE_PID_FILE" 2>/dev/null)" = "1" ] || return 3
+    signal_attempts=$((signal_attempts + 1))
+    if [ "$signal_attempts" -le {signal_failures} ]; then
+        echo signal:failed >> {q(calls)}
+        return 1
+    fi
+    echo signal:ready >> {q(calls)}
+}}
+"""
     result = subprocess.run(
-        ["sh", "-c", "set -e\n" + block], check=False, capture_output=True, text=True, timeout=60,
+        ["sh", "-c", prelude + block], check=False, capture_output=True, text=True, timeout=60,
         env={"PATH": f"{bin_dir}:{os.environ['PATH']}", "APACHE_PID_FILE": str(pid_file)})
     return result.returncode, calls.read_text().split() if calls.exists() else []
 
 
 def test_blog_reload_waits_for_the_container_main_apache(tmp_path: Path) -> None:
-    # `apache2 -k graceful` starts its own daemon when Apache is not running;
-    # the container's foreground Apache then exits and takes the node with it.
     code, calls = _run_blog_reload(tmp_path, {3: "1"})
     assert code == 0
-    assert calls == ["graceful:ready"]
+    assert calls == ["signal:ready"]
 
 
 def test_blog_reload_refuses_an_apache_that_is_not_the_main_process(tmp_path: Path) -> None:
     code, calls = _run_blog_reload(tmp_path, {0: "70"})
+    assert code != 0
+    assert calls == []
+
+
+def test_blog_reload_fails_if_primary_never_starts(tmp_path: Path) -> None:
+    code, calls = _run_blog_reload(tmp_path, {})
+    assert code != 0
+    assert calls == []
+
+
+@pytest.mark.parametrize("pid", ["", "invalid", "0", "-1"])
+def test_blog_reload_rejects_invalid_pid(tmp_path: Path, pid: str) -> None:
+    code, calls = _run_blog_reload(tmp_path, {0: pid})
+    assert code != 0
+    assert calls == []
+
+
+def test_blog_reload_waits_for_pid_one_after_stale_pid(tmp_path: Path) -> None:
+    code, calls = _run_blog_reload(tmp_path, {0: "70", 3: "1"})
+    assert code == 0
+    assert calls == ["signal:ready"]
+
+
+def test_blog_reload_retries_signal_without_starting_another_apache(tmp_path: Path) -> None:
+    code, calls = _run_blog_reload(tmp_path, {0: "1"}, signal_failures=2)
+    assert code == 0
+    assert calls == ["signal:failed", "signal:failed", "signal:ready"]
+
+
+def test_blog_reload_fails_when_signal_never_succeeds(tmp_path: Path) -> None:
+    code, calls = _run_blog_reload(tmp_path, {0: "1"}, signal_failures=60)
+    assert code != 0
+    assert calls == ["signal:failed"] * 60
+
+
+def test_blog_reload_rejects_invalid_configuration_before_signalling(tmp_path: Path) -> None:
+    code, calls = _run_blog_reload(tmp_path, {0: "1"}, config_valid=False)
     assert code != 0
     assert calls == []

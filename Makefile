@@ -337,9 +337,11 @@ e2e-office-intranet: ## L3 办公内网赛题验收：全链 walkthrough、六 f
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet.py -v
 
-e2e-office-intranet-v2: ## L3 办公内网 v2：七 flag 全链、逐项 2100 分与蜜罐拒绝
+e2e-office-intranet-v2: ## L5 Office：启动、七 flag、规范观测与归档清理（需专用观测盘）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet_v2.py -v
+	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to a verified observation image' >&2; exit 2; }
+	@test -n "$(E2E_OBSERVATION_STORAGE_ROOT)" || { echo 'Set E2E_OBSERVATION_STORAGE_ROOT to an isolated dedicated-disk directory' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_OBSERVATION_STORAGE_ROOT="$(E2E_OBSERVATION_STORAGE_ROOT)" $(PYTHON) -m pytest tests/e2e/cases/single_host/test_office_intranet_v2.py -v
 
 e2e-office-intranet-v2-reset: ## 办公内网 v2：七 flag 全量轮换、旧值失效且不重复计分
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }

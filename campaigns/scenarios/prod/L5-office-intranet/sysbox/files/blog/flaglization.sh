@@ -42,7 +42,8 @@ done
 [ "$ready" -eq 1 ]
 reloaded=0
 for i in $(seq 1 60); do
-  if apache2 -k graceful; then
+  # Signal the proven image main process; never start a second Apache daemon.
+  if kill -USR1 1; then
     reloaded=1
     break
   fi
