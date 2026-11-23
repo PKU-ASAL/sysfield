@@ -99,7 +99,8 @@ class ElasticStack(MultiHostStack):
         for line in listing.splitlines():
             parts = line.split("\t")
             if len(parts) >= 3 and parts[0]:
-                table[parts[0]] = {"state": parts[1], "capacity": parts[2], "line": line}
+                table[parts[0]] = {"state": parts[1], "capacity": parts[2], "line": line,
+                                   "observation": "observation=true" in line}
         return table
 
     def container_started_at(self, service: str) -> str:
