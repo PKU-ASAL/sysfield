@@ -43,13 +43,19 @@ type ingest struct {
 }
 
 func newIngest(workers []observationlink.Worker, references referenceWriter, lokiURL string, client *http.Client) http.Handler {
+	return newIngestIdentified(observationlink.Identify(workers), references, lokiURL, client)
+}
+
+// newIngestIdentified takes the function that recognises a worker's token, so the set of workers can change
+// while the gateway runs.
+func newIngestIdentified(identify func(string) (string, bool), references referenceWriter, lokiURL string, client *http.Client) http.Handler {
 	if client == nil {
 		client = &http.Client{}
 	}
 	copied := *client
 	copied.Timeout = 30 * time.Second
 	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	h := &ingest{identify: observationlink.Identify(workers), references: references,
+	h := &ingest{identify: identify, references: references,
 		lokiURL: strings.TrimRight(lokiURL, "/"), client: &copied, mux: http.NewServeMux()}
 	h.mux.HandleFunc("POST "+ingestPrefix+"/v1/observations/references", h.reference)
 	h.mux.HandleFunc("POST "+ingestPrefix+"/loki/api/v1/push", h.push)

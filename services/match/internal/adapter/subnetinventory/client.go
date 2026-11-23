@@ -11,10 +11,12 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"sync"
 	"time"
 )
 
 type Client struct {
+	mu      sync.RWMutex // guards sources, which Replace swaps
 	sources []string
 	http    *http.Client
 }
@@ -43,6 +45,18 @@ func New(raw string) (*Client, error) {
 	return &Client{sources: sources, http: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
+// Replace swaps the sources for the ones raw lists (same rules as New). On error the current sources stay.
+func (c *Client) Replace(raw string) error {
+	next, err := New(raw)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.sources = next.sources
+	c.mu.Unlock()
+	return nil
+}
+
 func ExcludedIndexes(ctx context.Context) ([]int, error) {
 	c, _ := New("")
 	return c.ExcludedIndexes(ctx)
@@ -52,7 +66,10 @@ func (c *Client) ExcludedIndexes(ctx context.Context) ([]int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var subnets []string
-	for i, source := range c.sources {
+	c.mu.RLock()
+	sources := c.sources
+	c.mu.RUnlock()
+	for i, source := range sources {
 		current, err := c.read(ctx, source)
 		if err != nil {
 			return nil, fmt.Errorf("Docker network inventory source %d: %w", i, err)

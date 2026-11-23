@@ -1,5 +1,16 @@
 # 重要变化
 
+## 未发布：worker 登记可以放进数据库，cordon 与容量对运行中的服务即时生效（迁移 042）
+
+影响 `services/match`（`api`、`gateway`）、`./sysfield worker`。**新增迁移 042，不改历史迁移。兼容：不导入就完全不变。**
+
+- 新表 `workers`（状态 `pending/active/cordoned/retired`、容量、端点、加密的令牌、操作者与原因、版本）和一个随任何变化递增的 epoch；数据库禁止删除、改名，`retired` 终态不可逆。
+- 令牌用 AES-256-GCM 加密存库，密钥由 `SYSFIELD_MASTER_KEY` 派生，worker 名作为附加认证数据。读不开时启动失败，不退回旧变量。
+- `api` 与 `gateway` 在数据库有 worker 时以它为唯一来源，并每 5 秒按 epoch 重载：Sysbox Fleet、接入网关映射、子网库存、gateway 的观测读端与推送识别都来自同一份快照；新增的 worker 先探测，失败则整体保持旧状态。数据库为空或还没有表时仍用四个环境变量，启动顺序保持“先拒绝不兼容的运行时，再迁移数据库”。
+- 一次性命令 `sysfield-match worker-registry import|list|cordon|uncordon|capacity`（需要已批准管理员；改动必须带原因，与操作者一起保存；不打印令牌）。`./sysfield worker import` 在 api 镜像里运行 `import`，其后 `cordon/uncordon/capacity/list` 改动数据库而不是文件；`doctor` 认得数据库模式。
+- 验证：核心单元测试；PostgreSQL 集成测试（加密、不能换主密钥、密文不能搬到别的 worker、epoch、状态机与数据库层禁令、导入只做一次且不合并）；重载与启动来源的单元测试；`go test -race` 覆盖 Fleet 与网关映射的并发替换；关键行为各做过变异检查；渲染出的设置被三个真实解析器接受。
+- 尚未做：数据库模式下新增 worker（探测、`pending`、赛题回填）与退役；真实栈验证（按约定最后统一跑）。**迁移 042 不应在 1120 联测关闭前上生产。**
+
 ## 未发布：管理员重置时可指定新一代放到哪台 worker（迁移 041）
 
 影响 `services/match`（重置、放置、OpenAPI）。**新增迁移 041，不改历史迁移；兼容：不带 `placement` 的请求行为完全不变。**

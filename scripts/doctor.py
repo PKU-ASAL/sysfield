@@ -260,10 +260,16 @@ def run(ctx, *, out=print, get=None, container_lines=None, docker_root=None, pro
     results.append(check_disk('data directory', ctx.data_root, usage))
     results.append(check_disk('docker storage', Path(docker_root or '/var/lib/docker'), usage))
     if ctx.role != 'worker':
+        if (ctx.data_root / 'workers.backend').exists():
+            stale = worker_registry.defined_outside_block(text)
+            results.append(ok('worker registry', 'in the database (`sysfield worker list --admin …`); changes apply to the running services') if not stale else
+                           warn('worker registry', f'in the database, but {", ".join(sorted(set(stale)))} is still set in the environment file and is ignored; remove it'))
+            results.append(warn('worker reachability', 'not probed from here: the tokens are only in the database; `worker-registry list` shows state'))
         registry_path = ctx.data_root / 'workers.json'
-        results += check_registry_source(text, registry_path)
-        registry = worker_registry.load(registry_path) if registry_path.exists() else None
-        if registry is None and any(k in values for k in worker_registry.VARIABLES):
+        in_db = (ctx.data_root / 'workers.backend').exists()
+        results += [] if in_db else check_registry_source(text, registry_path)
+        registry = None if in_db else (worker_registry.load(registry_path) if registry_path.exists() else None)
+        if registry is None and not in_db and any(k in values for k in worker_registry.VARIABLES):
             try:
                 registry = worker_registry.from_variables(worker_registry.parse_env_values(text))
             except (ValueError, KeyError) as error:

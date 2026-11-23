@@ -343,7 +343,8 @@ def main() -> None:
     for action, description in (('add', '登记一台 worker（读 join 文件，先探测可达性）'), ('list', '列出已登记的 worker'),
                                 ('cordon', '不再向该 worker 放新环境'), ('uncordon', '恢复放置'),
                                 ('capacity', '设置该 worker 的环境数上限，0 表示只由 worker 自己准入'),
-                                ('adopt', '把 .env 里手写的四个 worker 变量收进 workers.json')):
+                                ('adopt', '把 .env 里手写的四个 worker 变量收进 workers.json'),
+                ('import', '把四个 worker 变量导入数据库（此后数据库是唯一来源，改动对运行中的服务生效）')):
         item = wk_actions.add_parser(action, help=description)
         item.add_argument('--project')
         item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
@@ -358,6 +359,10 @@ def main() -> None:
             item.add_argument('value', type=int)
         if action == 'adopt':
             item.add_argument('--dry-run', action='store_true')
+        if action in ('import', 'list', 'cordon', 'uncordon', 'capacity'):
+            item.add_argument('--admin', help='已批准的管理员（邮箱或用户 ID）；数据库模式下的改动记在其名下')
+        if action in ('cordon', 'uncordon', 'capacity'):
+            item.add_argument('--reason', help='原因（数据库模式下必填，随改动保存）')
 
 
     det = sub.add_parser('detector', help='每场比赛一套检测与评分服务：up、publish、down、status')

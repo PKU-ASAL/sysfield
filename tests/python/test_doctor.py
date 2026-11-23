@@ -248,3 +248,15 @@ def test_detector_credentials_are_read_through_the_callback(tmp_path):
         return [{"subject": s, "status": "active", "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()} for s in ("detector", "scorer")]
     code, lines = run(ctx, report=lambda d: fresh(), credentials=credentials)
     assert seen == ["cf-1"] and code == 0 and any("platform value" in l for l in lines)
+
+
+def test_a_database_registry_is_reported_and_stale_variables_are_called_out(tmp_path):
+    ctx = instance(tmp_path)
+    (ctx.data_root / "workers.backend").write_text("database\n")
+    code, lines = run(ctx)
+    assert code == 0 and any("in the database" in l for l in levels(lines, "ok"))
+    assert any("not probed" in l for l in levels(lines, "warn"))
+    stale = instance(tmp_path / "s" if (tmp_path / "s").mkdir() is None else tmp_path, extra={"SYSFIELD_GATEWAYS_JSON": "{}"})
+    (stale.data_root / "workers.backend").write_text("database\n")
+    code, lines = run(stale)
+    assert code == 0 and any("is still set" in l for l in levels(lines, "warn"))

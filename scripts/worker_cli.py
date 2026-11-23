@@ -29,7 +29,61 @@ def run_init(args, out=print) -> None:
         ', then bring up sysbox-postgres and sysbox-api, ./sysfield sysbox enroll, then the rest (docs/distributed-runtime.md)')
 
 
+DATABASE_MARKER = 'workers.backend'
+
+
+def database_mode(ctx) -> bool:
+    """True once the registry has been imported into the database (`worker import`); from then on the database is
+    the only source and these commands change it there, live, instead of rewriting files."""
+    try:
+        return (ctx.data_root / DATABASE_MARKER).read_text(encoding='utf-8').strip() == 'database'
+    except OSError:
+        return False
+
+
+def registry_command(ctx, action: str, *extra: str, run=None) -> str:
+    """Run the one-shot `worker-registry` command in the api image, which reads the database directly."""
+    import compose
+    run = run or (lambda *a: compose.run(ctx, *a, capture_output=True).stdout)
+    return run('run', '--rm', '--no-deps', '-T', 'api', 'worker-registry', action, *extra)
+
+
+def run_database(args, ctx, out=print, run=None) -> None:
+    action = args.action
+    if action == 'add':
+        raise ValueError('this instance keeps its workers in the database; adding a worker there is not available yet '
+                         '(it arrives with the next change). Until then add workers before running `worker import`.')
+    if not args.admin:
+        raise ValueError('--admin is required: the change is stored under that administrator')
+    if action in ('cordon', 'uncordon', 'capacity'):
+        if not (args.reason or '').strip():
+            raise ValueError('--reason is required: it is stored with the change')
+        positional = [args.name] + ([str(args.value)] if action == 'capacity' else [])
+        out(registry_command(ctx, action, *positional, '--admin', args.admin, '--reason', args.reason, run=run).strip())
+    elif action == 'list':
+        out(registry_command(ctx, 'list', '--admin', args.admin, run=run).strip())
+    else:
+        raise ValueError(f'{action} is not available once the registry is in the database')
+
+
+def run_import(args, ctx, out=print, run=None) -> None:
+    """Move the registry from the four environment variables into the database. The command runs in the api
+    container, so it reads exactly the variables the control plane starts with, and refuses unless they can be
+    reproduced exactly."""
+    if database_mode(ctx):
+        raise ValueError('the registry is already in the database')
+    out(registry_command(ctx, 'import', '--admin', args.admin, run=run).strip())
+    ctx.data_root.mkdir(parents=True, exist_ok=True)
+    (ctx.data_root / DATABASE_MARKER).write_text('database\n', encoding='utf-8')
+    out('Next: recreate api and gateway once, then delete the four SYSFIELD_*_WORKERS/URLS variables '
+        '(and the managed block) from the environment file. After that, changes apply to the running services.')
+
+
 def run_control(args, ctx, out=print) -> None:
+    if args.action == 'import':
+        return run_import(args, ctx, out)
+    if database_mode(ctx):
+        return run_database(args, ctx, out)
     path = workers_file(args, ctx)
     reg = registry.load(path)
     action = args.action

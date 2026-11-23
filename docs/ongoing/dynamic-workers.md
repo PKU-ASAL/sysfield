@@ -174,6 +174,6 @@ access、Tetragon、观测消费者都是 **worker 自己栈里的容器**，随
 
 ## 9. 实现拆分
 
-1. **表与刷新**：迁移 `workers`、令牌加解密、`api` 与 `gateway` 从表加载并周期刷新、四份清单同版本换入；`cordon`/`uncordon`/`capacity` 即时生效；环境变量作为回退来源，`worker adopt` 改为导入表。
+1. **表与刷新**【已实现，迁移 042；增加 worker 与退役尚未做】：迁移 `workers`、令牌加解密、`api` 与 `gateway` 从表加载并周期刷新、四份清单同版本换入；`cordon`/`uncordon`/`capacity` 即时生效；环境变量作为回退来源，`worker adopt` 改为导入表。
 2. **增加 worker**：探测、`pending`、赛题回填、切 `active`；`worker add` 改为调用一次性子命令。
 3. **退役**：前置条件检查与带残留退役（依赖 [重置时指定目标 worker 与放弃残留](reset-to-worker.md) 的残留确认）。
