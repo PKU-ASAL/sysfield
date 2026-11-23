@@ -111,7 +111,7 @@
 
 ## 8. 变更流程
 
-任何跨边界字段、词汇或语义的变更，必须同时更新：本文、`sysbox.v1.yaml` / `sysfield.v1.yaml`、兼容清单 `sysbox-runtime-compat.v1.json`，以及 `tests/architecture/vocabulary_test.go` 与 Sysbox 侧的架构测试。只改一边的 PR 不完整。
+任何跨边界字段、词汇或语义的变更，必须同时更新：本文、`sysbox.v1.yaml` / `sysfield.v1.yaml`、兼容清单 `sysbox-runtime-compat.v1.json`，以及 `services/match/tests/architecture/vocabulary_test.go` 与 Sysbox 侧的架构测试。只改一边的 PR 不完整。
 
 ## 9. 边界之外
 

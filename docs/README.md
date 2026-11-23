@@ -53,6 +53,7 @@
 
 ## 契约与局部资料
 
+- [独立检测服务](detection.md)：告警服务的架构、数据源状态、游标与增量读取、与评分器的关系；部署见[检测 Docker 部署](../deploy/detector/README.md)。
 - [蓝队告警扣分契约](blue-team-penalty-contract.md)：独立检测服务到 B 榜的现行链路、v2 扣分档位与上限、评分器校验与发布、失败与重试。
 
 - [比赛 API](../services/match/api/sysfield.v1.yaml)、[Sysbox 契约](../services/match/api/sysbox.v1.yaml)：字段、操作和协议。

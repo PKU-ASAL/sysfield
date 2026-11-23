@@ -5,7 +5,7 @@
 | 目录 | 用途 |
 | --- | --- |
 | `compose.yaml`、`config/`、`images/`、`nginx/` | 平台唯一基础 Compose 入口、配置、镜像与代理 |
-| `blue-team/` | 独立蓝队评测 worker、账本和 B 榜 publisher overlay，不写平台数据库 |
+| `detector/` | 每场比赛一套的检测服务与评分服务（独立 Compose 项目），见[检测 Docker 部署](detector/README.md) |
 | `worker/` | 远端 worker 宿主栈，由 `SYSFIELD_NODE_ROLE=worker` 选用，见[多宿主运行](../docs/distributed-runtime.md#worker-宿主) |
 | `optional/vm/` | 显式启用的 VM overlay 与后端准备 |
 | `infrastructure/panabit/` | 独立流量审计基础设施 |

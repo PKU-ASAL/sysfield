@@ -1,5 +1,9 @@
 # 重要变化
 
+## 未发布：文档索引与目录说明补上检测服务，修正一处路径
+
+只改文档。核对全部文档后发现：`deploy/README.md` 还列着已下线的 `blue-team/`，没有列 `detector/`；`docs/deployment.md` 的部署目录表同样缺 `detector/`；`docs/README.md` 的索引没有独立检测服务指南；`docs/boundaries.md` 的架构测试路径缺 `services/match/` 前缀。已逐项修正。
+
 ## 未发布：整理“进行中”文档，已完成的删除，未开工的移入后续工作
 
 只改文档，不改行为。依据是对仓库现状的逐项核对，不是文档自述。
