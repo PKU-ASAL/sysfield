@@ -78,6 +78,8 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
    python3 scripts/compose.py --env-file worker.env -- up -d
    ```
 
+   也可以用 `./sysfield worker init <名字> ...` 生成 `worker.env` 和 join 文件，再用 `./sysfield worker add --from <join 文件>` 在控制面登记（先探测、再写入，不重启服务），见[三机部署](guide/three-server-deployment.md#33-worker-是如何加入控制面的)。下面是命令生成的内容，也是不用命令时手写的做法。
+
 2. 控制面：在私有环境文件中登记每个 worker，然后启动或更新 `api` 与 `gateway`。三个按名字索引的清单使用同一个 worker 名作为键，且必须等于该 worker 的 `SYSBOX_AGENT_ID`；子网库存是地址数组。
 
    ```dotenv

@@ -1,5 +1,17 @@
 # 重要变化
 
+## 未发布：新增 `./sysfield worker`，worker 登记不再手抄四个变量
+
+影响 `scripts/` 和文档，不改 Go 服务、数据库和控制面读取的四个环境变量。
+
+- **worker 上**：`worker init` 生成该主机自己的 5 个秘密、`worker.env` 和一个 0600 的 join 文件；重复运行保留已有秘密。令牌不会被打印。
+- **控制面上**：`worker add --from <join 文件>` 先探测这台 worker（Sysbox 是否以该名字应答、接入网关、观测读端、子网库存是否可达），通过才写入 `<数据根>/workers.json`，并更新 `.env` 里由命令管理的区块。**探测不通过就不登记**：任何一台 worker 不应答都会让控制面拒绝启动。
+- `list`、`cordon`、`uncordon`、`capacity` 修改同一份登记并重新渲染；`adopt` 把已手写的四个变量收进登记文件，渲染结果与原变量逐项不一致就拒绝，原文件另存为 `.env.pre-adopt`。
+- 命令都不重启服务：改动在重建 `api` 与 `gateway` 后生效，时机由运维决定；新 worker 还需要重新导入赛题。
+- 兼容：手写四个变量仍然有效；`.env` 里同时有手写变量和受管区块时命令拒绝写入，避免出现两份定义。
+- 验证：`tests/python/test_worker_cli.py` 19 个用例（三条保护各做过变异检查）；渲染出的变量用真实的 Go 解析器（sysbox、observationlink、wireguard）验证过可被接受，容量和 cordon 原样保留。真实栈 E2E 没有单独运行。
+- 范围外：运行时增删 worker（不重启 `api`）、worker 退役；这两项是后续设计（见 `docs/ongoing/`）。
+
 ## 未发布：文档索引与目录说明补上检测服务，修正一处路径
 
 只改文档。核对全部文档后发现：`deploy/README.md` 还列着已下线的 `blue-team/`，没有列 `detector/`；`docs/deployment.md` 的部署目录表同样缺 `detector/`；`docs/README.md` 的索引没有独立检测服务指南；`docs/boundaries.md` 的架构测试路径缺 `services/match/` 前缀。已逐项修正。
