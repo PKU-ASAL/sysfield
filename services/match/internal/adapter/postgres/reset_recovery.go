@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
@@ -166,11 +167,18 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 	if generation != r.OldGeneration {
 		return finish("failed", "清理期间环境已更新，重置未完成")
 	}
-	var unfinished, peers, cleaned bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignment_runtime_operations WHERE assignment_id=$1 AND status NOT IN ('succeeded','handed_off')),EXISTS(SELECT 1 FROM access_leases WHERE assignment_id=$1 AND deregistered_at IS NULL),EXISTS(SELECT 1 FROM assignment_runtime_operations WHERE assignment_id=$1 AND generation=$2 AND intent='suspend' AND intent_revision=$3 AND status='succeeded')`, aid, generation, revision).Scan(&unfinished, &peers, &cleaned); err != nil {
+	// A generation whose residue an administrator has acknowledged is stranded on a worker that cannot be
+	// reached. Its own unfinished operation, live peer and missing suspend proof stop being waited for; those
+	// of every other generation still are. Nothing about the stranded generation is marked released.
+	const forgiven = `EXISTS(SELECT 1 FROM assignment_generations g WHERE g.assignment_id=%s.assignment_id AND g.generation=%s.generation AND g.residue_acknowledged_at IS NOT NULL)`
+	var unfinished, peers, cleaned, stranded bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignment_runtime_operations o WHERE o.assignment_id=$1 AND o.status NOT IN ('succeeded','handed_off') AND NOT `+fmt.Sprintf(forgiven, "o", "o")+`),
+ EXISTS(SELECT 1 FROM access_leases l WHERE l.assignment_id=$1 AND l.deregistered_at IS NULL AND NOT `+fmt.Sprintf(forgiven, "l", "l")+`),
+ EXISTS(SELECT 1 FROM assignment_runtime_operations WHERE assignment_id=$1 AND generation=$2 AND intent='suspend' AND intent_revision=$3 AND status='succeeded'),
+ EXISTS(SELECT 1 FROM assignment_generations WHERE assignment_id=$1 AND generation=$2 AND residue_acknowledged_at IS NOT NULL)`, aid, generation, revision).Scan(&unfinished, &peers, &cleaned, &stranded); err != nil {
 		return err
 	}
-	if suspend || unfinished || peers || !cleaned {
+	if (suspend && !stranded) || unfinished || peers || (!cleaned && !stranded) {
 		_, err = tx.Exec(ctx, `UPDATE reset_requests SET updated_at=clock_timestamp() WHERE id=$1`, id)
 		if err != nil {
 			return err
@@ -178,7 +186,7 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 		return tx.Commit(ctx)
 	}
 	next := generation + 1
-	if _, err = tx.Exec(ctx, `UPDATE assignments a SET generation=$2,active=true,intent_revision=a.intent_revision+1,version=a.version+1,outcome=NULL,failure_class=NULL,failure_message=NULL,ready_deadline_at=LEAST(c.window_close_at,$3) FROM campaigns c WHERE a.id=$1 AND c.id=a.campaign_id`, aid, next, deadline); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE assignments a SET generation=$2,active=true,suspend_pending=false,intent_revision=a.intent_revision+1,version=a.version+1,outcome=NULL,failure_class=NULL,failure_message=NULL,ready_deadline_at=LEAST(c.window_close_at,$3) FROM campaigns c WHERE a.id=$1 AND c.id=a.campaign_id`, aid, next, deadline); err != nil {
 		return err
 	}
 	if err = s.rotateFlagInstances(ctx, tx, aid, next); err != nil {
@@ -217,7 +225,13 @@ func recordResetGeneration(ctx context.Context, tx pgx.Tx, aid string, g int, re
 		return err
 	}
 	// The administrator's placement request travels with the generation it was made for, in this transaction.
-	_, err = tx.Exec(ctx, `UPDATE assignment_generations g SET placement_mode=r.placement_mode,placement_worker=r.placement_worker FROM reset_requests r WHERE r.id=$3 AND g.assignment_id=$1 AND g.generation=$2 AND r.placement_mode IS NOT NULL`, aid, g, request)
+	if _, err = tx.Exec(ctx, `UPDATE assignment_generations g SET placement_mode=r.placement_mode,placement_worker=r.placement_worker FROM reset_requests r WHERE r.id=$3 AND g.assignment_id=$1 AND g.generation=$2 AND r.placement_mode IS NOT NULL`, aid, g, request); err != nil {
+		return err
+	}
+	// Do not send the replacement back to the worker the old generation was stranded on, unless an administrator
+	// has said where it goes.
+	_, err = tx.Exec(ctx, `UPDATE assignment_generations g SET placement_mode='avoid',placement_worker=p.residue_worker FROM assignment_generations p
+ WHERE g.assignment_id=$1 AND g.generation=$2 AND g.placement_mode IS NULL AND p.assignment_id=g.assignment_id AND p.generation=$2-1 AND p.residue_acknowledged_at IS NOT NULL`, aid, g)
 	return err
 }
 

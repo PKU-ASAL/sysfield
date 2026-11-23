@@ -33,6 +33,7 @@
 - **幂等键跨边界传递**：sysfield 重试沿用同一个 key；Sysbox 对同一个 key 返回原 Run。
 - **截止时间由消费者选择、由运行时执行**：sysfield 把 `deadline_at` 放进请求，Sysbox 在执行时强制；不存在两套互相竞争的收敛截止。
 - **未知不重放**：结局未知时只允许 observe / recover / 同 key 重试，不允许新 key 或 force。
+- **管理员确认残留不是证明**：worker 不可达时，管理员可以让重置越过“等不到释放证明”继续（[竞赛运行](competition.md)），但这只是 sysfield 一侧的决定：旧代仍记为未释放，操作继续重试，peer 地址与子网仍被占用，只有 worker 自己的释放证据才能解决它。
 
 ### 释放证据
 

@@ -43,7 +43,12 @@ func (u *UseCase) RevokeAccess(ctx context.Context, assignmentID string) error {
 }
 
 func (u *UseCase) revokeAccess(ctx context.Context, assignmentID string) error {
-	peerIDs, err := u.leases.RevokeLease(ctx, assignmentID)
+	return u.revokeWith(ctx, assignmentID, u.leases.RevokeLease)
+}
+
+// revokeWith is revokeAccess with the choice of which leases it must confirm made by the caller.
+func (u *UseCase) revokeWith(ctx context.Context, assignmentID string, revoke func(context.Context, string) ([]string, error)) error {
+	peerIDs, err := revoke(ctx, assignmentID)
 	if err != nil {
 		return fmt.Errorf("access: revoke lease %s: %w", assignmentID, err)
 	}

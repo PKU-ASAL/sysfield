@@ -106,7 +106,7 @@ func (s *AssignmentRepository) ControlEnvironment(ctx context.Context, in ec.Req
 			return conflict("暂停回收尚未完成，请稍后恢复")
 		}
 		var pending bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM access_leases WHERE assignment_id=$1 AND deregistered_at IS NULL) OR EXISTS(SELECT 1 FROM assignment_runtime_operations WHERE assignment_id=$1 AND status NOT IN ('succeeded','handed_off'))`, in.AssignmentID).Scan(&pending)
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM access_leases l WHERE l.assignment_id=$1 AND l.deregistered_at IS NULL AND `+notStrandedLease+`) OR EXISTS(SELECT 1 FROM assignment_runtime_operations o WHERE o.assignment_id=$1 AND o.status NOT IN ('succeeded','handed_off') AND NOT EXISTS(SELECT 1 FROM assignment_generations sg WHERE sg.assignment_id=o.assignment_id AND sg.generation=o.generation AND sg.residue_acknowledged_at IS NOT NULL))`, in.AssignmentID).Scan(&pending)
 		if err != nil {
 			return ec.Result{}, err
 		}

@@ -198,6 +198,24 @@ python3 scripts/runtime_recovery.py \
 
 `error_class` 是唯一的行为依据：`retryable` 可同身份重试、`terminal` 本次结束、`unknown` 只能观察/恢复、`needs_operator` 自动重放会猜测状态。`error_code` 只用于诊断展示。
 
+### worker 不可达时的重置
+
+症状：环境重置停在 `running`，运行视图里旧一代的诊断是 `awaiting_cleanup` 或 `retrying_cleanup`，所在 worker 已经宕机、断网或被撤走；旧代的暂停永远得不到证明，接入 peer 无法在它的网关上注销，重置提交新一代需要的三项条件永远凑不齐。
+
+处置：
+
+1. 先确认 worker 真的不可达（`./sysfield doctor`、`./sysfield worker list`、直接探测它的 Sysbox）。能恢复就先恢复，旧代会自己被清理。
+2. 不能恢复时，管理员对每个受影响的 Assignment 确认残留，带上原因：`POST /v1/assignments/{assignment_id}/generations/{generation}/residue`，请求体 `{"reason": "worker-02 机房断电，预计三天后恢复"}`。接口会先探测该 worker：它仍在应答就拒绝（409 `residue_worker_answering`）；没有正在等待该代的重置、该代已被证明释放、worker 对不上，也都拒绝并给出各自的 code。
+3. 确认之后重置继续：新一代放到别的 worker（回避出事的那台，或用[指定 worker 重置](#环境因资源不足迟迟起不来)里的 `placement` 指定），旧代照常保留。
+
+**要知道的：**
+
+- **这不是释放。** 旧环境可能仍在那台 worker 上运行：它的操作仍未完成并继续重试，接入 peer 仍登记、地址仍被占用，子网和隔离仍被持有。运行视图的 `residue` 字段记录谁、何时、为什么、当时看到了什么；`resolved_at` 只在 worker 自己给出释放证据后出现，不会因为时间过去而出现。
+- 旧代的 flag 对新一代无效，旧环境里拿到的 flag 提交会被判错误。
+- 选手在旧环境里的状态不会带到新环境（和任何重置一样）。
+- 残留会长期占用子网下标；worker 被永久撤走时要在退役时逐条交代（退役尚未实现，见[设计](ongoing/dynamic-workers.md)）。
+- 只能对不应答、已停用或不在登记里的 worker 确认；这是有意的，防止把它当作绕过正常清理的通用办法。
+
 ### 人工收尾步骤
 
 #### 隔离网络：净空间已建、身份未写回

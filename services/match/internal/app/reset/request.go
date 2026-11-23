@@ -29,6 +29,24 @@ func (p Placement) IsZero() bool { return p == Placement{} }
 var ErrPlacementForbidden = errors.New("只有管理员可以指定新环境的 worker")
 var ErrPlacementInvalid = errors.New("放置要求不正确：mode 必须是 require 或 avoid，worker 必须是已登记的 worker")
 
+// ResidueEvidence is what an administrator's acknowledgement rests on: the worker that holds the stranded
+// generation and what was observed about it at the time. It is stored with the acknowledgement.
+type ResidueEvidence struct {
+	Worker string
+	Probe  string
+}
+
+// ResidueRecord is an acknowledged residue as the administrator's view shows it. Resolved stays empty until the
+// worker's own release evidence arrives.
+type ResidueRecord struct {
+	AcknowledgedBy string     `json:"acknowledged_by"`
+	AcknowledgedAt time.Time  `json:"acknowledged_at"`
+	Reason         string     `json:"reason"`
+	Worker         string     `json:"worker"`
+	Observation    string     `json:"observation"`
+	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
+}
+
 type Request struct {
 	ID             string     `json:"id"`
 	AssignmentID   string     `json:"assignment_id"`
@@ -89,6 +107,39 @@ func (u *UseCase) WithWorkers(names func(context.Context) []string) *UseCase {
 	u.workers = names
 	return u
 }
+
+// ResidueStore is the part of the store that acknowledges stranded residue (see AcknowledgeResidue).
+type ResidueStore interface {
+	ResidueTarget(ctx context.Context, assignmentID string, generation int, p identity.Principal) (worker string, err error)
+	AcknowledgeResidue(ctx context.Context, assignmentID string, generation int, p identity.Principal, reason string, evidence ResidueEvidence) error
+}
+
+// WithResidue supplies the store and a way to observe a worker: what was seen, and whether it is answering as a
+// runtime and open to new work. An unregistered worker is not answering.
+func (u *UseCase) WithResidue(store ResidueStore, status func(context.Context, string) (observation string, answering bool)) *UseCase {
+	u.residue, u.workerStatus = store, status
+	return u
+}
+
+// AcknowledgeResidue lets an administrator say that generation g of the assignment may still exist on a worker that
+// cannot be reached, so the reset waiting on it can move on to a new generation. The worker is observed first and
+// the acknowledgement is refused if it is answering: a healthy worker must be cleaned up normally. The observation
+// is stored as the evidence. Nothing is marked released.
+func (u *UseCase) AcknowledgeResidue(ctx context.Context, p identity.Principal, assignmentID string, generation int, reason string) error {
+	if u.residue == nil || u.workerStatus == nil {
+		return ErrUnavailable
+	}
+	worker, err := u.residue.ResidueTarget(ctx, assignmentID, generation, p)
+	if err != nil {
+		return err
+	}
+	observation, answering := u.workerStatus(ctx, worker)
+	if answering {
+		return ErrWorkerAnswering
+	}
+	return u.residue.AcknowledgeResidue(ctx, assignmentID, generation, p, reason, ResidueEvidence{Worker: worker, Probe: observation})
+}
+
 func (u *UseCase) DecideRequest(ctx context.Context, p identity.Principal, id string, approve bool) (Request, error) {
 	if u.requestStore == nil {
 		return Request{}, ErrUnavailable
@@ -111,11 +162,19 @@ func (u *UseCase) RecoverRequests(ctx context.Context) error {
 	if u.requestStore == nil || u.coordinator == nil {
 		return ErrUnavailable
 	}
+	var failures []error
+	// A stranded generation is resolved by the worker's own release evidence, never by time or by anyone's say-so.
+	if resolver, ok := u.requestStore.(interface {
+		ResolveResidues(context.Context) (int, error)
+	}); ok {
+		if _, err := resolver.ResolveResidues(ctx); err != nil {
+			failures = append(failures, err)
+		}
+	}
 	requests, err := u.requestStore.DueRequests(ctx)
 	if err != nil {
-		return err
+		return errors.Join(append(failures, err)...)
 	}
-	var failures []error
 	for _, request := range requests {
 		if ctx.Err() != nil {
 			return errors.Join(append(failures, ctx.Err())...)

@@ -61,3 +61,47 @@ func TestWithoutAWorkerSourceAPlacementRequestIsRefused(t *testing.T) {
 		t.Fatalf("a plain reset must not need a worker source: %v", err)
 	}
 }
+
+type residueRecorder struct {
+	target   string
+	targetEr error
+	acked    []ResidueEvidence
+}
+
+func (r *residueRecorder) ResidueTarget(context.Context, string, int, identity.Principal) (string, error) {
+	return r.target, r.targetEr
+}
+func (r *residueRecorder) AcknowledgeResidue(_ context.Context, _ string, _ int, _ identity.Principal, _ string, e ResidueEvidence) error {
+	r.acked = append(r.acked, e)
+	return nil
+}
+
+func TestResidueIsAcknowledgedOnlyForAWorkerThatIsNotAnswering(t *testing.T) {
+	rec := &residueRecorder{target: "worker-b"}
+	u := New(&admitRecorder{}, ClockFunc(time.Now), time.Minute)
+	if err := u.AcknowledgeResidue(t.Context(), identity.Principal{}, "a", 0, "why"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("not configured: %v", err)
+	}
+	status := func(string) func(context.Context, string) (string, bool) {
+		return func(_ context.Context, worker string) (string, bool) { return "probe of " + worker, false }
+	}
+	answering := func(context.Context, string) (string, bool) { return "answers", true }
+	u.WithResidue(rec, answering)
+	if err := u.AcknowledgeResidue(t.Context(), identity.Principal{}, "a", 0, "why"); !errors.Is(err, ErrWorkerAnswering) {
+		t.Fatalf("a worker that still answers must be cleaned up normally: %v", err)
+	}
+	if len(rec.acked) != 0 {
+		t.Fatal("nothing may be recorded for an answering worker")
+	}
+	u.WithResidue(rec, status("")) // not answering
+	if err := u.AcknowledgeResidue(t.Context(), identity.Principal{}, "a", 0, "why"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.acked) != 1 || rec.acked[0] != (ResidueEvidence{Worker: "worker-b", Probe: "probe of worker-b"}) {
+		t.Fatalf("the observation is stored as the evidence: %+v", rec.acked)
+	}
+	rec.targetEr = ErrResidueNotNeeded
+	if err := u.AcknowledgeResidue(t.Context(), identity.Principal{}, "a", 0, "why"); !errors.Is(err, ErrResidueNotNeeded) || len(rec.acked) != 1 {
+		t.Fatalf("a refused target stops everything: %v", err)
+	}
+}

@@ -210,7 +210,21 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL)
-	resetter := reset.New(store, reset.ClockFunc(time.Now), cfg.readyTTL).WithWorkers(func(context.Context) []string { return sysboxClient.Names() })
+	resetter := reset.New(store, reset.ClockFunc(time.Now), cfg.readyTTL).WithWorkers(func(context.Context) []string { return sysboxClient.Names() }).WithResidue(store, func(ctx context.Context, worker string) (string, bool) {
+		for _, w := range sysboxClient.Workers(ctx) {
+			if w.Name != worker {
+				continue
+			}
+			switch {
+			case w.Cordoned:
+				return "worker is cordoned or retired", false
+			case !w.Available:
+				return "runtime capability probe failed at " + time.Now().UTC().Format(time.RFC3339), false
+			}
+			return "worker answers as a runtime and accepts work", true
+		}
+		return "worker is not in the registry", false
+	})
 	vmEnabled := os.Getenv("SYSFIELD_VM_ENABLED") == "true"
 	var dataplane access.Dataplane = wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	if vmEnabled {
@@ -253,7 +267,7 @@ func run() error {
 		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
-		Runtime:               &httpapi.RuntimeJournal{Placements: placements, Operations: store},
+		Runtime:               &httpapi.RuntimeJournal{Placements: placements, Operations: store, Residues: store},
 		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,
