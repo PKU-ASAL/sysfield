@@ -343,6 +343,16 @@ SYSFIELD_WEB_PORT=39888
 
 [宿主 nginx 示例](../deploy/nginx/competition.conf.example) 将真实域名的 HTTPS 请求转发到本机 `127.0.0.1:39888`。配置实际证书后再启用，仓库不会自动申请证书或修改 DNS。示例保留原始请求路径、上传大小和流式读取超时，不记录认证与下载查询参数。
 
+### Web 访问审计
+
+启用该示例后，入口宿主把 HTTPS `/auth/` 和 `/v1/` 请求写入 `/var/log/nginx/sysfield-audit.log`，每行一个 JSON 对象。日志记录入口看到的来源 IP、时间、方法、路由类别、状态码和耗时。队伍 Token 登录成功时，API 还返回已验证的比赛 ID 和队伍 ID 供入口记录，入口向浏览器隐藏这两个响应头。查询某支队伍的成功登录可用：
+
+```sh
+sudo jq -c --arg campaign '比赛ID' --arg team '队伍ID' 'select(.route == "team.login" and .status == 200 and .campaign_id == $campaign and .team_id == $team) | {time, client_ip}' /var/log/nginx/sysfield-audit.log
+```
+
+部署时同步更新 API、Web 镜像和实际承接公网流量的宿主 Nginx 配置，运行 `sudo nginx -t` 验证后再 reload。保持 Web 端口只绑定回环地址。若入口前有负载均衡，仅对已核实的代理网段配置 `set_real_ip_from` 和对应的 `real_ip_header`，否则 `client_ip` 将记录负载均衡地址。上线前以 `0640` 权限预建日志文件，限制读取人员，并确认宿主的 Nginx logrotate 规则覆盖此文件、轮转后重新打开日志，保留周期覆盖比赛和申诉期。
+
 容器内 nginx 的 `server_name _` 是内部入口，不需要写死公网域名。域名匹配和证书属于外层 TLS 入口。认证、API、观测与比赛 UI 始终同源，不新增跨域 cookie 或 CORS。
 
 Web 默认仅监听回环地址。远程入口代理需要把 `SYSFIELD_WEB_HOST_ADDR` 设置为受控私网地址，并限制到可信代理的连接；不要为此公开内部 API、网关或数据库端口。

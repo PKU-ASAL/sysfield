@@ -66,6 +66,9 @@ func TestFirstLoginFillsConfiguredParallelSlots(t *testing.T) {
 	if w.Code != 200 || len(activate.ids) != 0 {
 		t.Fatalf("login status=%d activated=%v", w.Code, activate.ids)
 	}
+	if w.Header().Get("X-Sysfield-Audit-Team") != "red" || w.Header().Get("X-Sysfield-Audit-Campaign") != "c" {
+		t.Fatal("missing verified login identity")
+	}
 }
 
 func (s joinAssignmentStub) ListAssignmentsForTeam(context.Context, string, string) ([]assignmentquery.Assignment, error) {
@@ -162,6 +165,9 @@ func TestTeamJoinRejectsCrossSite(t *testing.T) {
 	s.handleTeamJoin(w, r)
 	if w.Code != 403 {
 		t.Fatalf("got %d want 403", w.Code)
+	}
+	if w.Header().Get("X-Sysfield-Audit-Team") != "" || w.Header().Get("X-Sysfield-Audit-Campaign") != "" {
+		t.Fatal("rejected login returned an audit identity")
 	}
 }
 
