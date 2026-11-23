@@ -2970,7 +2970,7 @@ paths:
                 oneOf:
                 - $ref: '#/components/schemas/ArchiveExportEvent'
                 - $ref: '#/components/schemas/ArchiveExportCheckpoint'
-        '400': {description: A cursor that verifies but does not belong to this assignment, topology or generation, or is malformed after verification}
+        '400': {description: "A cursor that verifies but does not belong to this assignment, topology or generation, or is malformed after verification"}
         '401': {description: Authentication required}
         '403': {description: Assignment scope denied}
         '404': {description: Canonical archive not captured}
