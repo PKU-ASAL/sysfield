@@ -13,7 +13,7 @@ import sys
 
 NETWORK = ipaddress.ip_network('10.203.254.0/28')
 BRIDGE = 'sfw-br01'
-TAPS = ('sfw-tap01', 'sfw-tap02')
+TAPS = ('sfw-tap01', 'sfw-tap02', 'sfw-tap03')
 OWNER_UID = 1000
 ALIAS = 'sysfield-worker-e2e:management-20261116'
 

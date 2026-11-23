@@ -44,12 +44,13 @@ class LabConfig:
     netmask: str
     workers: tuple[LabWorker, ...]
     preload_images: tuple[str, ...]
+    deferred: tuple[str, ...] = ()  # declared workers whose host is booted later, mid-run
 
     @classmethod
     def load(cls, path: Path) -> "LabConfig":
         try:
             raw = json.loads(Path(path).read_text())
-            worker_vm_plan.fields({k: v for k, v in raw.items() if k != "preload_images"},
+            worker_vm_plan.fields({k: v for k, v in raw.items() if k not in ("preload_images", "deferred")},
                                   ("schema_version", "run_root", "artifacts", "network", "workers"))
             if raw["schema_version"] != 1:
                 raise ValueError("unsupported worker lab schema version")
@@ -57,6 +58,7 @@ class LabConfig:
             worker_vm_plan.fields(raw["artifacts"], ("firecracker", "kernel", "rootfs"))
             workers = tuple(LabWorker(**worker) for worker in raw["workers"])
             images = tuple(raw.get("preload_images", ()))
+            deferred = tuple(raw.get("deferred", ()))
         except (TypeError, KeyError, OSError) as error:
             raise ValueError("invalid worker lab configuration") from error
         run_root = Path(raw["run_root"])
@@ -68,7 +70,9 @@ class LabConfig:
             raise ValueError("preload_images must be image references")
         artifacts = {name: worker_vm_plan.artifact(value) for name, value in raw["artifacts"].items()}
         config = cls(run_root, artifacts, raw["network"]["bridge"], raw["network"]["address"],
-                     raw["network"]["netmask"], workers, images)
+                     raw["network"]["netmask"], workers, images, deferred)
+        if not set(deferred) <= {worker.name for worker in workers} or len(deferred) == len(workers):
+            raise ValueError("deferred must name declared workers and leave at least one to start with")
         validate_specs(config.specs())
         return config
 
@@ -89,6 +93,12 @@ class WorkerLab:
         self.run_dir = config.run_root / self.run_id
         self.guests: dict[str, GuestShell] = {}
         self._cluster: WorkerCluster | None = None
+        self._key: Path | None = None
+
+    @property
+    def workers(self) -> tuple[LabWorker, ...]:
+        """The workers whose guests are running now (a deferred worker joins this list when it is booted)."""
+        return tuple(worker for worker in self.config.workers if worker.name in self.guests)
 
     def __enter__(self) -> "WorkerLab":
         self.run_dir.mkdir(mode=0o700)
@@ -101,7 +111,8 @@ class WorkerLab:
                                     public_key=key.with_suffix(".pub").read_text(),
                                     root_bytes=ROOT_DISK_BYTES, observation_bytes=OBSERVATION_DISK_BYTES),
             network=IpTapInspector())
-        self._cluster = WorkerCluster(provider, self.run_id, self.config.specs())
+        self._key = key
+        self._cluster = WorkerCluster(provider, self.run_id, self.config.specs(), deferred=self.config.deferred)
         try:
             states = self._cluster.__enter__()
             known_hosts = self.run_dir / "known_hosts"
@@ -114,6 +125,19 @@ class WorkerLab:
             self.__exit__(type(error), error, error.__traceback__)
             raise
         return self
+
+    def boot(self, name: str) -> GuestShell:
+        """Start a deferred worker's guest, as a host that is racked and powered on during the competition."""
+        if name not in self.config.deferred or name in self.guests:
+            raise ValueError(f"{name} is not a deferred worker waiting to be booted")
+        state = self._cluster.add(name)
+        known_hosts = self.run_dir / "known_hosts"
+        with known_hosts.open("a") as handle:
+            handle.write(f"{state.endpoint} {self.guest_record(name)['ssh_host_public_key']}\n")
+        guest = GuestShell(state.endpoint, self._key, known_hosts)
+        guest.wait()
+        self.guests[name] = guest
+        return guest
 
     def guest_record(self, name: str) -> dict:
         return json.loads((self.run_dir / name / "guest.json").read_text())
