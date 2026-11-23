@@ -1,5 +1,15 @@
 # 重要变化
 
+## 未发布：检测与评分的部署面统一改名为 detector
+
+影响 `deploy/detection`（改为 `deploy/detector`）、检测服务读取的环境变量、评分服务的检测服务地址变量和 E2E 夹具。**不兼容：** 使用旧变量名的私有配置必须改名；已运行的生产实例（独立目录里的旧 compose 和旧镜像）不受影响，直到它被重新部署。
+
+- 目录：`deploy/detection` → `deploy/detector`；compose 服务 `detection` → `detector`，卷 `detection-state` → `detector-state`，镜像缺省 `sysfield-detection:local` → `sysfield-detector:local`。
+- 变量：`DETECTION_*` → `DETECTOR_*`（含 `DETECTOR_PORT`、`DETECTOR_DATA`），评分服务的 `BSCORE_DETECTION_URL`、`BSCORE_DETECTION_TOKEN(_FILE)` → `BSCORE_DETECTOR_*`。
+- 密钥文件：`detection-platform-token`、`detection-api-token`、`detection-cursor-key` → `detector-*`；建议的服务身份 `detection` → `detector`，密钥目录示例 `/etc/sysfield/detector`。
+- 不变：API 权限名 `analysis:observations:read`、`scoring:*`；评分变量 `BSCORE_*`（除上面两个）；源码目录 `services/detection` 与 Python 包名 `detection`；`docs/detection.md` 与 E2E 目标 `e2e-multihost-detection`。
+- 验证：`tests/python`、`tests/e2e/unit`、`services/detection/tests` 共 1181 passed、3 skipped；`docker compose config` 渲染出 `detector` 与 `scorer`。真实栈的 `e2e-multihost-detection` 没有在本 PR 单独运行，会在引入 `./sysfield detector` 的 PR 里跑一次完整验收。
+
 ## 未发布：`.env.example` 只保留必须确认的项，部署文档说明数据放在哪里
 
 只改示例和文档，不改任何运行行为。42 个与 `deploy/compose.yaml` 缺省值相同的变量在 `.env.example` 里改为注释行（缺省值），不再看起来像必填；文件头说明怎么读，`SYSFIELD_DATA_DIR` 的示例改为 `/data/sysfield/sysfield-match`。`docs/deployment.md` 新增“数据放在哪里”，列出实例数据根目录、Docker 命名卷和入口宿主日志三类位置，以及根分区小的主机应在首次启动前设置 Docker `data-root`。
@@ -58,7 +68,7 @@
 
 只影响 `scripts/blue_team`、`services/detection` 的启动配置和 `deploy/detection`。**不保持兼容：旧的管理员 session 和发布凭据接线已删除，现有部署必须按新变量重新配置。**
 
-- 评分器不再使用管理员浏览器 session（8 小时过期，需要人换）。它用一张比赛级服务凭据 `BSCORE_PLATFORM_TOKEN_FILE` 读平台目标、快照、运行记录并发布，用 `BSCORE_DETECTION_TOKEN_FILE` 读检测服务。平台侧的 `scoring:read` scope 和运行记录服务视图规则见[评分与审计](scoring-and-audit.md)和[检测 Docker 部署](../deploy/detection/README.md)。
+- 评分器不再使用管理员浏览器 session（8 小时过期，需要人换）。它用一张比赛级服务凭据 `BSCORE_PLATFORM_TOKEN_FILE` 读平台目标、快照、运行记录并发布，用 `BSCORE_DETECTION_TOKEN_FILE` 读检测服务。平台侧的 `scoring:read` scope 和运行记录服务视图规则见[评分与审计](scoring-and-audit.md)和[检测 Docker 部署](../deploy/detector/README.md)。
 - 评分器用运行记录服务视图的 `has_runtime` 判断哪些代次有运行证据，不再读 `operation`、`worker`。其余行为（逐目标错误、确定性 `request_id`、过期/错误/pending 数据源阻止发布）不变。
 - 发布由配置控制：`BSCORE_MODE=preview|publish`，缺省 `preview`（只读）；命令行 `--publish` 删除，其他取值直接报错。
 - 改名：检测服务的 `DETECTION_ANALYSIS_TOKEN_FILE` 改为 `DETECTION_PLATFORM_TOKEN_FILE`；删除 `BSCORE_ADMIN_SESSION_FILE`、`BSCORE_PUBLISH_TOKEN_FILE`。

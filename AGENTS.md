@@ -24,7 +24,7 @@ changing a subsystem; update that reference in the same PR.
 | Day-2 operations, diagnosis, stuck contract, backup | [operations](docs/operations.md) |
 | Multiple workers, placement, gateways, subnet inventory | [distributed-runtime](docs/distributed-runtime.md) |
 | Observation storage, authorization, export | [observation](docs/observation.md) |
-| Detection service, scorer, B-board deductions | [detection](docs/detection.md), [deploy/detection](deploy/detection/README.md), [blue-team contract](docs/blue-team-penalty-contract.md) |
+| Detection service, scorer, B-board deductions | [detection](docs/detection.md), [deploy/detector](deploy/detector/README.md), [blue-team contract](docs/blue-team-penalty-contract.md) |
 | Verification layers, real-stack rules, cleanup | [testing](docs/testing.md), [E2E map](tests/e2e/README.md) |
 | CI evidence, workflow triggers, runner operation | [CI](docs/ci/README.md) |
 | A production incident and its regression | [incidents](docs/incidents/README.md) |

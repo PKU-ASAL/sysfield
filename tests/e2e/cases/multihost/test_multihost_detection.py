@@ -249,7 +249,7 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
         assert admin.get(f"/v1/scoreboard/snapshot?campaign_id={flow.campaign_id}")["standings"] == a_board["standings"]
         evidence.passed("a_awards_and_async_b_scoring")
         before_restart = {identity: {row["id"] for row in alerts_for(detection, flow.campaign_id, *identity)} for identity in expected}
-        compose("restart", "detection")
+        compose("restart", "detector")
         def restarted():
             try:
                 return detection.get("/healthz")
