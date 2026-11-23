@@ -1,5 +1,13 @@
 # 重要变化
 
+## 未发布：弹性扩容全流程 E2E（`make e2e-multihost-elastic`）
+
+只涉及测试与 harness，不改产品行为。
+
+- lab 配置可声明 `deferred` worker（开局不启动，运行中再开机）；`WorkerCluster` 支持三台；`deploy/test/worker-vm/prepare-network.py` 多建一个 tap。
+- 新用例 `tests/e2e/cases/multihost/test_multihost_elastic.py`：两台 worker 各 `capacity=1` 起步，三支真实 dsh 队伍放不下，一队等待；第三台经 `worker init`、`worker up`、`worker add` 加入，api 与 gateway 不重启；扩容窗口内每 5 秒读取的 A 榜和检测服务不得失败，A 分不得下降；管理员把环境重置到指定 worker 再重置离开；归档、退役一台 worker；全程经 nginx 容器，使用生产审计配置，事后核对审计日志。
+- 纯函数部分（审计配置渲染与判定、时间线、deferred lab）有单元测试；真实栈尚未运行，结果按实际记录。
+
 ## 未发布：`./sysfield worker up` 一步启动 worker 主机
 
 影响 `scripts/sysfield.py` 与部署文档。不改后端，不新增迁移。

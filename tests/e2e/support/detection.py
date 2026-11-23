@@ -74,7 +74,7 @@ def assert_service_boundaries(base, campaign, assignment, tokens):
 
 
 @contextmanager
-def detection_stack(admin, endpoints, campaign, diagnostics, main_compose):
+def detection_stack(admin, endpoints, campaign, diagnostics, main_compose, *, defer_publish=False):
     """The campaign's detector and scorer, brought up the way an operator does it.
 
     `sysfield detector up` issues the two credentials through the one-shot command and starts the pair in
@@ -115,11 +115,18 @@ def detection_stack(admin, endpoints, campaign, diagnostics, main_compose):
                 except ValueError as error:
                     refusal[0] = str(error)
                     return None
-            try:
-                wait_until("scorer report passes the publish gate", published, timeout=240, interval=5)
-            except Exception as error:
-                raise AssertionError(f"`detector publish` stayed refused: {refusal[0]}") from error
-            assert detector.parse_env(lay.env.read_text())["BSCORE_MODE"] == "publish"
+
+            def publish_when_ready():
+                try:
+                    wait_until("scorer report passes the publish gate", published, timeout=240, interval=5)
+                except Exception as error:
+                    raise AssertionError(f"`detector publish` stayed refused: {refusal[0]}") from error
+                assert detector.parse_env(lay.env.read_text())["BSCORE_MODE"] == "publish"
+
+            # A caller that cannot publish yet (a team still waits for a worker) does it later through this.
+            compose.publish = publish_when_ready
+            if not defer_publish:
+                publish_when_ready()
             yield client, compose, tokens
         finally:
             try:
