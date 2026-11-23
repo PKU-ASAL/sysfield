@@ -259,7 +259,9 @@ def sample_host_pressure(path, interval=15.0, proc="/proc"):
 
 # How long a violated invariant has to persist before it fails the run. Each is a state that must
 # *settle*; a transient value while the system is moving is normal, a stuck one is the defect.
-LIVE_GRACE = {"source_error": 30.0, "b_board": 30.0, "b_pending": 180.0, "no_alert": 180.0, "b_unscored": 90.0}
+# no_alert: one environment of a real run (2026-11-23) showed no alert for 160.7 s after its award, so 180 s left
+# too little margin; the first real run is the only measurement behind these numbers.
+LIVE_GRACE = {"source_error": 30.0, "b_board": 30.0, "b_pending": 180.0, "no_alert": 300.0, "b_unscored": 90.0}
 ALERT_STABLE_FOR = 30.0
 
 

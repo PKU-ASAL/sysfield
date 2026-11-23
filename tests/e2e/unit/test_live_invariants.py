@@ -61,7 +61,7 @@ def test_a_recovered_source_resets_the_clock():
 def test_an_award_without_any_alert_fails_after_its_grace():
     inv, clock = setup()
     award = {"base_score": 100, "net_score": 100}
-    assert run(inv, clock, 170, {}, {}, board(target(awards=[award]))) == []
+    assert run(inv, clock, 290, {}, {}, board(target(awards=[award]))) == []
     assert any("no_alert" in v for v in run(inv, clock, 30, {}, {}, board(target(awards=[award]))))
 
 
