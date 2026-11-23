@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,6 +22,8 @@ type workerAdmin interface {
 	ImportAll(context.Context, []workerregistry.Entry, string) error
 	SetState(context.Context, string, workerregistry.State, string, string, int) error
 	SetCapacity(context.Context, string, int, string, string) error
+	Insert(context.Context, workerregistry.Entry, string) error
+	NeededRevisions(context.Context) ([]postgres.Revision, error)
 }
 
 func runWorkerRegistry(args []string) error {
@@ -41,7 +44,7 @@ func runWorkerRegistry(args []string) error {
 	return workerRegistryCommand(ctx, args, store, postgres.NewSecurityStore(pool), os.Getenv, os.Stdout)
 }
 
-const workerUsage = "usage: worker-registry {import|list|cordon NAME|uncordon NAME|capacity NAME N} --admin USER [--reason TEXT]"
+const workerUsage = "usage: worker-registry {import|list|revisions|add|activate NAME|cordon NAME|uncordon NAME|capacity NAME N} --admin USER [--reason TEXT] [--join-file FILE]"
 
 // workerRegistryCommand changes or shows the worker registry. Every change names an approved administrator and a
 // reason, which are stored with the change; nothing prints a token.
@@ -58,6 +61,7 @@ func workerRegistryCommand(ctx context.Context, args []string, store workerAdmin
 	fs.SetOutput(io.Discard)
 	admin := fs.String("admin", "", "approved administrator (user id or e-mail)")
 	reason := fs.String("reason", "", "why (stored with the change)")
+	joinFile := fs.String("join-file", "", "worker join record (add)")
 	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 || *admin == "" {
 		return errors.New(workerUsage)
 	}
@@ -75,6 +79,38 @@ func workerRegistryCommand(ctx context.Context, args []string, store workerAdmin
 	switch action {
 	case "list":
 		return listWorkers(ctx, store, out)
+	case "revisions":
+		return listRevisions(ctx, store, out)
+	case "add":
+		if *joinFile == "" {
+			return errors.New("--join-file is required")
+		}
+		data, err := os.ReadFile(*joinFile)
+		if err != nil {
+			return fmt.Errorf("read join record: %w", err)
+		}
+		entry, err := workerregistry.FromJoin(data)
+		if err != nil {
+			return err
+		}
+		if err := store.Insert(ctx, entry, actor); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s registered as pending: it receives no environments and is not read from until its scenario revisions are in place and it is activated\n", entry.Name)
+		return nil
+	case "activate":
+		if len(positional) != 1 {
+			return errors.New(workerUsage)
+		}
+		why, err := needReason()
+		if err != nil {
+			return err
+		}
+		if err := store.SetState(ctx, positional[0], workerregistry.Active, why, actor, 0); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s is now active; running api and gateway start using it within seconds (a worker that does not answer as a runtime is refused and the old set keeps running)\n", positional[0])
+		return nil
 	case "import":
 		entries, err := workerregistry.FromEnvironment(env("SYSFIELD_SYSBOX_WORKERS_JSON"), env("SYSFIELD_GATEWAYS_JSON"), env("SYSFIELD_OBSERVATION_WORKERS_JSON"), env("SYSFIELD_SUBNET_INVENTORY_URLS"))
 		if err != nil {
@@ -131,6 +167,21 @@ func listWorkers(ctx context.Context, store workerAdmin, out io.Writer) error {
 	fmt.Fprintf(out, "epoch %d, %d workers\n", snap.Epoch, len(snap.Entries))
 	for _, e := range snap.Entries {
 		fmt.Fprintf(out, "%s\t%s\tcapacity=%d\tsysbox=%s\tobservation=%t\tversion=%d\t%s\n", e.Name, e.State, e.Capacity, e.RuntimeURL, e.ObservationURL != "", e.Version, e.Reason)
+	}
+	return nil
+}
+
+// listRevisions prints, one JSON object per line, the revisions a new worker must hold before it is activated.
+func listRevisions(ctx context.Context, store workerAdmin, out io.Writer) error {
+	revisions, err := store.NeededRevisions(ctx)
+	if err != nil {
+		return err
+	}
+	encoder := json.NewEncoder(out)
+	for _, r := range revisions {
+		if err := encoder.Encode(map[string]string{"revision_id": r.ID, "runtime_revision": r.RuntimeRef}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

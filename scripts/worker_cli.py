@@ -41,20 +41,20 @@ def database_mode(ctx) -> bool:
         return False
 
 
-def registry_command(ctx, action: str, *extra: str, run=None) -> str:
+def registry_command(ctx, action: str, *extra: str, run=None, mounts: tuple[str, ...] = ()) -> str:
     """Run the one-shot `worker-registry` command in the api image, which reads the database directly."""
     import compose
     run = run or (lambda *a: compose.run(ctx, *a, capture_output=True).stdout)
-    return run('run', '--rm', '--no-deps', '-T', 'api', 'worker-registry', action, *extra)
+    volumes = [part for mount in mounts for part in ('-v', mount)]
+    return run('run', '--rm', '--no-deps', '-T', *volumes, 'api', 'worker-registry', action, *extra)
 
 
 def run_database(args, ctx, out=print, run=None) -> None:
     action = args.action
-    if action == 'add':
-        raise ValueError('this instance keeps its workers in the database; adding a worker there is not available yet '
-                         '(it arrives with the next change). Until then add workers before running `worker import`.')
     if not args.admin:
         raise ValueError('--admin is required: the change is stored under that administrator')
+    if action == 'add':
+        return add_to_database(args, ctx, out, run)
     if action in ('cordon', 'uncordon', 'capacity'):
         if not (args.reason or '').strip():
             raise ValueError('--reason is required: it is stored with the change')
@@ -64,6 +64,46 @@ def run_database(args, ctx, out=print, run=None) -> None:
         out(registry_command(ctx, 'list', '--admin', args.admin, run=run).strip())
     else:
         raise ValueError(f'{action} is not available once the registry is in the database')
+
+
+def default_scenario_dirs() -> list:
+    import lib
+    return [lib.SCENARIOS_ROOT / 'prod', lib.SCENARIOS_ROOT / 'test']
+
+
+def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None:
+    """Register a worker as pending, put the scenario revisions campaigns still need onto it, then activate it.
+
+    Safe to repeat: a worker already pending is resumed rather than refused, and publishing a revision is
+    idempotent. The worker only becomes active when every needed revision is in place and matched.
+    """
+    import json
+    import worker_backfill
+    record = registry.validate_join(json.loads(Path(args.join_file).read_text(encoding='utf-8')))
+    name = record['name']
+    entry = registry.entry_from_join(record)
+    if not args.no_probe:
+        problems = registry.probe(entry, name)
+        if problems:
+            raise ValueError(f'not registering {name}: ' + '; '.join(problems))
+    listing = registry_command(ctx, 'list', '--admin', args.admin, run=run)
+    state = next((line.split('\t')[1] for line in listing.splitlines() if line.split('\t')[0] == name), None)
+    if state == 'pending':
+        out(f'{name} is already registered and pending: resuming')
+    elif state is not None:
+        raise ValueError(f'{name} is already registered ({state})')
+    else:
+        out(registry_command(ctx, 'add', '--join-file', '/join/worker.join.json', '--admin', args.admin,
+                             run=run, mounts=(f'{Path(args.join_file).resolve()}:/join/worker.join.json:ro',)).strip())
+    needed = [json.loads(line) for line in registry_command(ctx, 'revisions', '--admin', args.admin, run=run).splitlines() if line.strip().startswith('{')]
+    out(f'{len(needed)} scenario revisions are needed on {name}')
+    if needed:
+        dirs = [Path(d) for d in (args.scenarios or [])] or default_scenario_dirs()
+        bundles = worker_backfill.load_bundles(dirs, warn=out)
+        kwargs = {'publish': publish} if publish else {}
+        worker_backfill.backfill(needed, bundles, record['sysbox']['url'], record['sysbox']['token'], out=out, **kwargs)
+    out(registry_command(ctx, 'activate', name, '--admin', args.admin, '--reason', 'scenario revisions in place', run=run).strip())
+    out('Running api and gateway will start using it within seconds; no restart is needed.')
 
 
 def run_import(args, ctx, out=print, run=None) -> None:

@@ -74,12 +74,10 @@ export SYSFIELD_API_URL=http://127.0.0.1:39880 SYSFIELD_COOKIE_FILE=<管理员�
 ## 5. 之后加一台 worker
 
 1. 在新 worker 上做第 1 节。
-2. 把 join 文件复制到控制面，`./sysfield worker add --from worker.join.json`。
-3. **在没有环境正在创建、没有人提交时**重建 `api` 与 `gateway`：执行 `make deploy SERVICE="api gateway"`，然后 `make health`（生产上要先用 `docker compose --dry-run up -d --no-deps api gateway` 确认只会重建这两个，见[运维指南](../operations.md)）。
-4. 重新 `./sysfield scenario import --all`，让新 worker 拿到已发布的赛题。
-5. `./sysfield doctor`。
+2. 把 join 文件复制到控制面，**一条命令**：`./sysfield worker add --from worker.join.json --admin <管理员>`。它探测、登记为 `pending`、把进行中比赛用到的赛题发布到新 worker 并核对、再激活；运行中的 `api` 与 `gateway` 几秒内开始使用它，**不重建任何服务**。
+3. `./sysfield doctor`。
 
-目前加 worker 仍要重建这两个服务；把登记导入数据库（`worker import`，见[多宿主运行](../distributed-runtime.md#登记保存在数据库里可选迁移-042)）后，cordon、uncordon、capacity 已经可以对运行中的服务生效，新增 worker 随后一步实现。
+前提是登记已经导入数据库（`./sysfield worker import`，见[多宿主运行](../distributed-runtime.md#登记保存在数据库里可选迁移-042)）。没有导入的实例仍是旧做法：`worker add` 写 `workers.json`，重建 `api` 与 `gateway`，再 `./sysfield scenario import --all`。
 
 ## 和以前相比省掉了什么
 
@@ -94,6 +92,6 @@ export SYSFIELD_API_URL=http://127.0.0.1:39880 SYSFIELD_COOKIE_FILE=<管理员�
 ## 仍然手动的
 
 - worker 上的 `sysbox prepare/enroll` 和启动（`init` 只生成文件）。
-- 新增 worker 后重建 `api`、`gateway` 并重新导入赛题。
+- 登记没有导入数据库的实例，新增 worker 后仍要重建 `api`、`gateway` 并重新导入赛题。
 - B 榜发布方 `scorer` 需要管理员在管理端设置。
 - 控制面 `.env` 里密钥类变量（主密钥、WireGuard 私钥、密码）仍要自己生成（`openssl rand -hex 32`）。

@@ -175,5 +175,5 @@ access、Tetragon、观测消费者都是 **worker 自己栈里的容器**，随
 ## 9. 实现拆分
 
 1. **表与刷新**【已实现，迁移 042；增加 worker 与退役尚未做】：迁移 `workers`、令牌加解密、`api` 与 `gateway` 从表加载并周期刷新、四份清单同版本换入；`cordon`/`uncordon`/`capacity` 即时生效；环境变量作为回退来源，`worker adopt` 改为导入表。
-2. **增加 worker**：探测、`pending`、赛题回填、切 `active`；`worker add` 改为调用一次性子命令。
+2. **增加 worker**【已实现】：探测、`pending`、赛题回填、切 `active`。实现时核实的事实：控制面不保存 bundle 文件，Sysbox 也不能回读已发布的 revision，所以回填的来源是运维给出的赛题目录，以“bundle 摘要等于 revision id”和“worker 返回的运行时 revision 等于平台记录的”双重核对，对不上就整批停止、保持 `pending`（设计 §3.4 里“把已发布的 revision 发布到这台 worker”按此落地）。
 3. **退役**：前置条件检查与带残留退役（依赖 [重置时指定目标 worker 与放弃残留](reset-to-worker.md) 的残留确认）。

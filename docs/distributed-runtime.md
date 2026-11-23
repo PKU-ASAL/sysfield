@@ -111,7 +111,16 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
 - **令牌加密存库**：一个 AES-256-GCM 密文，密钥由 `SYSFIELD_MASTER_KEY` 派生，worker 名作为附加认证数据（密文不能搬到别的行）。读不开（主密钥与数据库不匹配）时 `api` 与 `gateway` 拒绝启动，不会退回旧变量。**主密钥轮换会使这些密文失效**，轮换流程要包含重新登记令牌；数据库备份与主密钥必须分开保管。
 - **状态**：`pending`（已登记，不放环境、不读）、`active`、`cordoned`（保留已有环境，不再放新的）、`retired`（终态，永不删除、不能同名重新登记）。每次改动保存操作者、原因和时间，数据库里禁止删除和改名。
 - **导入是一次性的、必须精确**：渲染回去的结果与原变量逐项不一致就拒绝，已有 worker 时拒绝，不合并。数据库有 worker 时仍设置的旧变量会被忽略并在日志里提示。
-- 现在数据库登记**不能新增 worker**（下一步实现：探测、`pending`、赛题回填、切 `active`）；退役也尚未提供。
+- **新增 worker 不再需要重建任何服务**：
+
+  ```sh
+  ./sysfield worker add --from worker.join.json --admin <管理员> [--scenarios <赛题目录>]...
+  ```
+
+  命令依次做：探测这台 worker → 登记为 `pending`（不接收环境、不被读取）→ 取出仍可能创建环境的 draft/committed/open 比赛用到的赛题 revision → 把它们发布到这台 worker 并逐个核对 → 才切 `active`。`api` 与 `gateway` 随后几秒内开始使用它，新 worker 先过能力探测，不应答则被拒绝、旧的继续运行。
+  - **赛题从哪来**：控制面只记 revision 的 id 和运行时应返回的 revision，**不保存 bundle 文件**，worker 的 Sysbox 也不能回读，所以要给出赛题目录（缺省 `campaigns/scenarios/prod` 与 `test`，必须与建赛时导入的是同一版本）。每个 revision 做两次核对：bundle 的摘要必须等于平台记录的 revision id；worker 返回的运行时 revision 必须等于平台记录的那个。**任何一个对不上，整批停止，worker 保持 `pending`**，不会激活一台缺赛题的 worker。已关闭、已归档比赛的 revision 不回填。
+  - 可重复运行：已经 `pending` 的同名 worker 会继续（发布是幂等的），已经在服务的则拒绝。join 文件以只读方式挂进一次性容器，令牌不出现在任何命令行或输出里。
+  - 二进制文件：运行时的发布接口只收文本，bundle 的 `sysbox/` 下有非 UTF-8 文件时报错。
 
 ### 环境如何分配到 worker
 

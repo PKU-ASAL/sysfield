@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -184,6 +186,13 @@ func (f *fakeAdminStore) SetState(_ context.Context, name string, to workerregis
 	f.calls = append(f.calls, "state:"+name+":"+string(to)+":"+reason+":"+actor)
 	return nil
 }
+func (f *fakeAdminStore) Insert(_ context.Context, e workerregistry.Entry, actor string) error {
+	f.calls = append(f.calls, "insert:"+e.Name+":"+string(e.State)+":"+actor)
+	return nil
+}
+func (f *fakeAdminStore) NeededRevisions(context.Context) ([]postgres.Revision, error) {
+	return []postgres.Revision{{ID: "sha256:aa", RuntimeRef: "rt-1"}}, nil
+}
 func (f *fakeAdminStore) SetCapacity(_ context.Context, name string, n int, reason, actor string) error {
 	f.calls = append(f.calls, "capacity:"+name+":"+reason)
 	return nil
@@ -226,4 +235,34 @@ func TestImportReadsTheContainersEnvironmentAndRefusesAnInexactRegistry(t *testi
 	err := workerRegistryCommand(t.Context(), []string{"import", "--admin", "ops"}, store, fakeAdmins{}, envOf(nil), &out)
 	require.Error(t, err)
 	require.Empty(t, store.calls)
+}
+
+func TestAddRegistersAPendingWorkerFromAJoinFileAndActivationNeedsAReason(t *testing.T) {
+	join := tmpJoin(t, "worker-n")
+	store := &fakeAdminStore{}
+	var out bytes.Buffer
+	run := func(args ...string) error {
+		out.Reset()
+		return workerRegistryCommand(t.Context(), args, store, fakeAdmins{}, envOf(nil), &out)
+	}
+	require.NoError(t, run("add", "--join-file", join, "--admin", "ops@example.org"))
+	require.Equal(t, []string{"insert:worker-n:pending:admin:ops@example.org"}, store.calls, "a new worker is only ever registered pending")
+	require.Contains(t, out.String(), "pending")
+	require.Error(t, run("add", "--admin", "ops"), "--join-file is required")
+	require.ErrorContains(t, run("activate", "worker-n", "--admin", "ops"), "--reason")
+	require.NoError(t, run("activate", "worker-n", "--admin", "ops", "--reason", "revisions in place"))
+	require.Equal(t, "state:worker-n:active:revisions in place:admin:ops", store.calls[1])
+	require.NoError(t, run("revisions", "--admin", "ops"))
+	require.JSONEq(t, `{"revision_id":"sha256:aa","runtime_revision":"rt-1"}`, strings.TrimSpace(out.String()))
+	for _, secret := range []string{strings.Repeat("a", 48), strings.Repeat("b", 48)} {
+		require.NotContains(t, out.String(), secret)
+	}
+}
+
+func tmpJoin(t *testing.T, name string) string {
+	t.Helper()
+	body := `{"schema":1,"name":"` + name + `","sysbox":{"url":"http://10.0.0.7:39876","token":"` + strings.Repeat("a", 48) + `"},"gateway":{"id":"gateway-` + name + `","url":"http://10.0.0.7:39881","control_token":"` + strings.Repeat("b", 48) + `"},"inventory_url":"http://10.0.0.7:39892/network-subnets"}`
+	path := filepath.Join(t.TempDir(), "join.json")
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	return path
 }
