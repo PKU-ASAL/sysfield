@@ -48,7 +48,7 @@ class ElasticStack(MultiHostStack):
     # ── the audit proxy ─────────────────────────────────
 
     def endpoints(self) -> Endpoints:
-        inner = super().endpoints()
+        inner = self.stack.endpoints()
         return Endpoints(web=f"http://127.0.0.1:{self.audit_port}", sysbox=inner.sysbox, postgres_port=inner.postgres_port)
 
     def direct_web(self) -> str:
@@ -78,8 +78,8 @@ class ElasticStack(MultiHostStack):
 
     def registry_run(self):
         """`worker_cli` runs its one-shot commands through this: the api image of this run's control plane."""
-        def run(*args):
-            return self.stack._compose(*args, capture_output=True).stdout
+        def run(*args, input=None):
+            return self.stack._compose(*args, capture_output=True, input=input).stdout
         return run
 
     def move_registry_to_database(self, admin: str) -> None:
@@ -140,8 +140,8 @@ class ElasticStack(MultiHostStack):
         join.write_bytes(guest.run(f"cat {GUEST_HOME}/worker.join.json").stdout)
         join.chmod(0o600)
         try:
-            worker_cli.registry_command(None, "add", "--join-file", "/join/worker.join.json", "--admin", admin,
-                                        run=self.registry_run(), mounts=(f"{join}:/join/worker.join.json:ro",))
+            worker_cli.registry_command(None, "add", "--join-file", "-", "--admin", admin,
+                                        run=self.registry_run(), stdin=join.read_text())
         except subprocess.CalledProcessError:
             return True
         finally:

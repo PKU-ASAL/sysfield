@@ -1,5 +1,12 @@
 # 重要变化
 
+## 未发布：`worker add` 经标准输入传 join 记录（修复）
+
+真实栈首次运行发现：数据库模式下 `./sysfield worker add` 把 join 文件（0600，属主是操作者）挂进容器，容器里的非 root 用户读不了，报 permission denied。单元测试用假执行器，看不出。
+
+- join 记录改经标准输入交给一次性命令（`--join-file -`），不再挂载文件；令牌不上命令行、不进环境变量、不落盘。`./sysfield worker add --from -` 也可直接读标准输入（如 `ssh worker cat worker.join.json | ./sysfield worker add --from -`）。
+- 修复弹性 E2E harness 的 `endpoints()` 调用。
+
 ## 未发布：弹性扩容全流程 E2E（`make e2e-multihost-elastic`）
 
 只涉及测试与 harness，不改产品行为。

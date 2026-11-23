@@ -42,14 +42,14 @@ func runWorkerRegistry(args []string) error {
 	if err != nil {
 		return err
 	}
-	return workerRegistryCommand(ctx, args, store, postgres.NewSecurityStore(pool), os.Getenv, os.Stdout)
+	return workerRegistryCommand(ctx, args, store, postgres.NewSecurityStore(pool), os.Getenv, os.Stdin, os.Stdout)
 }
 
 const workerUsage = "usage: worker-registry {import|list|revisions|add|activate NAME|cordon NAME|uncordon NAME|retire NAME|capacity NAME N} --admin USER [--reason TEXT] [--join-file FILE] [--carry-residue]"
 
 // workerRegistryCommand changes or shows the worker registry. Every change names an approved administrator and a
 // reason, which are stored with the change; nothing prints a token.
-func workerRegistryCommand(ctx context.Context, args []string, store workerAdmin, admins adminResolver, env func(string) string, out io.Writer) error {
+func workerRegistryCommand(ctx context.Context, args []string, store workerAdmin, admins adminResolver, env func(string) string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(workerUsage)
 	}
@@ -87,7 +87,15 @@ func workerRegistryCommand(ctx context.Context, args []string, store workerAdmin
 		if *joinFile == "" {
 			return errors.New("--join-file is required")
 		}
-		data, err := os.ReadFile(*joinFile)
+		var data []byte
+		var err error
+		if *joinFile == "-" {
+			// The control-plane CLI sends the record on standard input so no file permission has to match the
+			// user this image runs as, and the tokens stay off the command line.
+			data, err = io.ReadAll(io.LimitReader(in, 1<<20))
+		} else {
+			data, err = os.ReadFile(*joinFile)
+		}
 		if err != nil {
 			return fmt.Errorf("read join record: %w", err)
 		}

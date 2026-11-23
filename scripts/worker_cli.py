@@ -1,6 +1,7 @@
 """Command dispatch for `sysfield worker`; the logic lives in worker_join and worker_registry."""
 from __future__ import annotations
 
+import sys
 import argparse
 import json
 from pathlib import Path
@@ -41,12 +42,16 @@ def database_mode(ctx) -> bool:
         return False
 
 
-def registry_command(ctx, action: str, *extra: str, run=None, mounts: tuple[str, ...] = ()) -> str:
-    """Run the one-shot `worker-registry` command in the api image, which reads the database directly."""
+def registry_command(ctx, action: str, *extra: str, run=None, stdin: str | None = None) -> str:
+    """Run the one-shot `worker-registry` command in the api image, which reads the database directly.
+
+    `stdin` is how a secret-bearing file reaches the container: not on the command line (visible in `ps`), not in
+    the environment (visible in `docker inspect`), and not as a bind mount, whose owner and mode would have to match
+    the user the image runs as."""
     import compose
-    run = run or (lambda *a: compose.run(ctx, *a, capture_output=True).stdout)
-    volumes = [part for mount in mounts for part in ('-v', mount)]
-    return run('run', '--rm', '--no-deps', '-T', *volumes, 'api', 'worker-registry', action, *extra)
+    run = run or (lambda *a, **k: compose.run(ctx, *a, capture_output=True, **k).stdout)
+    options = {} if stdin is None else {'input': stdin}
+    return run('run', '--rm', '--no-deps', '-T', 'api', 'worker-registry', action, *extra, **options)
 
 
 def run_database(args, ctx, out=print, run=None) -> None:
@@ -72,6 +77,13 @@ def default_scenario_dirs() -> list:
     return [lib.SCENARIOS_ROOT / 'prod', lib.SCENARIOS_ROOT / 'test']
 
 
+def read_join(source: str) -> str:
+    """The join record from a file, or from standard input when the source is `-` (for example piped over ssh)."""
+    if source == '-':
+        return sys.stdin.read()
+    return Path(source).read_text(encoding='utf-8')
+
+
 def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None:
     """Register a worker as pending, put the scenario revisions campaigns still need onto it, then activate it.
 
@@ -80,7 +92,8 @@ def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None
     """
     import json
     import worker_backfill
-    record = registry.validate_join(json.loads(Path(args.join_file).read_text(encoding='utf-8')))
+    join_text = read_join(args.join_file)
+    record = registry.validate_join(json.loads(join_text))
     name = record['name']
     entry = registry.entry_from_join(record)
     if not args.no_probe:
@@ -94,8 +107,7 @@ def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None
     elif state is not None:
         raise ValueError(f'{name} is already registered ({state})')
     else:
-        out(registry_command(ctx, 'add', '--join-file', '/join/worker.join.json', '--admin', args.admin,
-                             run=run, mounts=(f'{Path(args.join_file).resolve()}:/join/worker.join.json:ro',)).strip())
+        out(registry_command(ctx, 'add', '--join-file', '-', '--admin', args.admin, run=run, stdin=join_text).strip())
     needed = [json.loads(line) for line in registry_command(ctx, 'revisions', '--admin', args.admin, run=run).splitlines() if line.strip().startswith('{')]
     out(f'{len(needed)} scenario revisions are needed on {name}')
     if needed:
