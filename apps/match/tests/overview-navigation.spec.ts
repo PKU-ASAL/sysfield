@@ -38,7 +38,10 @@ test("rank search, trend selection and progress survive navigation", async ({
   await page.goto("/admin/campaigns/l1");
   const search = page.getByRole("searchbox", { name: "筛选排名队伍" });
   await search.fill("bravo");
-  const row = page.getByRole("row").filter({ hasText: "bravo" });
+  const row = page
+    .getByRole("tabpanel", { name: "成绩排名" })
+    .getByRole("row")
+    .filter({ hasText: "bravo" });
   await expect(row.getByRole("cell").first()).toHaveText("2");
   await row.getByRole("button").click();
   await expect(

@@ -1,5 +1,40 @@
 import { test, expect } from "@playwright/test";
 import { mock } from "./fixtures";
+test("matrix and table share cursor, page size and export scope", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/team-progress?*", (route) => {
+    const after = new URL(route.request().url()).searchParams.get("after");
+    return route.fulfill({
+      json: {
+        snapshot_at: "2026-11-10T12:00:00Z",
+        teams: [
+          {
+            id: after || "first",
+            name: "值班队",
+            activated: true,
+            matches: [],
+          },
+        ],
+        next: after ? undefined : "second",
+      },
+    });
+  });
+  await page.goto("/admin/campaigns/l1?view=progress");
+  await page.getByRole("button", { name: "下一页队伍" }).click();
+  await page.getByRole("tab", { name: "表格", exact: true }).click();
+  await expect(page.getByLabel("队伍分页")).toContainText("第 2 页");
+  const csv = page.getByRole("link", { name: "导出当前页 CSV" });
+  await expect(csv).toHaveAttribute(
+    "href",
+    /after=second.*limit=10&format=csv/,
+  );
+  await page.getByLabel("每页记录数").click();
+  await page.getByRole("option", { name: "25 队" }).click();
+  await expect(page.getByLabel("队伍分页")).toContainText("第 1 页");
+  await expect(csv).toHaveAttribute("href", /after=&.*limit=25&format=csv/);
+});
 test("administrator sees named teams, per-scenario lanes and distinct completion/anomaly states", async ({
   page,
 }) => {
@@ -54,6 +89,14 @@ test("administrator sees named teams, per-scenario lanes and distinct completion
   );
   await page.goto("/admin/campaigns/l1");
   await page.getByRole("tab", { name: "队伍进度" }).click();
+  const matrix = page.getByRole("table", { name: "检查点矩阵" });
+  await matrix
+    .getByRole("button", { name: /第一队.*检查点 1.*已完成/ })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("完成于 G0");
+  await page.getByRole("dialog").getByRole("button", { name: "关闭" }).click();
+  await expect(matrix).toContainText("未分配");
+  await page.getByRole("tab", { name: "表格", exact: true }).click();
   await expect(page.getByRole("table", { name: "队伍赛题进度" })).toContainText(
     "第一队",
   );
