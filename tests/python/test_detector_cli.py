@@ -197,3 +197,18 @@ def test_the_cli_exposes_the_four_actions():
     assert result.returncode == 0
     for action in ("up", "publish", "down", "status"):
         assert action in result.stdout
+
+
+def test_up_records_expiry_only_for_credentials_it_issued(tmp_path, monkeypatch):
+    item, recorder = lay(tmp_path), Recorder(monkeypatch)
+    run_up(item, recorder, tmp_path, days=10)
+    first = detector.parse_env(item.env.read_text())
+    assert set(k for k in first if k.startswith("CREDENTIAL_EXPIRES_AT_")) == {"CREDENTIAL_EXPIRES_AT_DETECTOR", "CREDENTIAL_EXPIRES_AT_SCORER"}
+    run_up(item, recorder, tmp_path, days=30)
+    again = detector.parse_env(item.env.read_text())
+    assert again["CREDENTIAL_EXPIRES_AT_SCORER"] == first["CREDENTIAL_EXPIRES_AT_SCORER"], "a kept credential keeps its recorded expiry"
+    (item.secrets / "scorer-platform-token").unlink()
+    run_up(item, recorder, tmp_path, days=30)
+    renewed = detector.parse_env(item.env.read_text())
+    assert renewed["CREDENTIAL_EXPIRES_AT_SCORER"] > first["CREDENTIAL_EXPIRES_AT_SCORER"]
+    assert renewed["CREDENTIAL_EXPIRES_AT_DETECTOR"] == first["CREDENTIAL_EXPIRES_AT_DETECTOR"]

@@ -161,7 +161,7 @@ def test_a_detector_pair_is_checked_and_expiry_is_said_to_be_unchecked(tmp_path)
     code, lines = run(ctx, report=lambda d: fresh())
     assert code == 0
     text = "\n".join(lines)
-    assert "detector cf-1 secrets" in text and "credential expiry" in text and "not checked" in text
+    assert "detector cf-1 secrets" in text and "credential expiry" in text and "not recorded" in text
     assert any("scorer report" in l for l in levels(lines, "ok"))
 
 
@@ -210,3 +210,13 @@ def test_container_state_is_read_from_both_json_shapes(tmp_path):
     assert code == 0 and any("1 running" in l for l in levels(lines, "ok"))
     code, lines = run(ctx, container_lines=lambda: "")
     assert any("none found" in l for l in levels(lines, "warn"))
+
+
+def test_expiry_estimates_warn_then_fail(tmp_path):
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    at = lambda days: (now + timedelta(days=days)).isoformat()  # noqa: E731
+    values = {"CREDENTIAL_EXPIRES_AT_DETECTOR": at(20), "CREDENTIAL_EXPIRES_AT_SCORER": at(3)}
+    out = doctor.check_expiry("detector c", values, now=now)
+    assert [r.level for r in out] == ["ok", "warn"] and "estimate" in out[0].detail
+    assert doctor.check_expiry("d", {"CREDENTIAL_EXPIRES_AT_SCORER": at(-2)}, now=now)[0].level == "fail"
+    assert doctor.check_expiry("d", {"CREDENTIAL_EXPIRES_AT_SCORER": "junk"}, now=now)[0].level == "warn"
