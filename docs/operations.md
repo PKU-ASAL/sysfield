@@ -238,6 +238,29 @@ gateway 重启不会让观测导出游标作废：签名密钥由 `SYSFIELD_MAST
 
 后端在事务中重新检查激活状态：已激活、未批准或已有登录凭据的队伍跳过，未选队伍不受影响；不属于本场的 ID 会使整批失败。邀请最多有效 24 小时，不晚于比赛结束。此功能不保存可重复下载的文件，也不自动重试写请求；响应丢失时先核对状态，再次确认会重新签发并使上一批链接失效。CSV 含邀请凭据，通过受保护渠道分发。
 
+### 用命令行签发检测与评分凭据
+
+检测服务（`detector`）和评分服务（`scorer`）的凭据可以不经过管理页，由控制节点上的一次性容器签发，令牌只写进文件，不打印、不经过命令行参数。身份和权限由 profile 固定，不能自己填：
+
+| profile | 服务身份 | 权限 |
+| --- | --- | --- |
+| `detector` | `detector` | `analysis:observations:read` |
+| `scorer` | `scorer` | `scoring:read`、`scoring:adjustment:write` |
+
+```sh
+docker compose --project-name <project> --env-file <env 文件> -f deploy/compose.yaml \
+  run --rm --no-deps -v /etc/sysfield/detector:/out api \
+  issue-service-credential --campaign <比赛 ID> --profile scorer \
+  --admin <管理员邮箱或用户 ID> --out /out/scorer-platform-token
+```
+
+- 容器内用户是 `app`（UID/GID 10001），写出的文件为 0640，属主 10001:10001，与检测服务容器的缺省用户一致，目录需要允许该用户写入。
+- `--admin` 必须是一位**已批准的管理员**：凭据按这位管理员的名义签发，规则与管理页相同，管理员被停用或撤权，凭据随之失效。命令不会创造新的签发者。
+- 有效期 `--days` 1 到 30，缺省 30；凭据只绑定 `--campaign` 这一场。
+- 幂等：`--out` 已存在且里面是这场比赛、这个 profile 的有效凭据时什么也不做；里面是别的内容时报错且不覆盖，需要先移走。
+- 目的文件在签发前先创建；如果写出失败，刚签发的凭据会被立刻吊销，不会留下无人持有的令牌。
+- 其他一次性运维子命令（如 `local-admin-reset`）用同样方式运行：同一个镜像、`run --rm --no-deps api <子命令>`。
+
 ### 分析服务与 B 榜
 
 管理员在“服务凭据”选择比赛后签发只读分析、B 榜发布或明确的组合权限；全局凭据仅由超级管理员管理。凭据只显示一次；轮换先签发并部署新凭据，再撤销旧凭据。比赛只读分析包含本场保留的历史、退休和 admin-only 遥测，不改变普通蓝队权限。

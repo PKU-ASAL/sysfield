@@ -77,11 +77,17 @@ type config struct {
 func main() {
 	configenv.MustUseCurrent()
 	if len(os.Args) > 1 {
-		if len(os.Args) != 2 || os.Args[1] != "local-admin-reset" {
-			fmt.Fprintln(os.Stderr, "usage: sysfield-match [local-admin-reset]")
+		var err error
+		switch {
+		case len(os.Args) == 2 && os.Args[1] == "local-admin-reset":
+			err = runLocalAdminReset()
+		case os.Args[1] == "issue-service-credential":
+			err = runIssueServiceCredential(os.Args[2:])
+		default:
+			fmt.Fprintln(os.Stderr, "usage: sysfield-match [local-admin-reset | issue-service-credential ...]")
 			os.Exit(2)
 		}
-		if err := runLocalAdminReset(); err != nil {
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "sysfield-match:", err)
 			os.Exit(1)
 		}
