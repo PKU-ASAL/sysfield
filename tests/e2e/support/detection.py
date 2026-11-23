@@ -33,7 +33,7 @@ def expected_bps(alerts):
     return min(6000, min(3500, deductions["scan"] + deductions["poc"] + deductions["honeypot"]) + deductions["behavior"])
 
 
-# The service profiles of docs/ongoing/service-identity.md: one identity per workload.
+# The service profiles in deploy/detection/README.md: one identity per workload.
 DETECTION_PROFILE = ("detection", ["analysis:observations:read"])
 SCORER_PROFILE = ("scorer", ["scoring:read", "scoring:adjustment:write"])
 

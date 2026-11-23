@@ -253,7 +253,29 @@ export SYSFIELD_COOKIE_FILE=/root/sysfield-admin.cookies   # 受保护，不提�
 
 - 队伍用一次性邀请激活，换取长期 token；下载接入包时控制面按放置记录选择对应 worker 的接入网关。
 - 蓝队按 Match 的 observation 授权读取/导出；观测前端和导出都必须绑定当前 assignment generation。
-- B 榜启用与发布方配置在管理端完成。检测服务的评分器使用绑定 `campaign_id` 的 `scoring:adjustment:write` 服务凭据发布；平台也支持再绑定 `team_id` 的凭据，但评分器目前不使用，见[进行中任务](../ongoing/detection.md#后续方向评分发布的权限收敛)。凭据用平台服务凭据接口签发，评分器的部署见[检测 Docker 部署](../../deploy/detection/README.md)。
+- B 榜启用与发布方配置在管理端完成，检测与评分的部署见下一节。
+
+### 6.1 检测与评分（每场比赛一套，部署在控制节点）
+
+检测服务（detection）和评分服务（scorer）绑定一场比赛，独立于主 compose 项目运行，各自只拿自己的密钥。完整变量、密钥文件和固定值见[检测 Docker 部署](../../deploy/detection/README.md)，行为与限制见[检测指南](../detection.md)。
+
+> 当前是手工流程；引入 `./sysfield detector up` 后，这一节会改为一条命令，本节的签发和写文件步骤随之取消。
+
+1. **签发两张比赛级服务凭据**（管理端 → 服务凭据，选这场比赛）。服务身份一栏**只填** `detection` 和 `scorer`，不要附带中文说明，否则身份会变成别的字符串，B 榜发布会被平台以 403 拒绝：
+
+   | 名称（建议） | 服务身份 | 授权用途 |
+   | --- | --- | --- |
+   | `detection-<比赛简称>` | `detection` | 检测服务：读取观测（`analysis:observations:read`） |
+   | `scorer-<比赛简称>` | `scorer` | 评分服务：读取本场 B 榜数据并发布扣减（`scoring:read` 加 `scoring:adjustment:write`） |
+
+   有效期要晚于 B 榜 `accept_until`。令牌只显示一次，**不要贴进对话或文档**。
+2. **写密钥文件**：在控制节点的 `DETECTION_SECRET_DIR`（建议 `/etc/sysfield/detection`，目录 0750，文件 0640，属主 root、组 10001）放四个文件：`detection-platform-token`、`scorer-platform-token`（上一步的两个令牌，用 `read -rs` 读入再写文件，不经过命令行参数），以及自己生成的 `detection-api-token`、`detection-cursor-key`（各 `openssl rand -hex 32`）。
+3. **配置 B 榜发布方**：比赛成绩页把 `publisher` 设为 `scorer`，`accept_until` 不早于比赛关闭。配置可再次修改，但不能删除。
+4. **以预览启动**：填 `deploy/detection/.env.example` 对应的私有配置（`BSCORE_MODE=preview`），先 `--dry-run`，再启动 `detection`，确认 `/v1/sources` 无错误后启动 `scorer`（`--profile scoring`）。
+5. **核对预览**：`report.json` 中每个目标状态为 `preview`，没有错误，预计比例符合预期；此时平台上没有任何扣分指令。
+6. **发布**：确认后把 `BSCORE_MODE` 改为 `publish` 并重建 `scorer`。发布可纠正：用更高版本重发，可降为 0。
+
+注意：主密钥 `SYSFIELD_MASTER_KEY` 也派生 gateway 的游标签名密钥，比赛期间不要轮换（见[部署与配置](../deployment.md)）。
 
 ## 7. 日常运维与下线
 
@@ -294,7 +316,7 @@ make health
 - [ ] 赛题已导入，控制面能看到 revision；新 worker 已重新导入。
 - [ ] 建赛、commit、open 完成，至少一个 Assignment 达到 ready。
 - [ ] 队伍邀请、接入包、WireGuard 连通和 flag 提交通过。
-- [ ] 蓝队能从环境所在 worker 的归档查询/导出，B 榜目标和扣分链路按需验证。
+- [ ] 蓝队能从环境所在 worker 的归档查询/导出；启用检测与评分时，两张服务凭据身份为 `detection` 与 `scorer`，B 榜 `publisher` 为 `scorer`，预览报告无错误后再发布。
 - [ ] 归档/清理演练完成，worker 没有残留环境。
 
 更细的宿主准备、升级和故障处理见[部署与配置](../deployment.md)、[多宿主运行](../distributed-runtime.md)、[日常运维](../operations.md)和[测试与验收](../testing.md)。
