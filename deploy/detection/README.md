@@ -16,8 +16,21 @@ gateway 和 worker reader 需要支持跨快照增量读取。复制本目录 `.
 | `detection-cursor-key` | 游标签名密钥，至少 32 字符 | ✓ | |
 | `scorer-platform-token` | 评分凭据，服务身份 `scorer`，scope `scoring:read` 和 `scoring:adjustment:write` | | ✓ |
 
-文件用 UID/GID 10001 可读，建议 0640，目录 0750。两张平台凭据由管理员在管理页「服务凭据」签发，只绑定本场比赛，
+文件用 `DETECTION_UID`/`DETECTION_GID`（缺省 10001）可读，建议 0640，目录 0750。两张平台凭据由管理员在管理页「服务凭据」签发，只绑定本场比赛，
 名称建议 `<画像>-<比赛简称>`（如 `scorer-1120`），到期晚于 B 榜 `accept_until`。原文只在签发时显示一次，写进私有文件，不要贴进对话或日志。
+
+## 容器内固定值
+
+下列值写死在 compose 里，不是可配置项，也不要放进私有配置：
+
+| 位置 | 值 | 说明 |
+| --- | --- | --- |
+| detection 状态目录 | `/data`（卷 `detection-state`） | SQLite 状态库、规则摘要 |
+| scorer 状态目录 | `/data`（卷 `scoring-state`） | `report.json` |
+| detection 容器内端口 | `8080` | 宿主端口由 `DETECTION_HOST_PORT` 决定 |
+| scorer 访问 detection | `http://detection:8080` | 同一 compose 项目内的服务名 |
+| 密钥挂载位置 | `/run/secrets/<名字>` | 由 `*_TOKEN_FILE`、`DETECTION_CURSOR_KEY_FILE` 指向 |
+| 容器安全 | 只读根文件系统、`cap_drop: ALL`、`no-new-privileges` | 不要为了调试放宽 |
 
 ## 检测服务
 
