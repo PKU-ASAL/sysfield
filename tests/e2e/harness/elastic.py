@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import urllib.request
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -65,6 +66,16 @@ class ElasticStack(MultiHostStack):
                         "-v", f"{self.audit_dir / 'default.conf'}:/etc/nginx/conf.d/default.conf:ro",
                         "-v", f"{self.audit_dir / 'logs'}:/var/log/nginx", AUDIT_IMAGE],
                        check=True, capture_output=True, text=True)
+        # `docker run -d` returns before nginx listens; the first request must not race it.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.audit_port}/health", timeout=3):
+                    break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("the audit proxy did not start answering")
+                time.sleep(0.5)
         self.log(f"audit proxy on :{self.audit_port} in front of the web entrance :{self.stack.ports['web']}")
 
     def audit_text(self) -> str:
