@@ -353,6 +353,8 @@ def main() -> None:
         if action == 'add':
             item.add_argument('--from', dest='join_file', required=True, help='worker init 生成的 join 文件')
             item.add_argument('--no-probe', action='store_true', help='不探测 worker 是否可达')
+            item.add_argument('--admin', help='已批准的管理员；数据库模式下必填')
+            item.add_argument('--scenarios', action='append', type=Path, help='赛题目录（可重复；缺省 campaigns/scenarios 的 prod 与 test）；数据库模式下用来把赛题回填到新 worker')
         if action in ('cordon', 'uncordon', 'capacity'):
             item.add_argument('name')
         if action == 'capacity':

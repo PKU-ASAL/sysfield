@@ -80,3 +80,25 @@ func TestFromEnvironmentRefusesWhatItCannotReproduceWithoutQuotingTokens(t *test
 		}
 	}
 }
+
+func TestAJoinRecordBecomesAPendingEntryAndNothingUnknownIsDropped(t *testing.T) {
+	good := `{"schema":1,"name":"worker-n","sysbox":{"url":"http://10.0.0.7:39876/","token":"` + tokA + `"},"gateway":{"id":"gateway-worker-n","url":"http://10.0.0.7:39881","control_token":"` + tokB + `"},"observation":{"url":"http://10.0.0.7:39883","token":"` + tokA + `x"},"inventory_url":"http://10.0.0.7:39892/network-subnets"}`
+	e, err := FromJoin([]byte(good))
+	if err != nil || e.State != Pending || e.RuntimeURL != "http://10.0.0.7:39876" || e.ObservationURL == "" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	for name, bad := range map[string]string{
+		"unknown field":    strings.Replace(good, `"name"`, `"region":"x","name"`, 1),
+		"old schema":       strings.Replace(good, `"schema":1`, `"schema":2`, 1),
+		"bad name":         strings.Replace(good, "worker-n", "no good", 1),
+		"no gateway":       strings.Replace(good, `"gateway":{"id":"gateway-worker-n","url":"http://10.0.0.7:39881","control_token":"`+tokB+`"},`, "", 1),
+		"half observation": strings.Replace(good, `,"token":"`+tokA+`x"`, "", 1),
+		"junk":             "{",
+	} {
+		if _, err := FromJoin([]byte(bad)); err == nil {
+			t.Errorf("%s: accepted", name)
+		} else if strings.Contains(err.Error(), tokA) || strings.Contains(err.Error(), tokB) {
+			t.Errorf("%s: the error quotes a token", name)
+		}
+	}
+}

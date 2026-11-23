@@ -236,3 +236,33 @@ func (s *WorkerStore) SetCapacity(ctx context.Context, name string, capacity int
 	}
 	return nil
 }
+
+// Revision is a published scenario revision as the control plane recorded it: its content-addressed id and the
+// runtime revision every worker must return for the same files.
+type Revision struct {
+	ID         string
+	RuntimeRef string
+}
+
+// NeededRevisions lists the revisions a worker must hold to receive environments of any campaign that can still
+// create them: draft, committed or open, and not retired from the campaign. Closed and archived campaigns do not
+// create environments again, so they are left out.
+func (s *WorkerStore) NeededRevisions(ctx context.Context) ([]Revision, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT sc.revision_id, sc.bundle_ref FROM scenarios sc
+ JOIN campaign_scenarios cs ON cs.revision_id = sc.revision_id AND cs.retired_at IS NULL
+ JOIN campaigns c ON c.id = cs.campaign_id AND c.state IN ('draft','committed','open')
+ ORDER BY sc.revision_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Revision
+	for rows.Next() {
+		var r Revision
+		if err := rows.Scan(&r.ID, &r.RuntimeRef); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

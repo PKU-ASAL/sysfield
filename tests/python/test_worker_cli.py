@@ -349,14 +349,6 @@ def test_in_database_mode_changes_go_to_the_database_with_an_admin_and_a_reason(
     assert len(calls) == 3, "refused commands never reach the database"
 
 
-def test_adding_a_worker_is_refused_in_database_mode_instead_of_writing_a_stale_file(tmp_path):
-    ctx = database_ctx(tmp_path)
-    (tmp_path / "w.json").write_text("{}")
-    with pytest.raises(ValueError, match="not available yet"):
-        cli.run_control(args(action="add", join_file=str(tmp_path / "w.json"), admin="ops"), ctx, out=lambda *_: None)
-    assert not (ctx.data_root / "workers.json").exists()
-
-
 def test_file_mode_is_unchanged_until_an_import_has_happened(tmp_path):
     ctx = ctx_for(tmp_path)
     assert not cli.database_mode(ctx)
@@ -364,3 +356,122 @@ def test_file_mode_is_unchanged_until_an_import_has_happened(tmp_path):
     (tmp_path / "w.json").write_text(json.dumps(record))
     cli.run_control(args(action="add", join_file=str(tmp_path / "w.json")), ctx, out=lambda *_: None)
     assert (ctx.data_root / "workers.json").exists()
+
+
+# ── adding a worker in database mode ──
+
+import hashlib  # noqa: E402
+import struct  # noqa: E402
+
+import worker_backfill  # noqa: E402
+
+
+def bundle(marker: str) -> dict:
+    return {"metadata.yaml": f"name: {marker}\n".encode(), "sysbox/main.hcl": f"# {marker}\n".encode(), "sysbox/files/a.txt": b"text"}
+
+
+def go_style_digest(files: dict) -> str:
+    h = hashlib.sha256()
+    for path in sorted(files):
+        for part in (path.encode(), files[path]):
+            h.update(struct.pack(">Q", len(part)))
+            h.update(part)
+    return "sha256:" + h.hexdigest()
+
+
+def test_the_bundle_digest_is_the_platforms_content_address():
+    files = bundle("x")
+    assert worker_backfill.digest(files) == go_style_digest(files)
+    assert worker_backfill.digest(files) != worker_backfill.digest(bundle("y"))
+    # Verified once against the Go implementation on a real bundle (campaigns/scenarios/prod/L1-struts2).
+
+
+def test_only_the_topology_subtree_goes_to_the_worker_and_binary_files_are_refused():
+    assert worker_backfill.topology_files(bundle("x")) == {"main.hcl": "# x\n", "files/a.txt": "text"}
+    with pytest.raises(ValueError, match="UTF-8"):
+        worker_backfill.topology_files({"sysbox/img.bin": b"\xff\xfe"})
+
+
+def test_nothing_is_published_unless_every_needed_revision_matches_a_bundle():
+    a, b = bundle("a"), bundle("b")
+    bundles = {worker_backfill.digest(a): a}
+    published = []
+    needed = [{"revision_id": worker_backfill.digest(a), "runtime_revision": "rt-a"},
+              {"revision_id": worker_backfill.digest(b), "runtime_revision": "rt-b"}]
+    with pytest.raises(ValueError, match="no scenario directory matches"):
+        worker_backfill.backfill(needed, bundles, "http://w", "t", publish=lambda *x: published.append(x) or "rt-a", out=lambda *_: None)
+    assert published == [], "a partial backfill would leave a worker that cannot start some scenarios"
+
+
+def test_a_worker_that_answers_a_different_runtime_revision_stops_the_backfill():
+    a = bundle("a")
+    needed = [{"revision_id": worker_backfill.digest(a), "runtime_revision": "rt-a"}]
+    with pytest.raises(ValueError, match="different runtime revision"):
+        worker_backfill.backfill(needed, {worker_backfill.digest(a): a}, "http://w", "t", publish=lambda *x: "rt-WRONG", out=lambda *_: None)
+    assert worker_backfill.backfill(needed, {worker_backfill.digest(a): a}, "http://w", "t", publish=lambda *x: "rt-a", out=lambda *_: None) == 1
+
+
+def database_add(tmp_path, listing="", needed=(), publish=None, scenarios=None, probe_ok=True, monkeypatch=None):
+    ctx = database_ctx(tmp_path)
+    record, _ = made_record(tmp_path)
+    join = tmp_path / "worker.join.json"
+    join.write_text(json.dumps(record))
+    calls = []
+
+    def run(*argv):
+        calls.append(argv)
+        action = argv[argv.index("worker-registry") + 1]
+        if action == "list":
+            return listing
+        if action == "revisions":
+            return "\n".join(json.dumps(n) for n in needed)
+        return "ok\n"
+    a = args(action="add", join_file=str(join), admin="ops", scenarios=scenarios, no_probe=True)
+    out = []
+    return ctx, a, calls, run, out, record
+
+
+def actions(calls):
+    return [c[c.index("worker-registry") + 1] for c in calls]
+
+
+def test_a_new_worker_is_registered_pending_backfilled_and_only_then_activated(tmp_path):
+    a_files = bundle("a")
+    scen = tmp_path / "scen"
+    (scen / "one").mkdir(parents=True)
+    for path, content in a_files.items():
+        target = scen / "one" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    ctx, a, calls, run, out, record = database_add(tmp_path, needed=[{"revision_id": worker_backfill.digest(a_files), "runtime_revision": "rt-a"}], scenarios=[scen])
+    published = []
+    cli.add_to_database(a, ctx, out.append, run=run, publish=lambda url, token, files: published.append((url, token, files)) or "rt-a")
+    assert actions(calls) == ["list", "add", "revisions", "activate"], "activation is the last step"
+    assert published and published[0][0] == record["sysbox"]["url"] and published[0][2] == {"main.hcl": "# a\n", "files/a.txt": "text"}
+    add_call = calls[1]
+    assert "-v" in add_call and add_call[add_call.index("-v") + 1].endswith(":/join/worker.join.json:ro"), "the join file is mounted read-only, not passed on a command line"
+    assert record["sysbox"]["token"] not in " ".join(" ".join(c) for c in calls), "no token on any command line"
+    assert record["sysbox"]["token"] not in "\n".join(out)
+
+
+def test_a_failed_backfill_leaves_the_worker_pending_and_never_activates(tmp_path):
+    ctx, a, calls, run, out, _ = database_add(tmp_path, needed=[{"revision_id": "sha256:missing", "runtime_revision": "rt"}], scenarios=[tmp_path])
+    with pytest.raises(ValueError, match="no scenario directory matches"):
+        cli.add_to_database(a, ctx, out.append, run=run)
+    assert "activate" not in actions(calls) and "add" in actions(calls)
+
+
+def test_repeating_add_resumes_a_pending_worker_and_refuses_one_that_is_already_serving(tmp_path):
+    ctx, a, calls, run, out, _ = database_add(tmp_path, listing="worker-01\tpending\tcapacity=0\n")
+    cli.add_to_database(a, ctx, out.append, run=run)
+    assert actions(calls) == ["list", "revisions", "activate"], "no second registration"
+    ctx, a, calls, run, out, _ = database_add(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path, listing="worker-01\tactive\tcapacity=0\n")
+    with pytest.raises(ValueError, match="already registered"):
+        cli.add_to_database(a, ctx, out.append, run=run)
+    assert actions(calls) == ["list"]
+
+
+def test_a_worker_with_nothing_to_backfill_is_activated_without_needing_scenario_directories(tmp_path):
+    ctx, a, calls, run, out, _ = database_add(tmp_path, needed=[])
+    cli.add_to_database(a, ctx, out.append, run=run)
+    assert actions(calls) == ["list", "add", "revisions", "activate"]

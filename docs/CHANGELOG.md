@@ -1,5 +1,15 @@
 # 重要变化
 
+## 未发布：数据库登记下新增 worker 不需要重建服务（探测、pending、赛题回填、激活）
+
+影响 `services/match` 的一次性命令 `worker-registry`、`./sysfield worker add`。**不新增迁移。**
+
+- `./sysfield worker add --from <join 文件> --admin <管理员> [--scenarios <赛题目录>]`（登记已导入数据库时）：探测 worker → 登记为 `pending` → 发布仍可能创建环境的比赛（draft、committed、open，未从比赛撤下）所需的赛题 revision → 切 `active`。运行中的 `api`、`gateway` 几秒内开始使用，新 worker 仍要过能力探测。
+- **回填的来源是赛题目录**：控制面只记 revision id 与运行时应返回的 revision，不保存 bundle 文件，Sysbox 也不能回读。每个 revision 双重核对（bundle 摘要等于 revision id；worker 返回的运行时 revision 等于平台记录的），任何一个对不上整批停止、worker 保持 `pending`，不会激活一台缺赛题的 worker。Python 的摘要实现与 Go 的 `ComputeDigest` 在真实 bundle 上逐位相同。
+- 新的一次性子命令：`worker-registry add --join-file`（只能登记为 pending）、`activate`、`revisions`。可重复运行：已 `pending` 的同名 worker 继续，已在服务的拒绝。join 文件只读挂载，令牌不出现在命令行或输出里。
+- 验证：核心 `FromJoin`（未知字段被拒、错误不引用令牌）；PostgreSQL 集成测试（哪些比赛需要回填）；Python 测试覆盖顺序（激活是最后一步）、不能部分回填、运行时 revision 不一致即停止、重复运行；对回填校验与顺序做过变异检查。
+- 范围外：退役（见 `docs/ongoing/dynamic-workers.md`）；真实栈验证（按约定最后统一跑）；运行时发布接口只收文本，`sysbox/` 下有二进制文件的赛题会报错。
+
 ## 未发布：worker 登记可以放进数据库，cordon 与容量对运行中的服务即时生效（迁移 042）
 
 影响 `services/match`（`api`、`gateway`）、`./sysfield worker`。**新增迁移 042，不改历史迁移。兼容：不导入就完全不变。**

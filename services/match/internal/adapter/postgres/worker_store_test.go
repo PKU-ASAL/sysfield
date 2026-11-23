@@ -3,8 +3,10 @@ package postgres_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/workerregistry"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -142,4 +144,29 @@ func TestImportFillsAnEmptyRegistryOnceAndNeverMerges(t *testing.T) {
 	snap, err = fresh.Snapshot(ctx)
 	require.NoError(t, err)
 	require.Empty(t, snap.Entries)
+}
+
+func TestOnlyRevisionsOfCampaignsThatCanStillCreateEnvironmentsAreNeeded(t *testing.T) {
+	store, pool := freshWorkers(t)
+	ctx := t.Context()
+	has := func(rev string) bool {
+		list, err := store.NeededRevisions(ctx)
+		require.NoError(t, err)
+		for _, r := range list {
+			if r.ID == rev {
+				require.Equal(t, "bundle_ref", r.RuntimeRef, "the runtime revision the worker must return")
+				return true
+			}
+		}
+		return false
+	}
+	for state, want := range map[string]bool{"draft": true, "committed": true, "open": true, "closed": false, "archived": false, "discarded": false} {
+		f := seedFixture(t, ctx, pool, campaign.State(state), time.Now().Add(time.Hour))
+		require.Equal(t, want, has(f.RevisionID), state)
+	}
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	require.True(t, has(f.RevisionID))
+	_, err := pool.Exec(ctx, `UPDATE campaign_scenarios SET retired_at=now() WHERE campaign_id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	require.False(t, has(f.RevisionID), "a scenario retired from its campaign no longer needs to be on a new worker")
 }
