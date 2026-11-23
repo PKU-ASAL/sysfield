@@ -14,6 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / 'scripts'))
 
 import compose
+import detector
 import import_scenarios
 import worker_cli
 import lib
@@ -174,6 +175,29 @@ def cmd_worker(args: argparse.Namespace) -> None:
     worker_cli.run_control(args, ctx)
 
 
+def _detector_layout(args: argparse.Namespace):
+    ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
+                           environ=os.environ)
+    return ctx, detector.layout(ctx.project, ctx.data_root, args.campaign, args.root)
+
+
+def cmd_detector(args: argparse.Namespace) -> None:
+    ctx, lay = _detector_layout(args)
+    if args.action == 'up':
+        api_port = ctx.settings.get('SYSFIELD_API_HOST_PORT') or '39880'
+        platform = args.platform_url or f'http://host.docker.internal:{api_port}'
+        detector.up(lay, lambda *a, **k: compose.run(ctx, *a, **k), admin=args.admin,
+                    image=args.image or os.environ.get('DETECTOR_IMAGE', 'sysfield-detector:local'),
+                    platform_url=platform, gateway_url=args.gateway_url or platform.rsplit(':', 1)[0] + ':39882',
+                    days=args.days, build=args.build, dry_run=args.dry_run, scorer_interval=str(args.scorer_interval))
+    elif args.action == 'publish':
+        detector.publish(lay, confirm=args.confirm or '')
+    elif args.action == 'down':
+        detector.down(lay, purge_state=args.purge_state)
+    else:
+        detector.status(lay)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog='sysfield', description=__doc__)
     sub = parser.add_subparsers(dest='cmd')
@@ -305,6 +329,31 @@ def main() -> None:
             item.add_argument('value', type=int)
         if action == 'adopt':
             item.add_argument('--dry-run', action='store_true')
+
+
+    det = sub.add_parser('detector', help='每场比赛一套检测与评分服务：up、publish、down、status')
+    det_actions = det.add_subparsers(dest='action', required=True)
+    for action, description in (('up', '签发凭据并以预览模式启动'), ('publish', '确认后切到发布模式'),
+                                ('down', '停止这一套服务'), ('status', '查看容器和评分报告')):
+        item = det_actions.add_parser(action, help=description)
+        item.add_argument('campaign', help='比赛 ID')
+        item.add_argument('--project')
+        item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
+        item.add_argument('--root', type=Path, help='这一套服务的目录（缺省 <数据根>/detector/<比赛>）')
+        item.set_defaults(func=cmd_detector)
+        if action == 'up':
+            item.add_argument('--admin', required=True, help='已批准的管理员（邮箱或用户 ID），凭据以其名义签发')
+            item.add_argument('--image', help='检测镜像（缺省 $DETECTOR_IMAGE 或 sysfield-detector:local）')
+            item.add_argument('--platform-url', help='容器访问平台 API 的地址')
+            item.add_argument('--gateway-url', help='容器访问 gateway 的地址')
+            item.add_argument('--days', type=positive_integer, default=30, help='凭据有效天数（1-30）')
+            item.add_argument('--scorer-interval', type=positive_integer, default=300, help='评分间隔秒数')
+            item.add_argument('--build', action='store_true', help='先从仓库构建检测镜像')
+            item.add_argument('--dry-run', action='store_true', help='只显示将做的事，不改任何东西')
+        if action == 'publish':
+            item.add_argument('--confirm', help='再输入一次比赛 ID 以确认发布')
+        if action == 'down':
+            item.add_argument('--purge-state', action='store_true', help='同时删除状态卷')
     reset = sub.add_parser('reset', help='归档本实例比赛并等待资源释放；保留成绩和记录')
     reset.add_argument('--api-url', help='已登录的网页入口；服务端必须报告匹配实例身份')
     reset.add_argument('--project')

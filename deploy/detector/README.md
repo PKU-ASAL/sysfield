@@ -3,6 +3,32 @@
 架构与限制见[检测指南](../../docs/detection.md)，评分契约见[蓝队扣分契约](../../docs/blue-team-penalty-contract.md)。
 gateway 和 worker reader 需要支持跨快照增量读取。复制本目录 `.env.example` 到私有配置，填写地址和比赛 ID。
 
+## 一条命令（推荐）
+
+每场比赛一套检测与评分，由 `./sysfield detector` 准备和启动，不需要手工写密钥文件或环境文件：
+
+```sh
+# 先用 --dry-run 看它要做什么，不改任何东西
+./sysfield detector up <比赛 ID> --admin <已批准管理员的邮箱或用户 ID> --dry-run
+./sysfield detector up <比赛 ID> --admin <管理员> --image sysfield-detector:<tag> \
+  --platform-url http://<控制面地址>:<端口> --gateway-url http://<控制面地址>:<端口>
+./sysfield detector status <比赛 ID>
+./sysfield detector publish <比赛 ID> --confirm <比赛 ID>
+./sysfield detector down <比赛 ID>            # 加 --purge-state 才会删除状态卷
+```
+
+`up` 做的事（都可以重复运行，已有的不会被改）：
+
+1. 在 `<数据根>/detector/<比赛 ID>/` 创建 `secrets/` 和 `detector.env`，并生成自己产生的两个密钥 `detector-api-token`、`detector-cursor-key`。
+2. 用一次性容器签发两张比赛级服务凭据，令牌直接写进密钥文件，不打印、不经过命令行参数（见[运维指南](../../docs/operations.md#用命令行签发检测与评分凭据)）。`--admin` 必须是已批准的管理员，凭据按这位管理员的名义签发。
+3. 先启动检测服务，等它健康，再以**预览模式**启动评分服务。已有的 `BSCORE_MODE`、端口不会被改动，所以重复运行不会把发布模式改回预览。
+4. 提示下一步：在比赛成绩页把 B 榜发布方 `publisher` 设为 `scorer`，`accept_until` 不早于比赛结束。这一步需要管理员会话，命令做不了。
+
+`publish` 只在评分报告**新鲜、没有错误、有目标**时才会切换，并且必须再输入一次比赛 ID；只重建评分服务。`status` 显示容器和评分报告摘要。
+服务始终以镜像用户（10001）运行，只有组跟随密钥属主（非 root 运行命令时是你的组），所以状态卷可写、密钥可读。
+
+下面是这条命令所做事情的手工等价做法，以及各个变量的含义。
+
 ## 约定
 
 - 配置只来自环境变量，密钥只来自文件（变量名以 `_FILE` 结尾），不进镜像和仓库。变量及缺省值见 `.env.example`。
@@ -32,7 +58,7 @@ gateway 和 worker reader 需要支持跨快照增量读取。复制本目录 `.
 | 密钥挂载位置 | `/run/secrets/<名字>` | 由 `*_TOKEN_FILE`、`DETECTOR_CURSOR_KEY_FILE` 指向 |
 | 容器安全 | 只读根文件系统、`cap_drop: ALL`、`no-new-privileges` | 不要为了调试放宽 |
 
-## 检测服务
+## 检测服务（手工做法）
 
 ```sh
 docker compose --env-file /private/detector.env -p detector-match \
@@ -43,7 +69,7 @@ docker compose --env-file /private/detector.env -p detector-match \
 业务日志设置 `DETECTOR_BUSINESS_DIR`，并追加 `-f deploy/detector/compose.business.yaml`，以只读方式挂载 `/business`；
 启用后缺少某代日志目录会阻止该目标结算。
 
-## 评分服务
+## 评分服务（手工做法）
 
 `scoring` profile 运行常驻的 `scorer`，每轮结束等待 `BSCORE_INTERVAL` 秒（缺省 3600，比赛中可设 300）。
 它没有需要保住的本地状态，重启和重复执行都安全：发布使用确定性的 `request_id`，失败时保留平台上原有比例。
