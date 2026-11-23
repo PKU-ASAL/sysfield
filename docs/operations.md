@@ -108,19 +108,20 @@ python3 scripts/runtime_recovery.py \
 
 | 办法 | 做什么 | 说明 |
 | --- | --- | --- |
-| 等它自己腾位 | 什么也不做 | 队伍切换赛题时，旧环境进入 `suspend`，释放被证明后名额才还给 worker，被拒绝的请求随后自动被接纳。**每队同一时刻只有一个活跃环境**（`max_active_per_team=1`），**没有切换或结束的队，它的活跃环境不会自动释放**，也没有空闲超时 |
+| 等它自己腾位 | 什么也不做 | 队伍切换赛题时，旧环境进入 `suspend`，释放被证明后名额才还给 worker，被拒绝的请求随后自动被接纳。**每队同一时刻只有一个活跃环境** |
 | 腾位 | 暂停或归档该 worker 上空闲的环境（测试队、已放弃的环境） | 管理员单环境暂停可逆；释放被证明后，被拒绝的请求用同一个幂等键自动重试。不改配置，不重启 |
-| 换 worker | 让满载 worker 不可选，再对被堵住的 Assignment 做重置 | 见下 |
+| 指定 worker 重置 | 管理员对被堵住的 Assignment 发起重置，并在请求里带 `placement` | 见下 |
 
-换 worker 不能改 `runtime_placements`（放置是只写一次的权威记录），只能产生新的一代，让新一代重新放置。选择规则是同一 Assignment
-上一代所在的 worker 只要还能接纳就优先留在原处，**所以原 worker 只是 CPU 满、没有设 `capacity`、也没有 `cordoned` 时，新一代仍会
-放回原处**。要让它换：
+**指定 worker 重置**（管理员）：`POST /v1/assignments/{id}/reset` 的请求体增加 `"placement": {"mode": "require" | "avoid", "worker": "<worker 名>"}`。放置只写一次、不能改，所以这是产生新一代、让新一代按要求放置；旧一代照常清理，释放被证明后才复用其网段和地址。
 
-1. 在控制面给满载的 worker 设 `"cordoned": true`（`./sysfield worker cordon <名字>`；手写变量的实例则直接改 `SYSFIELD_SYSBOX_WORKERS_JSON`）（已有环境保留，不再放新的），或把它的
-   `capacity` 设到不大于当前活跃个数。
-2. 重启 `api`（`--no-deps api`，先 `--dry-run`，选在没有环境正在创建的时刻）。
-3. 管理员对被堵住的 Assignment 发起重置。管理员的重置不受配额和冷却限制，但开始之后会计入该队已用的次数和冷却起点，所以该队之后能自助重置的次数会少一次。
-4. 新一代在另一台 worker 接纳后，撤掉 `cordoned`，或换成与资源相符的 `capacity`。
+- `avoid`：新一代不放到该 worker；其他规则不变（上一代若在另一台且能接纳，仍优先留在那里）。
+- `require`：新一代只能放到该 worker；它不可用、已 `cordoned` 或已达 `capacity` 时**不会改放别处**，环境以 `placement_unavailable` 等待，直到它能接纳。
+- 只有管理员可以带 `placement`（选手带了返回 403）；worker 名必须是已登记的，模式必须是这两个之一（否则 400）。同一个幂等键换了 `placement` 视为不同请求。
+- 提示只对这一代有效，随新一代在同一个事务里写入；下一次重置不继承。放置记录写入后以放置记录为准。
+- 带 `placement` 的重置是管理员在搬环境，**不计入该队的自助重置次数和冷却**。不带 `placement` 的管理员重置沿用原来的行为：不检查配额，但开始后会计入该队已用次数。
+- 状态会丢，和任何重置一样；旧环境所在 worker 不可达时清理证明凭不到，重置会停在清理阶段，见[卡住处置合同](#卡住处置合同)（放弃不可达 worker 上残留的操作在[设计](ongoing/reset-to-worker.md)中，尚未实现）。
+
+旧办法（不推荐，影响全局）：给满载 worker 设 `cordoned` 或压低 `capacity` 并重启 `api` 后再重置。
 
 不要做：换新的幂等键重试；手工删除任务；直接改 `runtime_placements`；在 worker 上手动杀容器（释放必须有运行完成加权威库存为空
 的证据）；把 worker 从清单里删掉（它上面的拓扑会报错，下线要先 `cordoned`）。

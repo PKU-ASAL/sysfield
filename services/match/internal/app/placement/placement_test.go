@@ -23,14 +23,14 @@ type store struct {
 	callsWhenAsked int
 }
 
-func (s *store) Place(_ context.Context, _, topology string, choose func(map[string]int, string) (string, error)) (string, error) {
+func (s *store) Place(_ context.Context, _, topology string, choose func(map[string]int, string, core.Hint) (string, error)) (string, error) {
 	if worker, ok := s.placed[topology]; ok {
 		return worker, nil
 	}
 	if s.registryCalls != nil {
 		s.callsWhenAsked = *s.registryCalls
 	}
-	worker, err := choose(s.load, s.previous)
+	worker, err := choose(s.load, s.previous, core.Hint{})
 	if err != nil {
 		return "", err
 	}

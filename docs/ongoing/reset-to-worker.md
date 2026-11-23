@@ -155,5 +155,5 @@
 
 ## 9. 实现拆分
 
-1. **重置带放置提示**（`require`/`avoid`）：迁移 042、`Admit` 校验、`AdvanceRequest` 同事务写提示、`Place` 读取、OpenAPI 与前端表单。独立于 D1，先做。
-2. **残留确认**：迁移 043、`AcknowledgeResidue`、三条前置的放宽、自动解决、运行视图显示。
+1. **重置带放置提示**（`require`/`avoid`）【后端已实现，迁移为 041；前端表单与命令行入口未做】：`Admit` 校验、`AdvanceRequest` 同事务写提示、`Place` 读取、OpenAPI 与前端表单。独立于 D1，先做。
+2. **残留确认**：迁移 042、`AcknowledgeResidue`、三条前置的放宽、自动解决、运行视图显示。

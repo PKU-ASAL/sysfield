@@ -189,7 +189,13 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL)
-	resetter := reset.New(store, reset.ClockFunc(time.Now), cfg.readyTTL)
+	resetter := reset.New(store, reset.ClockFunc(time.Now), cfg.readyTTL).WithWorkers(func(context.Context) []string {
+		names := make([]string, 0, len(workers))
+		for _, w := range workers {
+			names = append(names, w.Name)
+		}
+		return names
+	})
 	vmEnabled := os.Getenv("SYSFIELD_VM_ENABLED") == "true"
 	var dataplane access.Dataplane = wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	if vmEnabled {

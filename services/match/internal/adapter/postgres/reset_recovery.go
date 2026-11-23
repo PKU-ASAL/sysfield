@@ -213,7 +213,11 @@ func recordResetGeneration(ctx context.Context, tx pgx.Tx, aid string, g int, re
 	if _, err = tx.Exec(ctx, `UPDATE assignment_generations SET ended_at=COALESCE(ended_at,now()) WHERE assignment_id=$1 AND generation<$2`, aid, g); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO assignment_generations(assignment_id,generation,topology,reset_request_id) VALUES($1,$2,$3,NULLIF($4,'')) ON CONFLICT DO NOTHING`, aid, g, top, request)
+	if _, err = tx.Exec(ctx, `INSERT INTO assignment_generations(assignment_id,generation,topology,reset_request_id) VALUES($1,$2,$3,NULLIF($4,'')) ON CONFLICT DO NOTHING`, aid, g, top, request); err != nil {
+		return err
+	}
+	// The administrator's placement request travels with the generation it was made for, in this transaction.
+	_, err = tx.Exec(ctx, `UPDATE assignment_generations g SET placement_mode=r.placement_mode,placement_worker=r.placement_worker FROM reset_requests r WHERE r.id=$3 AND g.assignment_id=$1 AND g.generation=$2 AND r.placement_mode IS NOT NULL`, aid, g, request)
 	return err
 }
 

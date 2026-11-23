@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"sync"
 	"testing"
 	"time"
@@ -218,7 +219,7 @@ func TestReleaseResetBlockerRollsBackWholeBatch(t *testing.T) {
 	id := f.ids[0][0]
 	_, err := repo.ActivateAssignment(ctx, f.cid, f.teams[0].TeamID, id)
 	require.NoError(t, err)
-	_, err = repo.Admit(ctx, id, "reset", "test", f.admin)
+	_, err = repo.Admit(ctx, id, "reset", "test", f.admin, reset.Placement{})
 	require.NoError(t, err)
 	request := f.request(t, release.ForceClosed, f.revs[0], f.revs[1])
 	_, err = f.service.Change(ctx, request, f.admin)

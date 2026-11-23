@@ -1,5 +1,16 @@
 # 重要变化
 
+## 未发布：管理员重置时可指定新一代放到哪台 worker（迁移 041）
+
+影响 `services/match`（重置、放置、OpenAPI）。**新增迁移 041，不改历史迁移；兼容：不带 `placement` 的请求行为完全不变。**
+
+- `POST /v1/assignments/{id}/reset` 的请求体可带 `placement: {mode: require|avoid, worker}`，仅管理员可用（选手 403），worker 必须已登记、mode 必须是两者之一（400）。
+- 请求受理时存入 `reset_requests`，在提交新一代的**同一个事务**里复制到 `assignment_generations`；`Place` 为该代的拓扑选 worker 时读取一次。`require` 只考虑那一台，不可用、已 cordon 或已满时不会改放别处，环境以 `placement_unavailable` 等待；`avoid` 把那一台排除。放置记录写入后以放置记录为准，下一代不继承。
+- 带 `placement` 的重置不计入该队的自助重置次数和冷却；不带的管理员重置与以前相同。
+- 同一幂等键换了 `placement` 视为不同请求（`ErrPayloadChanged`）。
+- 验证：核心 `Choose` 与应用层单元测试；PostgreSQL 集成测试（记录、复制到新一代、Place 读取、配额豁免、无提示不继承、非管理员被拒），四项关键行为各做过变异检查；契约测试通过；整个 `internal/adapter/postgres` 套件在迁移后通过。
+- 尚未做：前端表单、`sysfield` 命令行入口；真实栈验证（按约定最后统一跑）；残留确认（见 `docs/ongoing/reset-to-worker.md`）。
+
 ## 未发布：动态 worker 与重置指定 worker 的设计定稿，进入实现
 
 只改文档。令牌决定加密存库（主密钥派生，AES-GCM）；`gateway` 直接读表；归档比赛不回填；退役后同名禁止重新登记。管理员为迁移而发起的重置不计入自助重置次数；确认残留不提供强制开关。两份设计各自补了实现拆分。

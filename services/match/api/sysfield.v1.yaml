@@ -2796,6 +2796,12 @@ paths:
         starts at execution admission. Rejection consumes no quota. Generation and flag
         cutover occurs only after peer deregistration and journal-confirmed cleanup.
         A 202 response is not a ready environment; poll the request until terminal.
+        An administrator may add placement to say where the next generation goes: require one
+        registered worker, or avoid one. It applies to that generation only, is recorded with the
+        request, and a required worker that is unavailable, cordoned or full leaves the environment
+        waiting (placement_unavailable) rather than placed elsewhere. A request with placement is an
+        administrator moving an environment and does not count against the team's reset quota or
+        cooldown. A non-administrator sending placement gets 403; an unknown mode or worker, 400.
       parameters:
       - $ref: '#/components/parameters/AssignmentID'
       - name: Idempotency-Key
@@ -2811,6 +2817,7 @@ paths:
               required: [reason]
               properties:
                 reason: {type: string, minLength: 1, maxLength: 2000}
+                placement: {$ref: '#/components/schemas/ResetPlacement'}
       responses:
         '202':
           description: Persisted request, possibly awaiting approval
@@ -5219,8 +5226,17 @@ components:
         abandoned_by: {type: string}
         abandon_reason: {type: string}
         abandoned_at: {type: string, format: date-time}
+        placement: {$ref: '#/components/schemas/ResetPlacement'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    ResetPlacement:
+      type: object
+      description: Where the next generation goes. Administrators only; applies to that generation only.
+      required: [mode, worker]
+      properties:
+        mode: {type: string, enum: [require, avoid]}
+        worker: {type: string, description: A registered worker name}
 
     BatchTeamInvitations:
       type: object

@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/placement"
 	"sync"
 	"testing"
 	"time"
@@ -12,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func choose(worker string) func(map[string]int, string) (string, error) {
-	return func(map[string]int, string) (string, error) { return worker, nil }
+func choose(worker string) func(map[string]int, string, placement.Hint) (string, error) {
+	return func(map[string]int, string, placement.Hint) (string, error) { return worker, nil }
 }
 
 func TestATopologyIsPlacedOnceAndKeepsItsWorker(t *testing.T) {
@@ -32,7 +33,7 @@ func TestATopologyIsPlacedOnceAndKeepsItsWorker(t *testing.T) {
 	require.Equal(t, "worker-a", worker)
 
 	// A later decision cannot move it, and is not even consulted.
-	worker, err = store.Place(ctx, f.AssignmentID, topology, func(map[string]int, string) (string, error) {
+	worker, err = store.Place(ctx, f.AssignmentID, topology, func(map[string]int, string, placement.Hint) (string, error) {
 		t.Fatal("a placed topology must not be chosen again")
 		return "", nil
 	})
@@ -52,7 +53,7 @@ func TestARefusedChoiceRecordsNothing(t *testing.T) {
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 	store := postgres.NewRuntimePlacementStore(pool)
 	refused := errors.New("no eligible worker")
-	_, err := store.Place(ctx, f.AssignmentID, "cf-"+f.AssignmentID+"-g0", func(map[string]int, string) (string, error) { return "", refused })
+	_, err := store.Place(ctx, f.AssignmentID, "cf-"+f.AssignmentID+"-g0", func(map[string]int, string, placement.Hint) (string, error) { return "", refused })
 	require.ErrorIs(t, err, refused)
 	_, err = store.Place(ctx, f.AssignmentID, "cf-"+f.AssignmentID+"-g0", choose(""))
 	require.Error(t, err)
@@ -71,8 +72,8 @@ func TestTheChoiceSeesThePreviousWorkerOfTheSameAssignmentOnly(t *testing.T) {
 	require.NoError(t, err)
 
 	var seen []string
-	record := func(worker string) func(map[string]int, string) (string, error) {
-		return func(_ map[string]int, previous string) (string, error) {
+	record := func(worker string) func(map[string]int, string, placement.Hint) (string, error) {
+		return func(_ map[string]int, previous string, _ placement.Hint) (string, error) {
 			seen = append(seen, previous)
 			return worker, nil
 		}
@@ -97,7 +98,7 @@ func TestLoadCountsTopologiesWhoseReleaseIsNotProven(t *testing.T) {
 	load := func() int {
 		probe := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 		var seen int
-		_, err := store.Place(ctx, probe.AssignmentID, "cf-probe-"+probe.AssignmentID, func(load map[string]int, _ string) (string, error) {
+		_, err := store.Place(ctx, probe.AssignmentID, "cf-probe-"+probe.AssignmentID, func(load map[string]int, _ string, _ placement.Hint) (string, error) {
 			seen = load[worker]
 			return "", errors.New("probe only")
 		})
@@ -161,7 +162,7 @@ func TestConcurrentPlacementsSeeEachOther(t *testing.T) {
 		wg.Add(1)
 		go func(f fixture) {
 			defer wg.Done()
-			_, err := store.Place(context.Background(), f.AssignmentID, "cf-"+f.AssignmentID+"-g0", func(load map[string]int, _ string) (string, error) {
+			_, err := store.Place(context.Background(), f.AssignmentID, "cf-"+f.AssignmentID+"-g0", func(load map[string]int, _ string, _ placement.Hint) (string, error) {
 				if load[a] <= load[b] {
 					return a, nil
 				}
