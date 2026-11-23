@@ -56,7 +56,7 @@ def prepare():
     run(ip, 'link', 'set', 'dev', BRIDGE, 'up')
     print(json.dumps({'bridge': BRIDGE, 'taps': TAPS, 'owner_uid': OWNER_UID,
                       'host_address': '10.203.254.1/28',
-                      'guest_addresses': ['10.203.254.2', '10.203.254.3'],
+                      'guest_addresses': ['10.203.254.2', '10.203.254.3', '10.203.254.4'],
                       'firewall_isolation_verified': False}))
 
 

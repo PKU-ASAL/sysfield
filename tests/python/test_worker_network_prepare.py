@@ -41,6 +41,6 @@ def test_only_test_bridge_and_taps_are_configured():
     with patch.object(module.os, 'geteuid', return_value=0), patch.object(module.shutil, 'which', return_value='/usr/sbin/ip'), patch.object(module, 'run', run):
         module.prepare()
     writes = [args for args in calls if args[0] != '-j']
-    assert len([args for args in writes if args[:2] == ('tuntap', 'add')]) == 2
+    assert len([args for args in writes if args[:2] == ('tuntap', 'add')]) == len(module.TAPS) == 3
     assert all(any(name in args for name in (module.BRIDGE, *module.TAPS)) for args in writes)
     assert not any('delete' in args or 'del' in args or args[0] == 'route' for args in writes)
