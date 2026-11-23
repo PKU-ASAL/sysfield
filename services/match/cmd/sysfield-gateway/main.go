@@ -36,22 +36,9 @@ func main() {
 	}
 }
 
-// archiveReader reads committed archives from this host and, when worker hosts
-// are configured, from whichever of them holds the topology.
-func archiveReader(cfg config) (observationexport.Reader, error) {
-	local := observationexportarchive.NewReader(cfg.archiveRoot).WithCompressedRoot(cfg.compressedRoot)
-	if len(cfg.observationWorkers) == 0 {
-		return local, nil
-	}
-	sources := []observationexport.Source{{Name: "local", Reader: local}}
-	for _, worker := range cfg.observationWorkers {
-		client, err := observationlink.NewClient(worker.URL, worker.Token, nil)
-		if err != nil {
-			return nil, err
-		}
-		sources = append(sources, observationexport.Source{Name: worker.Name, Reader: client})
-	}
-	return observationexport.NewFederated(sources...), nil
+// localArchive reads committed archives from this host. Worker hosts are added by liveObservation.
+func localArchive(cfg config) observationexport.Reader {
+	return observationexportarchive.NewReader(cfg.archiveRoot).WithCompressedRoot(cfg.compressedRoot)
 }
 
 func run() error {
@@ -75,19 +62,32 @@ func run() error {
 	go exportWorker.Run(ctx)
 
 	assignments := postgres.NewAssignmentRepository(pool)
-	archives, err := archiveReader(cfg)
+	// The observation links come from the database registry when it holds workers, else from the environment
+	// variable as before. In database mode they follow the registry while the gateway runs.
+	workerStore, err := postgres.NewWorkerStore(pool, cfg.masterKey)
 	if err != nil {
 		return err
+	}
+	links, tableMode, epoch, err := observationLinks(ctx, workerStore, cfg)
+	if err != nil {
+		return err
+	}
+	archives, err := newLiveObservation(localArchive(cfg), links)
+	if err != nil {
+		return err
+	}
+	if tableMode {
+		go followRegistry(ctx, workerStore, archives, epoch, 5*time.Second)
 	}
 	handler, err := newHandler(authentication.Authenticator{Origin: cfg.authOrigin, Sessions: postgres.NewSecurityStore(pool), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, assignments, cfg.sysfieldURL, cfg.lokiURL, cfg.cursorKey, archives)
 	if err != nil {
 		return err
 	}
-	if len(cfg.observationWorkers) > 0 {
+	if len(links) > 0 || tableMode {
 		// Worker consumers write here; everything else the gateway serves stays read-only.
 		routes := http.NewServeMux()
 		routes.Handle("/", handler)
-		routes.Handle(ingestPrefix+"/", newIngest(cfg.observationWorkers, assignments, cfg.lokiURL, nil))
+		routes.Handle(ingestPrefix+"/", newIngestIdentified(archives.Identify, assignments, cfg.lokiURL, nil))
 		handler = routes
 	}
 
@@ -106,4 +106,23 @@ func run() error {
 		return fmt.Errorf("serve: %w", err)
 	}
 	return <-errCh
+}
+
+// observationLinks returns the observation links to start with, whether the database registry is the source,
+// and the epoch it was read at.
+func observationLinks(ctx context.Context, store *postgres.WorkerStore, cfg config) ([]observationlink.Worker, bool, int64, error) {
+	snap, err := store.Snapshot(ctx)
+	if errors.Is(err, postgres.ErrWorkerSecrets) {
+		return nil, false, 0, err
+	}
+	if err != nil {
+		// The table may not exist yet (the api migrates the database): use the environment variable, as before.
+		log.Printf("worker registry: not readable yet (%v); using SYSFIELD_OBSERVATION_WORKERS_JSON", err)
+		return cfg.observationWorkers, false, 0, nil
+	}
+	if len(snap.Entries) == 0 {
+		return cfg.observationWorkers, false, 0, nil
+	}
+	links, err := observationlink.ParseWorkers(snap.ObservationJSON())
+	return links, true, snap.Epoch, err
 }

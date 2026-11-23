@@ -95,6 +95,24 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
 
 控制面启动时逐个核对清单里每个 worker 的 Sysbox 能力，任一不满足即拒绝启动。没有 worker 主动注册或发现流程：`sysbox enroll` 只注册 worker 本机的 Sysbox 身份，加入控制面就是上述静态登记。给运行中的实例追加 worker：先在新 worker 上完成第 1 步，再更新清单并重启 `api`，然后重新导入赛题（见下）。
 
+### 登记保存在数据库里（可选，迁移 042）
+
+默认仍是四个环境变量，进程启动时读一次。把登记**导入数据库**之后，数据库是唯一来源：
+
+```sh
+./sysfield worker import --admin <已批准管理员>     # 在 api 镜像里一次性运行，读取它当前的四个变量，逐项核对后写入
+# 之后重建一次 api 和 gateway，并从环境文件里删除那四个变量（以及 `worker add` 写的受管区块）
+./sysfield worker list --admin <管理员>             # 不显示令牌
+./sysfield worker cordon worker-02 --admin <管理员> --reason "更换磁盘"
+./sysfield worker capacity worker-02 4 --admin <管理员> --reason "按实测容量"
+```
+
+- **改动对运行中的服务生效**：`api` 与 `gateway` 每 5 秒比较一次登记的版本号（epoch），有变化就按同一份快照重建 Sysbox 清单、接入网关映射、子网库存和 `gateway` 的观测读端；正在进行的操作用旧的客户端做完。新增的 worker 会先探测，不应答就整体拒绝，旧的继续运行。
+- **令牌加密存库**：一个 AES-256-GCM 密文，密钥由 `SYSFIELD_MASTER_KEY` 派生，worker 名作为附加认证数据（密文不能搬到别的行）。读不开（主密钥与数据库不匹配）时 `api` 与 `gateway` 拒绝启动，不会退回旧变量。**主密钥轮换会使这些密文失效**，轮换流程要包含重新登记令牌；数据库备份与主密钥必须分开保管。
+- **状态**：`pending`（已登记，不放环境、不读）、`active`、`cordoned`（保留已有环境，不再放新的）、`retired`（终态，永不删除、不能同名重新登记）。每次改动保存操作者、原因和时间，数据库里禁止删除和改名。
+- **导入是一次性的、必须精确**：渲染回去的结果与原变量逐项不一致就拒绝，已有 worker 时拒绝，不合并。数据库有 worker 时仍设置的旧变量会被忽略并在日志里提示。
+- 现在数据库登记**不能新增 worker**（下一步实现：探测、`pending`、赛题回填、切 `active`）；退役也尚未提供。
+
 ### 环境如何分配到 worker
 
 - **谁决定**：sysfield。每个拓扑第一次 apply 之前，控制面选定 worker 并写入 `runtime_placements`（迁移 `037`）；此后这个拓扑的重试、观察、暂停、销毁和清理都只发往这个 worker，记录不会更改。

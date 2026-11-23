@@ -292,3 +292,75 @@ def test_adopt_refuses_when_it_would_drop_a_field_it_does_not_know(tmp_path):
     with pytest.raises(ValueError, match="would not render"):
         cli.run_control(args(action="adopt"), ctx, out=lambda *_: None)
     assert ctx.env_file.read_text() == before and not (ctx.data_root / "workers.json").exists()
+
+
+# ── database mode ──
+
+def calls_recorder():
+    calls = []
+
+    def run(*argv):
+        calls.append(argv)
+        return "ok\n"
+    return calls, run
+
+
+def test_import_runs_in_the_api_container_and_switches_the_instance_to_the_database(tmp_path):
+    ctx = ctx_for(tmp_path)
+    calls, run = calls_recorder()
+    cli.run_import(SimpleNamespace(admin="ops@example.org"), ctx, out=lambda *_: None, run=run)
+    assert calls == [("run", "--rm", "--no-deps", "-T", "api", "worker-registry", "import", "--admin", "ops@example.org")]
+    assert cli.database_mode(ctx)
+    with pytest.raises(ValueError, match="already in the database"):
+        cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=run)
+    assert len(calls) == 1, "a second import must not even reach the database"
+
+
+def test_a_failed_import_does_not_switch_the_instance(tmp_path):
+    ctx = ctx_for(tmp_path)
+
+    def failing(*argv):
+        raise RuntimeError("the imported registry would not mean the same")
+    with pytest.raises(RuntimeError):
+        cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=failing)
+    assert not cli.database_mode(ctx) and not (ctx.data_root / cli.DATABASE_MARKER).exists()
+
+
+def database_ctx(tmp_path):
+    ctx = ctx_for(tmp_path)
+    ctx.data_root.mkdir(parents=True, exist_ok=True)
+    (ctx.data_root / cli.DATABASE_MARKER).write_text("database\n")
+    return ctx
+
+
+def test_in_database_mode_changes_go_to_the_database_with_an_admin_and_a_reason(tmp_path):
+    ctx = database_ctx(tmp_path)
+    calls, run = calls_recorder()
+    out = []
+    cli.run_database(args(action="cordon", name="worker-01", admin="ops", reason="disk swap"), ctx, out=out.append, run=run)
+    cli.run_database(args(action="capacity", name="worker-01", value=3, admin="ops", reason="limit"), ctx, out=out.append, run=run)
+    cli.run_database(args(action="list", admin="ops"), ctx, out=out.append, run=run)
+    assert calls[0][-7:] == ("worker-registry", "cordon", "worker-01", "--admin", "ops", "--reason", "disk swap")
+    assert calls[1][-8:] == ("worker-registry", "capacity", "worker-01", "3", "--admin", "ops", "--reason", "limit")
+    assert not (ctx.data_root / "workers.json").exists(), "no second source of truth is written"
+    for missing in (dict(admin=None, reason="x"), dict(admin="ops", reason=" ")):
+        with pytest.raises(ValueError):
+            cli.run_database(args(action="cordon", name="worker-01", **missing), ctx, out=out.append, run=run)
+    assert len(calls) == 3, "refused commands never reach the database"
+
+
+def test_adding_a_worker_is_refused_in_database_mode_instead_of_writing_a_stale_file(tmp_path):
+    ctx = database_ctx(tmp_path)
+    (tmp_path / "w.json").write_text("{}")
+    with pytest.raises(ValueError, match="not available yet"):
+        cli.run_control(args(action="add", join_file=str(tmp_path / "w.json"), admin="ops"), ctx, out=lambda *_: None)
+    assert not (ctx.data_root / "workers.json").exists()
+
+
+def test_file_mode_is_unchanged_until_an_import_has_happened(tmp_path):
+    ctx = ctx_for(tmp_path)
+    assert not cli.database_mode(ctx)
+    record, _ = made_record(tmp_path)
+    (tmp_path / "w.json").write_text(json.dumps(record))
+    cli.run_control(args(action="add", join_file=str(tmp_path / "w.json")), ctx, out=lambda *_: None)
+    assert (ctx.data_root / "workers.json").exists()

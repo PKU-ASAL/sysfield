@@ -79,7 +79,7 @@ export SYSFIELD_API_URL=http://127.0.0.1:39880 SYSFIELD_COOKIE_FILE=<管理员�
 4. 重新 `./sysfield scenario import --all`，让新 worker 拿到已发布的赛题。
 5. `./sysfield doctor`。
 
-目前加 worker 仍要重建这两个服务；去掉这一步是[动态 worker](../ongoing/dynamic-workers.md)设计要解决的事。
+目前加 worker 仍要重建这两个服务；把登记导入数据库（`worker import`，见[多宿主运行](../distributed-runtime.md#登记保存在数据库里可选迁移-042)）后，cordon、uncordon、capacity 已经可以对运行中的服务生效，新增 worker 随后一步实现。
 
 ## 和以前相比省掉了什么
 

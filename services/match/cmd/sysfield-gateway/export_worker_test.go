@@ -24,8 +24,9 @@ func workerHost(t *testing.T) (worker string, server *httptest.Server, gateway *
 	require.NoError(t, err)
 	link = httptest.NewServer(handler)
 	t.Cleanup(link.Close)
-	reader, err := archiveReader(config{archiveRoot: t.TempDir(), observationWorkers: []observationlink.Worker{
-		{Name: "worker-a", URL: link.URL, Token: workerToken}}})
+	cfg := config{archiveRoot: t.TempDir()}
+	reader, err := newLiveObservation(localArchive(cfg), []observationlink.Worker{
+		{Name: "worker-a", URL: link.URL, Token: workerToken}})
 	require.NoError(t, err)
 	gateway, _, _ = exportHTTP(t, reader)
 	return worker, link, gateway, link

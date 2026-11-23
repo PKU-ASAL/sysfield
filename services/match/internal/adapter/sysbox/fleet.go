@@ -120,6 +120,9 @@ type Placements interface {
 // topology goes to the worker recorded for it and to no other; the fleet
 // neither chooses workers nor moves topologies.
 type Fleet struct {
+	// registry guards workers and byName, which Replace swaps while operations are in flight. An operation
+	// that already holds a worker's client finishes on it; only lookups made afterwards see the new set.
+	registry   sync.RWMutex
 	workers    []Worker // ordered by name
 	byName     map[string]runtime
 	placements Placements
@@ -176,13 +179,14 @@ func (f *Fleet) route(ctx context.Context, topology string) (runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sysbox: read placement of %s: %w", topology, err)
 	}
+	workers, byName := f.members()
 	if !placed {
-		if len(f.workers) == 1 {
-			return f.workers[0].runtime, nil
+		if len(workers) == 1 {
+			return workers[0].runtime, nil
 		}
 		return nil, fmt.Errorf("%w: %s", ErrTopologyNotPlaced, topology)
 	}
-	host, ok := f.byName[worker]
+	host, ok := byName[worker]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s on %s", ErrWorkerNotRegistered, topology, worker)
 	}
@@ -276,7 +280,8 @@ func (f *Fleet) ObserveReleaseAbsence(ctx context.Context, topology string) (boo
 	if !errors.Is(err, ErrTopologyNotPlaced) {
 		return false, err
 	}
-	for _, worker := range f.workers {
+	workers, _ := f.members()
+	for _, worker := range workers {
 		absent, err := worker.runtime.ObserveReleaseAbsence(ctx, topology)
 		if err != nil {
 			return false, fmt.Errorf("sysbox worker %s: %w", worker.Name, err)
@@ -292,7 +297,8 @@ func (f *Fleet) ObserveReleaseAbsence(ctx context.Context, topology string) (boo
 // an error, if any worker cannot be asked.
 func (f *Fleet) ListManaged(ctx context.Context, prefix string) ([]string, error) {
 	seen := map[string]bool{}
-	for _, worker := range f.workers {
+	workers, _ := f.members()
+	for _, worker := range workers {
 		names, err := worker.runtime.ListManaged(ctx, prefix)
 		if err != nil {
 			return nil, fmt.Errorf("sysbox worker %s: %w", worker.Name, err)
@@ -313,7 +319,8 @@ func (f *Fleet) ListManaged(ctx context.Context, prefix string) ([]string, error
 // asked to apply it. Revisions are content-addressed, so all must agree.
 func (f *Fleet) Publish(ctx context.Context, files map[string][]byte) (string, error) {
 	revision := ""
-	for _, worker := range f.workers {
+	workers, _ := f.members()
+	for _, worker := range workers {
 		got, err := worker.runtime.Publish(ctx, files)
 		if err != nil {
 			return "", fmt.Errorf("sysbox worker %s: %w", worker.Name, err)
@@ -329,7 +336,8 @@ func (f *Fleet) Publish(ctx context.Context, files map[string][]byte) (string, e
 // CheckRuntimeCapabilities requires every registered worker to support the
 // runtime contract.
 func (f *Fleet) CheckRuntimeCapabilities(ctx context.Context) error {
-	for _, worker := range f.workers {
+	workers, _ := f.members()
+	for _, worker := range workers {
 		if err := worker.runtime.CheckRuntimeCapabilities(ctx); err != nil {
 			return fmt.Errorf("sysbox worker %s: %w", worker.Name, err)
 		}
@@ -361,9 +369,10 @@ func (f *Fleet) Workers(ctx context.Context) []placement.Worker {
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, f.probeTimeout)
 	defer cancel()
-	result := make([]placement.Worker, len(f.workers))
+	members, _ := f.members()
+	result := make([]placement.Worker, len(members))
 	var wg sync.WaitGroup
-	for i, worker := range f.workers {
+	for i, worker := range members {
 		result[i] = placement.Worker{Name: worker.Name, Capacity: worker.Capacity, Cordoned: worker.Cordoned}
 		wg.Add(1)
 		go func(i int, host runtime) {
@@ -374,4 +383,69 @@ func (f *Fleet) Workers(ctx context.Context) []placement.Worker {
 	wg.Wait()
 	f.probed, f.probedAt = result, time.Now()
 	return append([]placement.Worker(nil), result...)
+}
+
+// members returns the current workers (ordered by name) and the lookup by name. The slice and map belong to
+// one generation of the registry and are never modified after Replace publishes them.
+func (f *Fleet) members() ([]Worker, map[string]runtime) {
+	f.registry.RLock()
+	defer f.registry.RUnlock()
+	return f.workers, f.byName
+}
+
+// Replace swaps the registered workers for a new set without disturbing operations in flight. A worker whose
+// url and token are unchanged keeps its client. The new set must be valid as a whole (the same rules as at
+// startup); on error nothing changes. It does not probe: callers that add a worker check it first.
+func (f *Fleet) Replace(workers []Worker) error {
+	if len(workers) == 0 {
+		return errors.New("sysbox fleet: at least one worker is required")
+	}
+	old, _ := f.members()
+	reuse := map[string]Worker{}
+	for _, w := range old {
+		reuse[w.Name] = w
+	}
+	next := make([]Worker, 0, len(workers))
+	for _, w := range workers {
+		if prev, ok := reuse[w.Name]; ok && prev.URL == w.URL && prev.Token == w.Token && prev.runtime != nil {
+			w.runtime = prev.runtime
+		} else {
+			client, err := NewClientWithToken(w.URL, w.Token)
+			if err != nil {
+				return fmt.Errorf("sysbox worker %s: %w", w.Name, err)
+			}
+			w.runtime = client
+		}
+		next = append(next, w)
+	}
+	fresh, err := newFleet(next)
+	if err != nil {
+		return err
+	}
+	f.registry.Lock()
+	f.workers, f.byName = fresh.workers, fresh.byName
+	f.registry.Unlock()
+	f.mu.Lock()
+	f.probed = nil // the next placement probes the new set
+	f.mu.Unlock()
+	return nil
+}
+
+// Names lists the registered workers, ordered by name.
+func (f *Fleet) Names() []string {
+	workers, _ := f.members()
+	names := make([]string, 0, len(workers))
+	for _, w := range workers {
+		names = append(names, w.Name)
+	}
+	return names
+}
+
+// Probe checks one candidate worker's runtime capabilities without registering it.
+func Probe(ctx context.Context, w Worker) error {
+	client, err := NewClientWithToken(w.URL, w.Token)
+	if err != nil {
+		return err
+	}
+	return client.CheckRuntimeCapabilities(ctx)
 }
