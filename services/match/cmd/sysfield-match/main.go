@@ -194,7 +194,7 @@ func run() error {
 		go newRegistryLoader(workerStore, sysboxClient, gateways, subnets, registry.epoch, sysboxClient.Names()).Run(ctx, 5*time.Second)
 	}
 
-	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnets.ExcludedIndexes)
+	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnets.ExcludedIndexes).WithSubnetInventory(subnets)
 
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)

@@ -67,7 +67,7 @@ func TestInventoryConfigurationAndCancellation(t *testing.T) {
 	}
 	c, err := New("")
 	require.NoError(t, err)
-	require.Equal(t, []string{"http://resource-exporter:39892/network-subnets"}, c.sources)
+	require.Equal(t, []source{{url: "http://resource-exporter:39892/network-subnets"}}, c.sources)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	indexes, err := c.ExcludedIndexes(ctx)
@@ -82,4 +82,37 @@ func TestAnEmptyInventoryExcludesNothingAndTakesTheFirstSourceLater(t *testing.T
 	require.Empty(t, indexes)
 	require.NoError(t, c.Replace(`["http://10.0.0.2:39892/network-subnets"]`))
 	require.Len(t, c.sources, 1)
+}
+
+func TestANamedSourceThatDoesNotAnswerIsReportedByNameAndAnUnnamedOneStaysMandatory(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`["10.204.1.0/24"]`)) }))
+	defer up.Close()
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	downURL := down.URL
+	down.Close()
+
+	named, err := New(`{"worker-a":"` + up.URL + `","worker-b":"` + downURL + `"}`)
+	require.NoError(t, err)
+	indexes, unreachable, err := named.Read(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []string{"worker-b"}, unreachable)
+	require.Equal(t, []int{1}, indexes, "what the answering worker holds is still excluded")
+	_, err = named.ExcludedIndexes(context.Background())
+	require.Error(t, err, "the strict reading still refuses a partial inventory")
+
+	unnamed, err := New(`["` + up.URL + `","` + downURL + `"]`)
+	require.NoError(t, err)
+	_, _, err = unnamed.Read(context.Background())
+	require.Error(t, err, "a source with no name can never be excused")
+}
+
+func TestNamedConfigurationIsValidatedLikeTheListAndReplaceKeepsTheOldOnFailure(t *testing.T) {
+	for _, raw := range []string{`{"":"http://h/"}`, `{"a":"file:///x"}`, `{"a":"http://h/","b":"http://h/"}`} {
+		_, err := New(raw)
+		require.Error(t, err, raw)
+	}
+	c, err := New(`{"worker-a":"http://a/"}`)
+	require.NoError(t, err)
+	require.Error(t, c.Replace(`{"worker-a":"nonsense"}`))
+	require.Equal(t, []source{{name: "worker-a", url: "http://a/"}}, c.sources)
 }

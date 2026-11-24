@@ -159,6 +159,16 @@ func (s Snapshot) ObservationJSON() string {
 	return compact(out)
 }
 
+// InventoryNamedJSON renders the same sources as InventoryJSON, keyed by worker name, so that the subnet allocator
+// can tell which worker did not answer.
+func (s Snapshot) InventoryNamedJSON() string {
+	urls := map[string]string{}
+	for _, e := range s.serving() {
+		urls[e.Name] = e.InventoryURL
+	}
+	return compact(urls)
+}
+
 // InventoryJSON renders SYSFIELD_SUBNET_INVENTORY_URLS. Retired workers stay in: their networks may still exist.
 func (s Snapshot) InventoryJSON() string {
 	urls := []string{}
