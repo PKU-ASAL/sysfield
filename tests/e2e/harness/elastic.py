@@ -105,6 +105,7 @@ class ElasticStack(MultiHostStack):
 
     def start(self) -> Endpoints:
         """The control plane alone, with an empty fleet: no worker exists yet, and none is needed to start."""
+        self.stack._check_mounted_configs()
         (self.stack.artifact_dir / "state").mkdir(parents=True, mode=0o700)
         self.stack._compose("build", "api", "web", "mock-uaaa")
         self.stack._compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "240")
