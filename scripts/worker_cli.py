@@ -21,6 +21,17 @@ def workers_file(args, ctx) -> Path:
     return (args.workers_file or (ctx.data_root / 'workers.json')).expanduser()
 
 
+def source_release(root: Path | None = None) -> str:
+    """Which source revision the control plane is on, for the operator to compare; 'unknown' outside a checkout."""
+    import subprocess
+    try:
+        done = subprocess.run(['git', 'describe', '--tags', '--always', '--dirty'], cwd=root or RELEASE_FILE.parent,
+                              capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return 'unknown'
+    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else 'unknown'
+
+
 def run_bundle(args, out=print) -> None:
     """Pack what a worker host needs, plus the control plane's own values, into one archive."""
     import worker_bundle
@@ -29,7 +40,8 @@ def run_bundle(args, out=print) -> None:
         control_url=args.control_url,
         backend_image=args.image or env.get('SYSFIELD_IMAGE', ''),
         sysbox_image=args.sysbox_image or env.get('SYSBOX_IMAGE') or 'sysbox:runtime-release',
-        observation_image=args.tetragon_image or env.get('SYSFIELD_TETRAGON_IMAGE') or 'sysfield-tetragon-source:local')
+        observation_image=args.tetragon_image or env.get('SYSFIELD_TETRAGON_IMAGE') or 'sysfield-tetragon-source:local',
+        release=source_release())
     data = worker_bundle.build(release)
     with open(args.output, 'xb') as stream:
         stream.write(data)
@@ -59,12 +71,19 @@ def run_init(args, out=print, release: dict | None = None) -> None:
     sysbox_image = args.sysbox_image or images.get('sysbox')
     if not image or not sysbox_image:
         raise ValueError('--image and --sysbox-image are required when this host has no release.json from `worker bundle`')
-    # Observation stays opt-in in this release: the operator asks for it with --obs-volume-id, and the bundle then
-    # supplies the pinned source image and the gateway address they would otherwise type.
-    tetragon_image = args.tetragon_image or (images.get('observation_source') if args.obs_volume_id else None)
-    control_url = args.control_url or (release.get('control_url') if args.obs_volume_id else None)
-    if tetragon_image and not (args.obs_volume_id and control_url):
-        raise ValueError('observation needs --obs-volume-id and --control-url (the control plane gateway address)')
+    # Observation and the service probe are part of every worker. The bundle supplies the pinned source image and
+    # the gateway address; the operator supplies what only this host knows, the observation volume.
+    if args.no_observe:
+        if args.obs_volume_id or args.tetragon_image:
+            raise ValueError('--no-observe cannot be combined with --obs-volume-id or --tetragon-image')
+        tetragon_image, control_url = None, args.control_url
+    else:
+        tetragon_image = args.tetragon_image or images.get('observation_source')
+        control_url = args.control_url or release.get('control_url')
+        if not (tetragon_image and args.obs_volume_id and control_url):
+            raise ValueError('observation is on by default and needs --obs-volume-id (this host\'s observation volume), '
+                             'plus the source image and gateway address from release.json (or --tetragon-image and '
+                             '--control-url); pass --no-observe to run without it')
     env = {'advertise': args.advertise, 'endpoint': args.endpoint or args.advertise, 'ingest_url': control_url,
            'sysbox_image': sysbox_image, 'backend_image': image, 'tetragon_image': tetragon_image or '',
            'observation_volume_id': args.obs_volume_id or '', 'data_dir': args.data_dir, 'project': args.project}

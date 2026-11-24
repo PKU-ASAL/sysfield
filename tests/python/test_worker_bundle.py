@@ -59,7 +59,7 @@ GOOD = dict(control_url='http://10.0.0.1:39882/', backend_image='be:1', sysbox_i
 
 def test_release_manifest_holds_only_what_an_operator_would_type():
     release = worker_bundle.release_manifest(**GOOD)
-    assert release == {'schema': 'sysfield.worker-release.v1', 'control_url': 'http://10.0.0.1:39882',
+    assert release == {'schema': 'sysfield.worker-release.v1', 'release': 'unknown', 'control_url': 'http://10.0.0.1:39882',
                        'images': {'backend': 'be:1', 'sysbox': 'sb:1', 'observation_source': 'tg:1'}}
 
 
@@ -81,3 +81,7 @@ def test_bundle_carries_release_json_and_stays_reproducible():
 
 def test_bundle_without_a_release_has_no_release_json():
     assert 'release.json' not in names()
+
+
+def test_release_manifest_records_which_source_the_control_plane_is_on():
+    assert worker_bundle.release_manifest(**GOOD, release='v2026.11-3-gabc123')['release'] == 'v2026.11-3-gabc123'
