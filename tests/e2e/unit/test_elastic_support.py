@@ -55,6 +55,8 @@ def test_each_failure_of_the_audit_log_is_reported():
     assert any("a query" in p or "path value" in p for p in judged([*both, line(route="GET /v1/x?token=1")]))
     assert any("secret" in p for p in judged([*both, line(subject="tok-secret")]))
     assert any("server errors" in p for p in judged([*both, line(status=502)]))
+    assert any("coarse route" in p for p in judged([*both, line(route="api", kind="", team_id="", subject="", status=200)])), \
+        "a /v1 line that no process attributed (the gateway's observation reads, before it stated its caller)"
     assert any("no successful audited request" in p for p in judged([line(status=403), line(team_id="t2", subject="t2")]))
 
 

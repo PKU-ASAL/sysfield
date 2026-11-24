@@ -372,6 +372,7 @@ SYSFIELD_WEB_PORT=39888
 | `campaign_id`、`team_id`、`subject` | `-Campaign`、`-Team`、`-Subject` | 调用者的比赛、队伍和主体（管理员是用户 ID，服务是服务身份，队伍是队伍 ID） |
 | `route` | `X-Sysfield-Audit-Route` | 匹配到的路由模板，如 `POST /v1/contestant/assignments/{assignment_id}/submissions` |
 
+- **说明这些头的有两个进程**：API，以及处理观测读取的 `gateway`（`/v1/assignments/{assignment_id}/observations`、`/observations/stream`、`/observations/export`）。观测读取不经过 API，早先只有入口这一半，真实比赛里约三分之一的 `/v1` 行没有调用者、路由也只是粗粒度的 `api`（2026-11-24 弹性 E2E 的审计核对发现）；现在 `gateway` 在自己认证之后同样说明调用者，所以“谁读了谁的观测数据”可查。两个进程共用 `auditheaders` 包，头的内容与限制相同。
 - 身份来自已通过认证的请求，被拒绝的调用（403）同样有身份，所以越权尝试可查。认证失败的 `/v1` 请求没有身份，路由只是 `/v1/`。队伍 Token 登录成功时，API 返回已验证的比赛和队伍，路由是 `POST /auth/team/join`。
 - **不记录**路径参数的具体值、查询串、请求体、令牌和 flag：路由只有模板，日志用 `$uri` 而不是整行请求。静态资源不记。
 - 这是网络层的访问证据；flag 提交、重置请求和环境事件等业务审计仍以数据库里追加式的记录为准，见[评分与审计](scoring-and-audit.md)。
