@@ -12,6 +12,10 @@
 - 未覆盖：被放行的 worker 上若有平台没记录的网络，新分配可能与之冲突，会在那台 worker 回来后创建环境时被拒绝，显式报错。
 - 验证：PostgreSQL 集成测试与三处变异检查（全部放行、不要求确认、把 cordoned 当退役）均被捕获；库存客户端与注册表的单元测试。真实栈验证见快速故障分流 E2E。
 
+## 未发布：不用 dsh 的快速故障分流 E2E（`make e2e-multihost-failover`）
+
+只涉及测试与 harness，不改产品行为。用平台自己的参考解题器，覆盖：运行中加入第三台 worker 并承接下一个环境、重置到指定 worker、worker 整套服务消失后重置保持等待、管理员确认残留后在别处完成、旧 flag 被拒新 flag 可用、worker 恢复后残留由它自己的证据解决、仍持有环境的 worker 不能退役、归档后退役且名字不可复用。参考解题器的读 flag 与提交辅助函数移到 `tests/e2e/support/lifecycle.py`。**已写好，尚未在真实栈运行**；未覆盖依赖关系（前置题目）的耦合题目。
+
 ## 未发布：`worker add` 经标准输入传 join 记录（修复）
 
 真实栈首次运行发现：数据库模式下 `./sysfield worker add` 把 join 文件（0600，属主是操作者）挂进容器，容器里的非 root 用户读不了，报 permission denied。单元测试用假执行器，看不出。

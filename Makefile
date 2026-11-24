@@ -302,6 +302,11 @@ e2e-multihost-elastic: ## 弹性扩容全流程：2 个 worker 起步、资源�
 	@set -eu; if [ -f .env.dsh ]; then set -a; . ./.env.dsh; set +a; fi; \
 	  E2E_DEPLOY_DRIVER=dsh SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_elastic.py -v -s
 
+e2e-multihost-failover: ## 快速版（不用 dsh 与模型）：运行中扩容、切换落到新 worker、指定 worker 重置、worker 失联后的重置等待与残留确认、恢复后自动解决、退役
+	@test -n "$(SYSBOX_IMAGE)" && test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)"
+	@test -f "$(E2E_WORKER_LAB)"
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_failover.py -v -s
+
 e2e-multihost-deploy: ## 部署级验收：2 worker × 3 道 L1/L2 × 3 队，headless dsh 经 WireGuard 逐题解题（条件同 e2e-multihost，另需 dsh 镜像与模型凭据）
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified Sysbox image that serves topology placement' >&2; exit 2; }
 	@test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)" || { echo 'Set E2E_OBSERVATION_SOURCE_IMAGE to the pinned observation source image' >&2; exit 2; }
