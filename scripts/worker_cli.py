@@ -37,6 +37,8 @@ DATABASE_MARKER = 'workers.backend'
 def database_mode(ctx) -> bool:
     """True once the registry has been imported into the database (`worker import`); from then on the database is
     the only source and these commands change it there, live, instead of rewriting files."""
+    if (getattr(ctx, 'settings', None) or {}).get('SYSFIELD_WORKER_REGISTRY', '').strip() == 'database':
+        return True  # a new deployment declares it from the start; no import ever happens
     try:
         return (ctx.data_root / DATABASE_MARKER).read_text(encoding='utf-8').strip() == 'database'
     except OSError:

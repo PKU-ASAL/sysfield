@@ -17,6 +17,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
 	scenariorelease "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scenariorelease"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/workerregistry"
 	"log"
 	"net/http"
 	"os"
@@ -108,7 +109,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil && os.Getenv("SYSFIELD_GATEWAYS_JSON") == "" {
+	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil && os.Getenv("SYSFIELD_GATEWAYS_JSON") == "" && !workerregistry.DatabaseMode(os.Getenv) {
 		return err
 	}
 	if len(cfg.masterKey) < 32 {
@@ -141,7 +142,9 @@ func run() error {
 		}
 	}
 	var gateways *wireguard.Registry
-	if registry.gateways != "" {
+	if registry.empty {
+		gateways = wireguard.EmptyRegistry(&http.Client{Timeout: 10 * time.Second})
+	} else if registry.gateways != "" {
 		gateways, err = wireguard.NewRegistry(registry.gateways, &http.Client{Timeout: 10 * time.Second})
 		if err != nil {
 			return err
@@ -152,20 +155,24 @@ func run() error {
 	} else if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil {
 		return err
 	}
-	subnets, err := subnetinventory.New(registry.subnets)
-	if err != nil {
-		return fmt.Errorf("SYSFIELD_SUBNET_INVENTORY_URLS: %w", err)
+	subnets := subnetinventory.NewEmpty()
+	if !registry.empty {
+		if subnets, err = subnetinventory.New(registry.subnets); err != nil {
+			return fmt.Errorf("SYSFIELD_SUBNET_INVENTORY_URLS: %w", err)
+		}
 	}
 
 	// Every execution host runs its own Sysbox. The fleet sends each topology's
 	// operations to the worker this control plane recorded for it.
-	workers, err := runtimeWorkers(registry.sysbox, cfg.sysboxURL, cfg.sysboxAPIToken)
-	if err != nil {
-		return err
-	}
-	sysboxClient, err := sysbox.NewFleet(workers)
-	if err != nil {
-		return err
+	sysboxClient := sysbox.NewEmptyFleet()
+	if !registry.empty {
+		workers, err := runtimeWorkers(registry.sysbox, cfg.sysboxURL, cfg.sysboxAPIToken)
+		if err != nil {
+			return err
+		}
+		if sysboxClient, err = sysbox.NewFleet(workers); err != nil {
+			return err
+		}
 	}
 
 	if err := verifyRuntimeAdmission(ctx, sysboxClient); err != nil {

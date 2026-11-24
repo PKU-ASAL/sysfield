@@ -290,3 +290,63 @@ func TestRetireNeedsAReasonAndSaysWhatWasCarried(t *testing.T) {
 	require.Contains(t, out.String(), "2 acknowledged generations were carried")
 	require.Equal(t, []string{"retire:worker-a:decommissioned:admin:ops:false", "retire:worker-a:lost:admin:ops:true"}, store.calls)
 }
+
+func databaseMode() func(string) string {
+	return envOf(map[string]string{workerregistry.ModeVariable: "database", "SYSFIELD_SYSBOX_WORKERS_JSON": `{"stale":{"url":"http://1.1.1.1","token":"x"}}`})
+}
+
+func TestInDatabaseModeAnEmptyOrAllPendingRegistryIsAnEmptyFleetNotAnError(t *testing.T) {
+	for name, entries := range map[string][]workerregistry.Entry{
+		"no worker":    nil,
+		"only pending": {regEntry("worker-a", "10.0.0.2", workerregistry.Pending)},
+	} {
+		f := &fakeSnapshots{}
+		f.set(3, entries...)
+		got, err := resolveRegistry(t.Context(), f, databaseMode())
+		require.NoError(t, err, name)
+		require.Equal(t, registrySettings{epoch: 3, table: true, empty: true}, got, "%s: nothing from the environment variables is used", name)
+		peeked, err := peekRegistry(t.Context(), f, databaseMode())
+		require.NoError(t, err, name)
+		require.Equal(t, got, peeked)
+	}
+}
+
+func TestInDatabaseModeATableThatCannotBeReadYetIsAnEmptyFleetFromEpochZero(t *testing.T) {
+	got, err := peekRegistry(t.Context(), &fakeSnapshots{err: errors.New("relation workers does not exist")}, databaseMode())
+	require.NoError(t, err)
+	require.Equal(t, registrySettings{table: true, empty: true}, got)
+	_, err = peekRegistry(t.Context(), &fakeSnapshots{err: postgres.ErrWorkerSecrets}, databaseMode())
+	require.ErrorIs(t, err, postgres.ErrWorkerSecrets, "a wrong master key is still never skipped")
+}
+
+func TestWithoutTheModeNothingChanges(t *testing.T) {
+	_, err := resolveRegistry(t.Context(), &fakeSnapshots{snap: workerregistry.Snapshot{Entries: []workerregistry.Entry{regEntry("worker-a", "10.0.0.2", workerregistry.Pending)}}}, envOf(nil))
+	require.ErrorIs(t, err, errNoServingWorker)
+	require.True(t, workerregistry.DatabaseMode(envOf(map[string]string{workerregistry.ModeVariable: " database "})))
+	require.False(t, workerregistry.DatabaseMode(envOf(map[string]string{workerregistry.ModeVariable: "env"})))
+}
+
+func TestTheFirstWorkerJoinsAnEmptyFleetWithoutARestart(t *testing.T) {
+	f := &fakeSnapshots{}
+	f.set(1)
+	fleet, gateways, subnets := sysbox.NewEmptyFleet(), wireguard.EmptyRegistry(nil), subnetinventory.NewEmpty()
+	l := newRegistryLoader(f, fleet, gateways, subnets, 1, fleet.Names())
+	l.probe = func(context.Context, sysbox.Worker) error { return nil }
+	require.Empty(t, fleet.Names())
+	_, err := gateways.ForWorker("worker-a")
+	require.Error(t, err)
+	require.NoError(t, l.Reload(t.Context()), "nothing changed")
+
+	f.set(2, regEntry("worker-a", "10.0.0.2", workerregistry.Pending))
+	require.Error(t, l.Reload(t.Context()), "a pending worker is not served yet")
+	require.Empty(t, fleet.Names())
+
+	f.set(3, regEntry("worker-a", "10.0.0.2", workerregistry.Active))
+	require.NoError(t, l.Reload(t.Context()))
+	require.Equal(t, []string{"worker-a"}, fleet.Names())
+	_, err = gateways.ForWorker("worker-a")
+	require.NoError(t, err)
+	indexes, err := subnets.ExcludedIndexes(context.Background())
+	require.Error(t, err, "the new worker's inventory is now a mandatory source (and it does not answer here)")
+	require.Nil(t, indexes)
+}

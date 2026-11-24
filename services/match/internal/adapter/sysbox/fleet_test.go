@@ -313,3 +313,12 @@ func TestWorkerRegistryParsing(t *testing.T) {
 		require.NotContains(t, err.Error(), token, name)
 	}
 }
+
+func TestAnEmptyFleetHasNoWorkerUntilTheFirstIsReplacedIn(t *testing.T) {
+	f := NewEmptyFleet()
+	require.Empty(t, f.Names())
+	require.NoError(t, f.CheckRuntimeCapabilities(context.Background()), "nothing to refuse")
+	require.Error(t, f.Replace(nil), "an empty set is never swapped in")
+	require.NoError(t, f.Replace([]Worker{{Name: "worker-a", URL: "http://10.0.0.2:39876", Token: "t-token"}}))
+	require.Equal(t, []string{"worker-a"}, f.Names())
+}

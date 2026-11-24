@@ -73,6 +73,11 @@ func NewRegistry(raw string, httpClient *http.Client) (*Registry, error) {
 	return r, nil
 }
 
+// EmptyRegistry has no gateway yet: every lookup fails until Replace gives it the first one.
+func EmptyRegistry(httpClient *http.Client) *Registry {
+	return &Registry{byWorker: map[string]GatewayConfig{}, byID: map[string]GatewayConfig{}, http: httpClient}
+}
+
 // Replace swaps the whole map for the one raw describes (same rules and errors as NewRegistry). On error the
 // current map stays. A lease already issued keeps resolving through ForLease only while its gateway is still
 // in the new map, as before.

@@ -45,6 +45,11 @@ func New(raw string) (*Client, error) {
 	return &Client{sources: sources, http: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
+// NewEmpty has no source: with no worker there is nothing that could hold a network. Replace gives it the first.
+func NewEmpty() *Client {
+	return &Client{http: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
 // Replace swaps the sources for the ones raw lists (same rules as New). On error the current sources stay.
 func (c *Client) Replace(raw string) error {
 	next, err := New(raw)

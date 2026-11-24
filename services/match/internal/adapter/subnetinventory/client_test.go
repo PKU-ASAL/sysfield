@@ -74,3 +74,12 @@ func TestInventoryConfigurationAndCancellation(t *testing.T) {
 	require.Error(t, err)
 	require.Nil(t, indexes)
 }
+
+func TestAnEmptyInventoryExcludesNothingAndTakesTheFirstSourceLater(t *testing.T) {
+	c := NewEmpty()
+	indexes, err := c.ExcludedIndexes(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, indexes)
+	require.NoError(t, c.Replace(`["http://10.0.0.2:39892/network-subnets"]`))
+	require.Len(t, c.sources, 1)
+}

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 type State string
@@ -32,6 +33,16 @@ func ValidName(name string) bool { return namePattern.MatchString(name) }
 
 func (s State) Valid() bool {
 	return s == Pending || s == Active || s == Cordoned || s == Retired
+}
+
+// ModeVariable selects where the control plane gets its workers from. "database" means the registry table is the
+// only source from the first start on, including an empty fleet that workers join later with `worker add`; unset
+// keeps the earlier behaviour (environment variables until the table holds workers).
+const ModeVariable = "SYSFIELD_WORKER_REGISTRY"
+
+// DatabaseMode reports whether the registry is declared to live in the database.
+func DatabaseMode(get func(string) string) bool {
+	return strings.TrimSpace(get(ModeVariable)) == "database"
 }
 
 // CanTransition reports whether the state machine allows from -> to. Retirement is allowed only from cordoned, and
