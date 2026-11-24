@@ -1,10 +1,13 @@
 """The worker bundle: what a worker host needs from this repository, and no more."""
 import importlib.util
 import io
+import json
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('worker_bundle', ROOT / 'scripts/worker_bundle.py')
@@ -48,3 +51,33 @@ def test_worker_tools_run_from_an_extracted_bundle(tmp_path):
                             capture_output=True, text=True, cwd=tmp_path / 'scripts')
     assert result.returncode == 0, result.stderr
     assert "['api/sysbox.yaml', 'host/sysbox.yaml', 'worker/agent.yaml']" in result.stdout
+
+
+GOOD = dict(control_url='http://10.0.0.1:39882/', backend_image='be:1', sysbox_image='sb:1',
+            observation_image='tg:1')
+
+
+def test_release_manifest_holds_only_what_an_operator_would_type():
+    release = worker_bundle.release_manifest(**GOOD)
+    assert release == {'schema': 'sysfield.worker-release.v1', 'control_url': 'http://10.0.0.1:39882',
+                       'images': {'backend': 'be:1', 'sysbox': 'sb:1', 'observation_source': 'tg:1'}}
+
+
+def test_release_manifest_refuses_empty_or_malformed_values():
+    for key, bad in (('backend_image', ''), ('sysbox_image', 'a b'), ('observation_image', ''),
+                     ('control_url', 'gateway:39882')):
+        with pytest.raises(ValueError):
+            worker_bundle.release_manifest(**{**GOOD, key: bad})
+
+
+def test_bundle_carries_release_json_and_stays_reproducible():
+    release = worker_bundle.release_manifest(**GOOD)
+    first, second = worker_bundle.build(release), worker_bundle.build(release)
+    assert first == second
+    with tarfile.open(fileobj=io.BytesIO(first), mode='r:gz') as archive:
+        stored = json.loads(archive.extractfile('release.json').read())
+    assert stored == release
+
+
+def test_bundle_without_a_release_has_no_release_json():
+    assert 'release.json' not in names()

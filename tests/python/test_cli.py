@@ -476,3 +476,21 @@ def test_campaign_dispatch_passes_instance_paths_and_public_endpoint(monkeypatch
     assert argv[-2:]==['--api-url','https://review.example']
     assert options['env']['SYSFIELD_DATA_DIR']==str(tmp_path/'state')
     assert options['env']['SYSFIELD_COMPOSE_PROJECT']=='review'
+
+
+def test_compose_passes_everything_after_the_separator_to_compose_py(monkeypatch):
+    module = _load_cli()
+    seen = []
+    monkeypatch.setattr(module, '_run', lambda command: seen.append(command))
+    monkeypatch.setattr(sys, 'argv', ['sysfield', 'compose', '--env-file', 'worker.env', '--', 'up', '-d'])
+    module.main()
+    assert seen[0][1].endswith('scripts/compose.py') and seen[0][2:] == ['--env-file', 'worker.env', '--', 'up', '-d']
+
+
+def test_scenario_images_passes_its_arguments_through(monkeypatch):
+    module = _load_cli()
+    seen = []
+    monkeypatch.setattr(module, '_run', lambda command: seen.append(command))
+    monkeypatch.setattr(sys, 'argv', ['sysfield', 'scenario', 'images', '--help'])
+    module.main()
+    assert seen[0][1].endswith('scripts/scenario_images.py') and seen[0][2:] == ['--help']

@@ -22,24 +22,24 @@ description: 在一台宿主机上准备、初始化并启动完整的比赛平�
 agent 使用 UID/GID 32000、只读根文件系统、清空 capabilities 和 no-new-privileges。
 API 保留 issuer 私钥，agent 仅持自己的通信身份、session、公钥与宿主 socket。
 
-新实例填写 `.env` 后执行（Python 需要 PyYAML；镜像不在本机时会按 `SYSBOX_IMAGE` 拉取，离线环境加 `NO_PULL=1`）：
+新实例填写 `.env` 后执行（Python 需要 PyYAML；镜像不在本机时会按 `SYSBOX_IMAGE` 拉取，离线环境加 `--no-pull`）：
 
 ```sh
-make bootstrap
+./sysfield sysbox bootstrap
 ```
 
-`make bootstrap` 依次执行 `./sysfield sysbox check`、准备签名配置、启动
+`./sysfield sysbox bootstrap` 依次执行 `./sysfield sysbox check`、准备签名配置、启动
 `sysbox-api` 并等待健康、注册宿主身份、复核完成状态，最后构建并启动全栈、
 检查入口健康。需要分步排查时用同一入口：
 
 ```sh
 ./sysfield sysbox check      # 只读；输出阶段、缺失项、冲突类别与允许动作
 ./sysfield sysbox prepare
-make up SERVICE=sysbox-api   # 仅启动 API；等待其健康后再注册（需镜像已在本机）
+./sysfield up --service sysbox-api   # 仅启动 API；等待其健康后再注册（需镜像已在本机）
 ./sysfield sysbox enroll
 ./sysfield sysbox check      # 核对完成状态；不会再次注册
-make up
-make health
+./sysfield up
+./sysfield health
 ```
 
 `check` 不写文件、不注册身份，退出码 `0` 表示没有阻断项，`1` 表示存在冲突或
@@ -77,12 +77,12 @@ Agent ID 或 provider 配置需同步私有配置，不能仅修改 `.env`。
 已完成初始化的实例只需启动现有栈；身份初始化只在首次部署或显式迁移时执行：
 
 ```sh
-make config-check
-make up
-make status
-make health
+./sysfield config-check
+./sysfield up
+./sysfield status
+./sysfield health
 ```
 
 `config-check` 只证明配置可解析；`health` 检查站点健康、会话入口和 readiness，不能代替每个观测源的实际 ready 状态。到管理端核对数据库、Sysbox、接入和观测状态，再组织比赛。
 
-`make up` 会构建并启动所选栈及依赖。默认只运行一个比赛 API/控制器，以及本机的一套 Sysbox（多 worker 时每个 worker 各有一套，见[多宿主运行](../concepts/workers-and-placement.md)）；worker 数量改变并行度，不代表可启动多个控制器。
+`./sysfield up` 会构建并启动所选栈及依赖。默认只运行一个比赛 API/控制器，以及本机的一套 Sysbox（多 worker 时每个 worker 各有一套，见[多宿主运行](../concepts/workers-and-placement.md)）；worker 数量改变并行度，不代表可启动多个控制器。

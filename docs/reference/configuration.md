@@ -38,7 +38,7 @@ chmod 600 .env
 
 **本地认证：**设置 `SYSFIELD_AUTH_MODE=local`、匹配访问地址的 `SYSFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
 
-**自助注册配置：**默认关闭。在实例 `.env` 中显式设置 `SYSFIELD_LOCAL_REGISTRATION_ENABLED=true` 可开启，设为 `false` 则关闭，通过 `make deploy SERVICE=api` 更新并重新创建 API 容器。仅重启进程不会加载 Compose 中变更的环境变量。无需为了切换该值重建 Web；首次发布应包含后端准入和前端入口改动，可以先更新后端、再更新前端，不要求同时切换。旧前端不会读取开关，后端关闭后仍会显示注册入口，直到用户提交才收到拒绝。前端从 `/auth/session` 读取开关，隐藏注册按钮并显示关闭提示，后端同时拒绝直接注册请求。切换 `true` / `false` 后按同样方式应用。已有显式配置 `true` 的实例仍保持开启，不会被默认值覆盖。非法值会阻止 API 启动。
+**自助注册配置：**默认关闭。在实例 `.env` 中显式设置 `SYSFIELD_LOCAL_REGISTRATION_ENABLED=true` 可开启，设为 `false` 则关闭，通过 `./sysfield deploy --service api` 更新并重新创建 API 容器。仅重启进程不会加载 Compose 中变更的环境变量。无需为了切换该值重建 Web；首次发布应包含后端准入和前端入口改动，可以先更新后端、再更新前端，不要求同时切换。旧前端不会读取开关，后端关闭后仍会显示注册入口，直到用户提交才收到拒绝。前端从 `/auth/session` 读取开关，隐藏注册按钮并显示关闭提示，后端同时拒绝直接注册请求。切换 `true` / `false` 后按同样方式应用。已有显式配置 `true` 的实例仍保持开启，不会被默认值覆盖。非法值会阻止 API 启动。
 
 该开关不限制已有账号登录、管理员初始化、CSV 创建队伍、队伍邀请激活或队伍 Token 登录，也不控制 OIDC 首次登录创建身份。管理员仍可签发平台注册邀请码，但关闭期间不能使用；恢复注册后，仍在有效期内且未核销的码可继续使用。
 
@@ -48,7 +48,7 @@ chmod 600 .env
 
 多 worker 形态下，纯控制面把 `PROFILES` 设为空：它不运行本机 Sysbox，也不运行本机 Tetragon；`gateway`、`loki`、`grafana` 不受 profile 控制，仍然启动。`observe` 在每台 worker 上启用，观测盘、链路令牌和控制面登记见[三机部署](../get-started/distributed.md#34-启用观测服务)与[跨 worker 观测](../concepts/workers-and-placement.md#跨-worker-观测)。
 
-修改配置后运行 `make config-check`。
+修改配置后运行 `./sysfield config-check`。
 
 Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据；旧实例转换与卷映射见[旧实例升级](../guides/upgrade.md#旧实例升级)。
 
@@ -80,7 +80,7 @@ Compose 默认值的 Assignment 的部署配置变化，不改变服务二进制
 
 ## worker 环境文件与前提
 
-- worker 上有 Docker 与 Compose 插件、Python 3 与 PyYAML、`SYSBOX_IMAGE`、后端发布镜像 `SYSFIELD_IMAGE`、`postgres:16-alpine`，以及与控制面同一版本的 worker 包。worker 不需要仓库 checkout：在控制面的仓库里执行 `python3 scripts/worker_bundle.py --output sysfield-worker.tgz`，把这个包解压到 worker 上的一个目录，下文 worker 上的命令都在该目录执行。包里只有初始化工具、worker 栈和它们的配置，不含环境文件。
+- worker 上有 Docker 与 Compose 插件、Python 3 与 PyYAML、`SYSBOX_IMAGE`、后端发布镜像 `SYSFIELD_IMAGE`、`postgres:16-alpine`，以及与控制面同一版本的 worker 包。worker 不需要仓库 checkout：在控制面的仓库里执行 `./sysfield worker bundle --control-url http://<控制面管理地址>:39882 --output sysfield-worker.tgz`，把这个包解压到 worker 上的一个目录，下文 worker 上的命令都在该目录执行。包里只有初始化工具、worker 栈和它们的配置，不含环境文件。
 - 控制面与每个 worker 之间有一张管理网络。控制面访问 worker 的 Sysbox API、接入网关控制口、子网库存和观测只读服务；worker 访问控制面 `gateway` 的观测写入口（控制面上以 `SYSFIELD_GATEWAY_HOST_ADDR` 监听管理地址）。worker 之间不需要互通。
 - worker 的 `/run` 是共享挂载（systemd 宿主的默认状态），host-supervisor 需要它来管理网络命名空间。
 - 赛题镜像由 worker 上的 Docker 按赛题声明的来源拉取，worker 需要能访问对应的镜像仓库，或事先载入镜像。

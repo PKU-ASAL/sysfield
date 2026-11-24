@@ -48,7 +48,7 @@ description: 实例的目录与数据布局、日常运行、体检和可选组�
 
 - 运行态健康只由当前实例的真实证据证明，不用历史报告、测试次数或上一次成功推断。
 - 资源意图只认持久 journal。不手工改数据库、不删除迁移或 journal 行、不用 force 绕过释放证明。
-- 所有命令从仓库根执行，并显式指定实例的 `ENV_FILE`；配置、Compose project、数据根和数据库卷必须属于同一实例。
+- 所有命令从仓库根执行，并显式指定实例的 `--env-file`；配置、Compose project、数据根和数据库卷必须属于同一实例。
 - 发布和升级先在隔离实例演练，保留可恢复的备份；生产变更记录实例、版本、证据和真实计数。
 
 ## 运行实例
@@ -56,28 +56,28 @@ description: 实例的目录与数据布局、日常运行、体检和可选组�
 默认 profiles 为 `access observe`；启用观测前先完成[独立磁盘准备](../concepts/observation.md#观测磁盘安全门槛)。
 
 ```sh
-make config-check
-make status
-make health
-make logs SERVICE=api TAIL=100
+./sysfield config-check
+./sysfield status
+./sysfield health
+./sysfield logs --service api --tail 100
 ```
 
-`make health` 默认使用 `SYSFIELD_AUTH_ORIGIN`，显式 `WEB_URL` 可覆盖探测地址；健康探测不代表真实环境或观测事件已完整验收。
+`./sysfield health` 默认使用 `SYSFIELD_AUTH_ORIGIN`，显式 `--web-url` 可覆盖探测地址；健康探测不代表真实环境或观测事件已完整验收。
 
 发布语义：
 
 ```sh
-make deploy                 # 构建并更新 api gateway web，不重启依赖
-make deploy SERVICE=web     # 只更新前端
-make restart                # 仅重启进程，不替代重建或配置更新
-make down                   # 停止栈并保留数据卷，不执行比赛归档
+./sysfield deploy                 # 构建并更新 api gateway web，不重启依赖
+./sysfield deploy --service web     # 只更新前端
+./sysfield restart                # 仅重启进程，不替代重建或配置更新
+./sysfield down                   # 停止栈并保留数据卷，不执行比赛归档
 ```
 
 使用已验证的既有镜像发布时，在受保护的 `.env` 中配置 `SYSFIELD_WEB_IMAGE`，通过统一 Compose 入口启动，不重新构建：
 
 ```sh
-python3 scripts/compose.py --env-file .env -- up -d --no-deps --no-build web
-make health
+./sysfield compose --env-file .env -- up -d --no-deps --no-build web
+./sysfield health
 ```
 
 生产 Web 镜像只包含比赛 UI；公开网站与 Benchmark 独立发布。入口、路由和同源代理见[应用部署](web-entrance.md#独立域名与应用入口)。

@@ -1,8 +1,10 @@
 """`sysfield worker`: the join record, the registry file, the managed block, adoption and the probe."""
+import io
 import json
 import os
 import stat
 import sys
+import tarfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -582,3 +584,81 @@ def test_adding_a_worker_probes_its_blackbox_and_refuses_one_that_does_not_answe
     entry["blackbox_url"] = f"http://127.0.0.1:{port}"
     problems = [p for p in reg.probe(entry, "worker-01", timeout=0.5) if "blackbox" in p]
     assert problems and "not reachable" in problems[0]
+
+
+def bundle_args(tmp_path, **over):
+    env = tmp_path / '.env'
+    env.write_text('# SYSBOX_IMAGE=sysbox:runtime-release\nSYSFIELD_IMAGE=be:7\n# SYSFIELD_TETRAGON_IMAGE=x\n')
+    base = dict(output=tmp_path / 'w.tgz', env_file=env, control_url='http://10.0.0.1:39882',
+                image=None, sysbox_image=None, tetragon_image=None)
+    return SimpleNamespace(**{**base, **over})
+
+
+def test_bundle_reads_the_control_planes_images_and_prints_the_digest(tmp_path):
+    messages = []
+    cli.run_bundle(bundle_args(tmp_path), out=messages.append)
+    with tarfile.open(tmp_path / 'w.tgz') as archive:
+        release = json.loads(archive.extractfile('release.json').read())
+    assert release['images'] == {'backend': 'be:7', 'sysbox': 'sysbox:runtime-release',
+                                 'observation_source': 'sysfield-tetragon-source:local'}
+    assert release['control_url'] == 'http://10.0.0.1:39882'
+    assert any(line.startswith(f'wrote {tmp_path / "w.tgz"} sha256:') for line in messages)
+
+
+def test_bundle_flags_override_the_env_file_and_an_existing_output_is_refused(tmp_path):
+    cli.run_bundle(bundle_args(tmp_path, image='be:override'), out=lambda *_: None)
+    with tarfile.open(tmp_path / 'w.tgz') as archive:
+        assert json.loads(archive.extractfile('release.json').read())['images']['backend'] == 'be:override'
+    with pytest.raises(FileExistsError):
+        cli.run_bundle(bundle_args(tmp_path), out=lambda *_: None)
+
+
+def test_bundle_without_a_backend_image_stops_before_writing(tmp_path):
+    args = bundle_args(tmp_path)
+    args.env_file.write_text('')
+    with pytest.raises(ValueError):
+        cli.run_bundle(args, out=lambda *_: None)
+    assert not (tmp_path / 'w.tgz').exists()
+
+
+RELEASE = {'schema': 'sysfield.worker-release.v1', 'control_url': 'http://10.0.0.1:39882',
+           'images': {'backend': 'be:7', 'sysbox': 'sb:7', 'observation_source': 'tg:7'}}
+
+
+def init_args(tmp_path, **over):
+    base = dict(name='worker-01', advertise='10.0.0.2', endpoint=None, sysbox_image=None, image=None,
+                tetragon_image=None, obs_volume_id=None, control_url=None, data_dir='/var/lib/sysfield-worker',
+                project=None, env_out=tmp_path / 'worker.env', join_out=tmp_path / 'worker.join.json')
+    return SimpleNamespace(**{**base, **over})
+
+
+def test_init_takes_the_images_from_the_release_and_stays_without_observation(tmp_path):
+    cli.run_init(init_args(tmp_path), out=lambda *_: None, release=RELEASE)
+    env = join.parse_env((tmp_path / 'worker.env').read_text())
+    assert env['SYSFIELD_IMAGE'] == 'be:7' and env['SYSBOX_IMAGE'] == 'sb:7'
+    assert 'SYSFIELD_TETRAGON_IMAGE' not in env and 'SYSFIELD_BLACKBOX_HOST_ADDR' not in env
+
+
+def test_init_with_a_volume_id_enables_observation_from_the_release(tmp_path):
+    cli.run_init(init_args(tmp_path, obs_volume_id='vol-1'), out=lambda *_: None, release=RELEASE)
+    env = join.parse_env((tmp_path / 'worker.env').read_text())
+    assert env['SYSFIELD_TETRAGON_IMAGE'] == 'tg:7' and env['SYSFIELD_OBS_VOLUME_ID'] == 'vol-1'
+    assert env['SYSFIELD_OBSERVATION_INGEST_URL'].startswith('http://10.0.0.1:39882/')
+
+
+def test_init_flags_beat_the_release(tmp_path):
+    cli.run_init(init_args(tmp_path, image='be:flag'), out=lambda *_: None, release=RELEASE)
+    assert join.parse_env((tmp_path / 'worker.env').read_text())['SYSFIELD_IMAGE'] == 'be:flag'
+
+
+def test_init_without_a_release_still_requires_the_images(tmp_path):
+    with pytest.raises(ValueError, match='--image'):
+        cli.run_init(init_args(tmp_path), out=lambda *_: None, release={})
+
+
+def test_load_release_rejects_a_foreign_file(tmp_path):
+    path = tmp_path / 'release.json'
+    path.write_text('{"schema": "other"}')
+    with pytest.raises(ValueError):
+        cli.load_release(path)
+    assert cli.load_release(tmp_path / 'absent.json') == {}

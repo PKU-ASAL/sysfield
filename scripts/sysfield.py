@@ -192,6 +192,9 @@ def worker_up(ctx, args: argparse.Namespace, out=print) -> None:
 
 
 def cmd_worker(args: argparse.Namespace) -> None:
+    if args.action == 'bundle':
+        worker_cli.run_bundle(args)
+        return
     if args.action == 'init':
         worker_cli.run_init(args)
         return
@@ -256,6 +259,9 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     raise SystemExit(code)
 
 
+PASSTHROUGH = {('compose',): 'compose.py', ('scenario', 'images'): 'scenario_images.py'}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog='sysfield', description=__doc__)
     sub = parser.add_subparsers(dest='cmd')
@@ -287,6 +293,9 @@ def main() -> None:
     checker.set_defaults(func=check_scenario)
     templates = actions.add_parser('templates' , help='列出可导入的内置模板')
     templates.set_defaults(func=lambda args: import_scenarios.list_templates())
+    images = actions.add_parser('images', help='核对或准备赛题镜像（参数同 scripts/scenario_images.py）')
+    images.add_argument('image_args', nargs=argparse.REMAINDER)
+    images.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/scenario_images.py'), *args.image_args]))
     for action, description in [('up', '发布、建赛、开赛并等就绪'), ('down', '归档联测比赛'),
                                 ('status', '查询联测状态'), ('clean', '删除联测环境和比赛记录')]:
         item = actions.add_parser(action, help=description)
@@ -338,6 +347,9 @@ def main() -> None:
     state.add_argument('state_args', nargs=argparse.REMAINDER)
     state.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/state_migration.py'), *args.state_args]))
 
+    raw = sub.add_parser('compose', help='用本实例的项目名与环境文件执行 docker compose（参数写在 -- 之后）')
+    raw.add_argument('compose_args', nargs=argparse.REMAINDER)
+    raw.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/compose.py'), *args.compose_args]))
     precheck = sub.add_parser('upgrade-precheck', help='只读升级兼容预检；不写数据库、不改变运行资源')
     precheck.add_argument('precheck_args', nargs=argparse.REMAINDER)
     precheck.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/upgrade_precheck.py'), *args.precheck_args]))
@@ -353,14 +365,22 @@ def main() -> None:
     service.add_argument('--output', help='写入 token 文件；不指定时只打印一次 token')
     service.add_argument('--force', action='store_true', help='允许覆盖已有 token 文件')
     service.set_defaults(func=cmd_create_service)
-    wk = sub.add_parser('worker', help='登记与管理 worker：init/up（在 worker 上）、add/list/cordon/uncordon/retire/capacity/adopt（在控制面上）')
+    wk = sub.add_parser('worker', help='登记与管理 worker：bundle/add/list/cordon/uncordon/retire/capacity/adopt/import（在控制面上）、init/up（在 worker 上）')
     wk_actions = wk.add_subparsers(dest='action', required=True)
+    bundle = wk_actions.add_parser('bundle', help='在控制面上打包 worker 需要的文件与 release.json，复制到 worker 即可')
+    bundle.add_argument('--output', type=Path, required=True, help='要创建的归档；必须不存在')
+    bundle.add_argument('--control-url', required=True, help='worker 访问控制面 gateway 的管理地址，如 http://10.0.0.1:39882')
+    bundle.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env', help='读取 SYSFIELD_IMAGE 等的控制面环境文件')
+    bundle.add_argument('--image', help='覆盖 SYSFIELD_IMAGE')
+    bundle.add_argument('--sysbox-image', help='覆盖 SYSBOX_IMAGE')
+    bundle.add_argument('--tetragon-image', help='覆盖 SYSFIELD_TETRAGON_IMAGE')
+    bundle.set_defaults(func=cmd_worker)
     init = wk_actions.add_parser('init', help='在 worker 主机上生成秘密、worker.env 和 join 文件')
     init.add_argument('name', help='worker 名，必须等于它的 SYSBOX_AGENT_ID')
     init.add_argument('--advertise', required=True, help='控制面访问本机的管理地址')
     init.add_argument('--endpoint', help='参赛者访问数据面的地址（缺省同 --advertise）')
-    init.add_argument('--sysbox-image', required=True)
-    init.add_argument('--image', required=True, help='后端发布镜像 SYSFIELD_IMAGE，与控制面相同')
+    init.add_argument('--sysbox-image', help='缺省取 release.json')
+    init.add_argument('--image', help='后端发布镜像 SYSFIELD_IMAGE，与控制面相同；缺省取 release.json')
     init.add_argument('--tetragon-image', help='启用观测时的固定版本观测源镜像')
     init.add_argument('--obs-volume-id', help='启用观测时本机观测盘的卷标识')
     init.add_argument('--control-url', help='控制面 gateway 的管理地址，如 http://10.0.0.1:39882（启用观测时必填）')
@@ -439,6 +459,14 @@ def main() -> None:
     reset.add_argument('--timeout', type=positive_integer, default=900)
     reset.set_defaults(func=cmd_script, script='cleanup.py')
 
+    # These hand every remaining argument to another tool, including options argparse would claim for itself.
+    for prefix, script in PASSTHROUGH.items():
+        if tuple(sys.argv[1:1 + len(prefix)]) == prefix:
+            try:
+                _run([sys.executable, str(REPO_ROOT / 'scripts' / script), *sys.argv[1 + len(prefix):]])
+            except subprocess.CalledProcessError as error:
+                raise SystemExit(error.returncode) from error
+            return
     args = parser.parse_args()
     if args.cmd is None:
         parser.print_help()

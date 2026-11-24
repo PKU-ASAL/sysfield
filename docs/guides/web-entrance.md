@@ -40,7 +40,7 @@ SYSFIELD_WEB_PORT=39888
 
 - OIDC 回调：`https://match.example.org/auth/oauth/callback`。在身份提供方注册该地址；`OAUTH_CLIENT_ID` 使用实际注册值。
 - Grafana：`https://match.example.org/grafana/`。
-- `make health` 默认探测公开 origin；可显式指定 `WEB_URL` 进行本机诊断，此覆盖不改变认证来源。
+- `./sysfield health` 默认探测公开 origin；可显式指定 `--web-url` 进行本机诊断，此覆盖不改变认证来源。
 
 删除旧部署文件中的 `SYSFIELD_PUBLIC_URL`、`OAUTH_REDIRECT_URL`、`GRAFANA_ROOT_URL`、`SYSFIELD_MATCH_WEB_IMAGE` 与 `PUBLIC_MATCH_ORIGIN`。它们不再参与配置。API 与网关共享 origin 校验；Grafana 上下文 cookie 的 Secure 属性和上游协议头由可信配置决定，不受客户端转发头影响。
 
@@ -91,16 +91,16 @@ Web 默认仅监听回环地址。远程入口代理需要把 `SYSFIELD_WEB_HOST
 
 默认发布产物是容器镜像。`make build ENV_FILE=/absolute/config/match.env` 构建当前实例启用服务中有 build 定义的镜像，不启动容器；`SERVICE=web` 可只构建 Web。外部 Sysbox、Tetragon 与第三方预构建镜像仍按部署配置单独准备，`make build` 不替代镜像准入或拉取流程。
 
-`make deploy` 继续只构建并更新 api/gateway/web，`SERVICE` 可缩小范围；`make up` 会构建并启动所选完整栈，`make restart` 仅重启现有进程。`make` 本身仍显示帮助，不会隐式部署。
+`./sysfield deploy` 继续只构建并更新 api/gateway/web，`--service` 可缩小范围；`./sysfield up` 会构建并启动所选完整栈，`./sysfield restart` 仅重启现有进程。`make` 本身仍显示帮助，不会隐式部署。
 
 本地调试或 CI 需要宿主制品时使用 `make build-binary`（全部 Go 命令输出到 `bin/`，可用 `BINARY_DIR` 更改）或 `make build-web`（输出到 `apps/match/dist`）。这些本地构建不读取实例配置；旧 `build-api` 入口移除。
 
 ```sh
 make dev
 make build-web
-make deploy SERVICE=web ENV_FILE=/absolute/config/match.env
-make status ENV_FILE=/absolute/config/match.env
-make logs SERVICE=web ENV_FILE=/absolute/config/match.env
+./sysfield deploy --service web --env-file /absolute/config/match.env
+./sysfield status --env-file /absolute/config/match.env
+./sysfield logs --service web --env-file /absolute/config/match.env
 ```
 
 开发默认使用 `127.0.0.1:5173`，可通过 `DEV_HOST` 和 `MATCH_PORT` 修改。开发前端仍需后端，认证 origin 必须与浏览器实际开发入口匹配。
