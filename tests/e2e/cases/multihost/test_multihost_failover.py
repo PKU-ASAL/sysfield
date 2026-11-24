@@ -148,11 +148,12 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
 
     with stage("retiring a worker that still holds environments is refused"):
         stack.cordon_worker(lost, admin_id)
-        holders = [a for a in rows() if any(g.get("worker") == lost and g.get("operation") != "released"
-                                            for g in generations(a).values())]
+        # What is live on the lost worker now: another team's current environment placed there. Retirement would
+        # succeed on a worker with nothing live, so it is only tried when something is, and the refusal is the point.
+        holders = [aid for tid, aid in first.items() if tid != victim_team and generation(aid)["worker"] == lost]
+        evidence.data["held_by_lost_worker"] = len(holders)
         if holders:
             assert stack.retire_is_refused(lost, admin_id), "a worker holding environments must not be retired"
-        evidence.data["held_by_lost_worker"] = len(holders)
 
     with stage("archive, then retire"):
         flow.archive()
