@@ -131,7 +131,7 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
 ### 环境如何分配到 worker
 
 - **谁决定**：sysfield。每个拓扑第一次 apply 之前，控制面选定 worker 并写入 `runtime_placements`（迁移 `037`）；此后这个拓扑的重试、观察、暂停、销毁和清理都只发往这个 worker，记录不会更改。
-- **怎么选**：同一 Assignment 的上一代环境所在的 worker 仍可用时优先留在原处（reset 后仍在同一台）；否则选当前环境数最少的 worker，数量相同时按名字。不可达、`cordoned` 或已达 `capacity` 的 worker 不参与。
+- **怎么选**：同一 Assignment 的上一代环境所在的 worker 仍可选时优先留在原处（reset 后仍在同一台）；否则选**剩余容量最多**的 worker（CPU 与内存中更紧的那一项占总量的比例，读自该 worker 的 Sysbox `GET /v1/agents/{agent}/capacity`），比例相同再选当前环境数最少的，最后按名字。不可达、`cordoned`、已达 `capacity`，或 Sysbox 报告 CPU 或内存已经没有剩余的 worker 不参与。**读不到剩余容量的 worker（旧版 Sysbox 没有这个接口、没有新鲜清点、读取失败）不被排除**，只排在已知有余量的 worker 之后，最终由它自己的准入决定。这是一次读数，不是预留：读到和 Apply 之间别的请求可能先被接纳，所以准入仍是唯一的判决者。读数随探测缓存 5 秒，同一时刻连续放置的两个环境可能读到同一份余量；没有任何读数时（全部读不到）选择与以前完全一样。
 - **负载怎么算**：已放置且运行日志尚未证明释放的拓扑。清理未完成或失败的环境仍然占着名额。
 - **没有可选 worker 时**：不发送任何请求，该环境保持等待并重试，运行日志的错误码为 `placement_unavailable`。
 - **选定的 worker 拒绝接纳时**：Sysbox 在执行前按自身 CPU/内存和会话准入拒绝，控制面不换 worker、不改 payload，错误码记为 `worker_admission_refused`，同一请求按退避重试，直到资源释放或就绪截止时间。`capacity` 只限制环境数；省略或为 0 时，每个 worker 的 vCPU/内存必须能同时容纳放置可能送来的全部环境（最坏情况是同一赛题的全部环境落在同一 worker），否则这些环境只能等先前的环境释放。

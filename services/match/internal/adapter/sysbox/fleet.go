@@ -112,6 +112,11 @@ func ParseWorkers(raw string) ([]Worker, error) {
 	return workers, nil
 }
 
+// roomReader is implemented by a runtime that can state its remaining capacity; the others are unknown to placement.
+type roomReader interface {
+	Capacity(ctx context.Context, agent string) (placement.Room, error)
+}
+
 // Placements reads the worker recorded for a topology.
 type Placements interface {
 	Placement(ctx context.Context, topology string) (worker string, placedAt time.Time, placed bool, err error)
@@ -424,10 +429,17 @@ func (f *Fleet) Workers(ctx context.Context) []placement.Worker {
 	for i, worker := range members {
 		result[i] = placement.Worker{Name: worker.Name, Capacity: worker.Capacity, Cordoned: worker.Cordoned}
 		wg.Add(1)
-		go func(i int, host runtime) {
+		go func(i int, name string, host runtime) {
 			defer wg.Done()
 			result[i].Available = host.CheckRuntimeCapabilities(probeCtx) == nil
-		}(i, worker.runtime)
+			// The room is read only from a runtime that answers, under the worker's own name (a worker's agent is
+			// named like the worker). Any failure leaves it unknown; it never makes the worker unavailable.
+			if reader, ok := host.(roomReader); ok && result[i].Available {
+				if room, err := reader.Capacity(probeCtx, name); err == nil {
+					result[i].Room = &room
+				}
+			}
+		}(i, worker.Name, worker.runtime)
 	}
 	wg.Wait()
 	f.probed, f.probedAt = result, time.Now()
