@@ -103,7 +103,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, sysf
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/stream", h.handleObservationsStream)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/export", h.handleObservationExport)
 	mux.HandleFunc("/grafana/", h.handleGrafana)
-	return mux, nil
+	return withAudit(mux), nil
 }
 
 // authorize validates the contestant token and that the assignment belongs to
@@ -120,6 +120,7 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		writeError(w, status, errors.New("gateway: authentication failed"))
 		return assignmentquery.Assignment{}, "", false
 	}
+	noteCaller(r, p)
 	row, err := h.reader.GetAssignment(r.Context(), r.PathValue("assignment_id"))
 	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errors.New("gateway: assignment not found"))
