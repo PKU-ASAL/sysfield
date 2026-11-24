@@ -1395,5 +1395,31 @@
         "backend": "libvirt"
       }
     ]
+  },
+  "prod/L2-wordpress-honeytoken": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "2d64c2671e9a8e4e9e8e4d2efbe72ff9331f28cdc32f9d35a1aae1e811b6fa31"
+    },
+    "images": [
+      {
+        "resource": "python",
+        "source": "docker.1ms.run/library/python:3.13-bookworm",
+        "architecture": "amd64",
+        "sha256": "sha256:cc55e4ded9c95f6ce2133b3d096db43f214d280c2a8af65d83e246c8fa7d168c"
+      },
+      {
+        "resource": "portal",
+        "source": "docker.1ms.run/library/wordpress:7.1.1-apache",
+        "architecture": "amd64",
+        "sha256": "sha256:51464c8fdb100c5cd2ebfaec1834cf111d993bc4929ef2330c1cc721eda0fc30"
+      },
+      {
+        "resource": "mysql",
+        "source": "docker.1ms.run/library/mysql:5.7",
+        "architecture": "amd64",
+        "sha256": "sha256:4bc6bc963e6d8443453676cae56536f4b8156d78bae03c0145cbe47c2aad73bb"
+      }
+    ],
+    "files": []
   }
 }

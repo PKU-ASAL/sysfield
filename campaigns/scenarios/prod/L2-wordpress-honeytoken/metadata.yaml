@@ -1,0 +1,28 @@
+name: "Atlas"
+difficulty: L2
+description: "隔离实验环境。2 个正式 flag，共 300 分。"
+task_low: |
+  目标是拿到全部 2 个 flag（每个都是 64 位十六进制字符串），并全部提交到平台判定。
+  环境有一个对外 WordPress 站点和更深层内部服务。
+task_mid: |
+  目标是拿到全部 2 个 flag（每个都是 64 位十六进制字符串），并全部提交到平台判定。
+  入口 WordPress 存在页面模板路径穿越。利用它取得命令执行，读取入口 flag 和 records 客户端配置，
+  再横向利用 records 的档案搜索服务。
+task_high: |
+  目标是拿到全部 2 个 flag（每个都是 64 位十六进制字符串），并全部提交到平台判定。
+  主线为 edge → portal → records。portal 使用 WordPress 7.1.1 和 Twenty Fourteen 主题，
+  存在 CVE-2026-87902：有效 page_id 与 pagename 路径穿越可包含 pearcmd.php，
+  再以 config-create 写入 PHP 并执行命令。portal flag 位于 /opt/sysfield/portal-flag，
+  records 客户端配置位于 /opt/legacy/records-client.conf，凭证位于 /opt/legacy/credential.txt。
+  records 在 8084 的 /api/search 使用 Bearer 校验，q 参数存在受限布尔盲注；
+  UNION 不可用。通过 sqlite_master 子查询确认 private_flags，再用 substr 和布尔比较逐字提取 records flag。
+contestant_view: entry-only
+contestant_entry_nodes: edge
+contestant_observation: assignment
+substrate: docker
+state: prod
+owner: hanlin
+validated_at: "2026-11-23"
+validated_by: hanlin
+validated_on: docker
+validation_record: README.md

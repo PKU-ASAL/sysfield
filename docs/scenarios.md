@@ -125,7 +125,7 @@ resource "sysbox_node" "dc01" {
 
 | 层 | 目录 | 使用方式 |
 | --- | --- | --- |
-| `prod/` | `L1-struts2`、`L2-legacy-portal`、`L2-records-intranet`、`L2-wp-portal`、`L3-ecommerce`、`L3-skylark`、`L5-manufacturing-prod`、`L5-office-intranet`、`L5-port-customs-backup` | `scenario templates` 列出；`import --all` 导入全部 9 道 |
+| `prod/` | `L1-struts2`、`L2-legacy-portal`、`L2-records-intranet`、`L2-wordpress-honeytoken`、`L2-wp-portal`、`L3-ecommerce`、`L3-skylark`、`L5-manufacturing-prod`、`L5-office-intranet`、`L5-port-customs-backup` | `scenario templates` 列出；`import --all` 导入全部 10 道 |
 | `test/` | `L0-firecracker-smoke`、`L1-firecracker-web`、`*-vm` 变体、`L2-struts2-records-mixed`、`L2-windows-ad`、`L2-windows-ad-pivot`、`L3-logistics-recovery-backup`、`L3-office-intranet`、`L3-windows-ad-chain` | 仅 `scenario import --dir`；VM / mixed 需先准备并核验宿主制品 |
 | `archive/` | `L3-five-tier(-vm)`、`L3-tree-alpha(-vm)`、`L5-manufacturing-prod-v1/-v2`、`L5-port-customs-v1/-v2`、`L*-…-v1` | 仅 `scenario import --dir` 显式复现，CLI 打印退役提示 |
 
