@@ -76,6 +76,7 @@ description: 按角色和任务进入 sysfield 文档的唯一入口，含推荐
 | 环境卡住 | [卡住的环境](runbooks/stuck-environments.md) |
 | 环境因资源不足起不来 | [资源不足](runbooks/resource-shortage.md) |
 | 某个环境变量、配置实例 | [配置参考](reference/configuration.md) |
+| `./sysfield` 有哪些子命令 | [命令行参考](reference/cli.md) |
 | 迁移编号与生产约束 | [迁移表](reference/migrations.md) |
 | 蓝队扣分档位与链路 | [蓝队告警扣分契约](reference/blue-team-penalty-contract.md) |
 | 接口字段与协议 | [比赛 API](../services/match/api/sysfield.v1.yaml)、[Sysbox 契约](../services/match/api/sysbox.v1.yaml) |
