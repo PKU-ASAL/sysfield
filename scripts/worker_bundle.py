@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import io
+import json
 import tarfile
 from pathlib import Path
 
@@ -19,6 +20,22 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = ('sysfield',)
 PYTHON_DIRECTORIES = ('scripts',)
 TREES = ('deploy/worker', 'deploy/config/sysbox', 'deploy/config/tetragon')
+
+
+RELEASE_NAME = 'release.json'
+RELEASE_SCHEMA = 'sysfield.worker-release.v1'
+
+
+def release_manifest(*, control_url: str, backend_image: str, sysbox_image: str, observation_image: str) -> dict:
+    """What the control plane already knows and an operator would otherwise type on every worker. Never a secret."""
+    for key, value in (('control_url', control_url), ('backend_image', backend_image),
+                       ('sysbox_image', sysbox_image), ('observation_image', observation_image)):
+        if not value or any(ch.isspace() for ch in value):
+            raise ValueError(f'{key} must be a non-empty value without whitespace')
+    if not control_url.startswith(('http://', 'https://')):
+        raise ValueError('control_url must be an http(s) URL of the control plane gateway')
+    return {'schema': RELEASE_SCHEMA, 'control_url': control_url.rstrip('/'),
+            'images': {'backend': backend_image, 'sysbox': sysbox_image, 'observation_source': observation_image}}
 
 
 def members() -> list[Path]:
@@ -33,7 +50,7 @@ def members() -> list[Path]:
     return found
 
 
-def build() -> bytes:
+def build(release: dict | None = None) -> bytes:
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode='w') as archive:
         for path in members():
@@ -41,6 +58,11 @@ def build() -> bytes:
             data = path.read_bytes()
             info.size, info.mtime, info.uid, info.gid = len(data), 0, 0, 0
             info.mode = 0o755 if path.stat().st_mode & 0o100 else 0o644
+            archive.addfile(info, io.BytesIO(data))
+        if release is not None:
+            data = (json.dumps(release, indent=2, sort_keys=True) + '\n').encode()
+            info = tarfile.TarInfo(RELEASE_NAME)
+            info.size, info.mtime, info.uid, info.gid, info.mode = len(data), 0, 0, 0, 0o644
             archive.addfile(info, io.BytesIO(data))
     packed = io.BytesIO()
     with gzip.GzipFile(fileobj=packed, mode='wb', mtime=0) as stream:
