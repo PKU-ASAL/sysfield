@@ -42,7 +42,7 @@ func resolveRegistry(ctx context.Context, store workerSnapshots, env func(string
 			log.Printf("worker registry: %s is set but ignored: the database registry is the source of truth", name)
 		}
 	}
-	return registrySettings{sysbox: snap.RuntimeJSON(), gateways: snap.GatewaysJSON(), subnets: snap.InventoryJSON(), epoch: snap.Epoch, table: true}, nil
+	return registrySettings{sysbox: snap.RuntimeJSON(), gateways: snap.GatewaysJSON(), subnets: snap.InventoryNamedJSON(), epoch: snap.Epoch, table: true}, nil
 }
 
 // peekRegistry is resolveRegistry before the database is migrated: a database that cannot be read (it may not
@@ -130,7 +130,7 @@ func (l *registryLoader) Reload(ctx context.Context) error {
 	if _, err := wireguard.NewRegistry(snap.GatewaysJSON(), nil); err != nil {
 		return err
 	}
-	if _, err := subnetinventory.New(snap.InventoryJSON()); err != nil {
+	if _, err := subnetinventory.New(snap.InventoryNamedJSON()); err != nil {
 		return err
 	}
 	for _, w := range workers {
@@ -148,7 +148,7 @@ func (l *registryLoader) Reload(ctx context.Context) error {
 	if err := l.gateways.Replace(snap.GatewaysJSON()); err != nil {
 		return err
 	}
-	if err := l.subnets.Replace(snap.InventoryJSON()); err != nil {
+	if err := l.subnets.Replace(snap.InventoryNamedJSON()); err != nil {
 		return err
 	}
 	if err := l.fleet.Replace(workers); err != nil {
