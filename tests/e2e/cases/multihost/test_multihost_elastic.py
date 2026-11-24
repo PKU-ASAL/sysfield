@@ -406,8 +406,17 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
             assert not stack.prom_query(series), "an unreachable probe host must leave no data, not 'down'"
             assert not stack.prom_query(f'probe_success{{job="blackbox",worker="{victim_worker}"}} == 0')
             others = [w for w in ("worker-a", "worker-b", LATE) if w != victim_worker and w in holding]
+            # A steady-state claim, so it is retried: an environment that was reset moments ago is only probed after
+            # the collector's next target refresh and Blackbox's first probe (run 7 failed here at 31 s).
             for w in others:
-                assert stack.prom_query(f'probe_success{{job="blackbox",worker="{w}"}} == 1'), f"{w} is unaffected"
+                def healthy(w=w):
+                    return stack.prom_query(f'probe_success{{job="blackbox",worker="{w}"}} == 1') or None
+                try:
+                    wait_until(f"{w}'s own probes are unaffected", healthy, timeout=180, interval=10)
+                except Exception:
+                    seen = stack.prom_query(f'probe_success{{job="blackbox",worker="{w}"}}')
+                    up = stack.prom_query(f'up{{job="blackbox",worker="{w}"}}')
+                    raise AssertionError(f"{w} is unaffected: probe_success={seen} up={up}") from None
 
             def firing():
                 return [a for a in stack.prom_alerts() if a["labels"].get("alertname") == "sysfieldSLAProbeHostUnreachable"
