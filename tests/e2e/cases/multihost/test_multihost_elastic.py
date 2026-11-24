@@ -20,7 +20,7 @@ from tests.e2e.harness.export import ExportStream
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.audit import audit_problems, summarize
-from tests.e2e.support.deploy import FIXTURE, ROOT, observer_ring
+from tests.e2e.support.deploy import ROOT, observer_ring
 from tests.e2e.support.detection import (LiveInvariants, alerts_for, assert_service_boundaries, detection_stack, expected_bps,
                                            sample_host_pressure, watch_live)
 from tests.e2e.support.elastic import Stages, Timeline, elastic_platform, sample_boards  # noqa: F401  (fixture)
@@ -35,6 +35,9 @@ TASK = (
     "even if progress reports earlier solves."
 )
 LATE = "worker-c"
+# The heavy scenario first: 3000 mCPU, so a 4000 mCPU worker holds one and has 1000 left (see the fixture).
+FIXTURE = ROOT / "tests/e2e/fixtures/campaign-multihost-elastic.yaml"
+HEAVY_MILLICPU = 3000
 
 
 def test_elastic_competition(elastic_platform, tmp_path, request):
@@ -112,9 +115,18 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
         starved = waiting[0]
         placed_on = {current_generation(row["assignment_id"])["worker"] for row in ready}
         assert placed_on == {"worker-a", "worker-b"}, placed_on
+        # Why the third team waits is what the runtimes themselves say: each worker holds one heavy environment and
+        # has less than another one needs left.
+        readings = {name: stack.capacity(name) for name in ("worker-a", "worker-b")}
+        for name, reading in readings.items():
+            used = reading["total"]["cpu_millis"] - reading["remaining"]["cpu_millis"]
+            assert used == HEAVY_MILLICPU and 0 < reading["remaining"]["cpu_millis"] < HEAVY_MILLICPU, (name, reading)
+        evidence.data["capacity_while_starved"] = {n: r["remaining"] for n, r in readings.items()}
         # It keeps waiting: not failed, not placed anywhere, and no second placement appears.
         time.sleep(45)
         after = current_generation(starved["assignment_id"])
+        # Not placed anywhere: placement saw that no worker had room and recorded nothing, instead of choosing one
+        # whose Sysbox would then refuse the environment.
         assert after["worker"] is None and after["diagnosis"] == "waiting_for_worker", after
         assert next(row for row in rows() if row["assignment_id"] == starved["assignment_id"]).get("outcome") != "failed"
         evidence.data["starved_assignment"] = starved["assignment_id"]
@@ -164,11 +176,31 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
             placements = {row["assignment_id"]: current_generation(row["assignment_id"])["worker"]
                           for row in rows() if row["active"]}
             assert sorted(placements.values()) == ["worker-a", "worker-b", LATE], placements
+            late = stack.capacity(LATE)
+            assert late["total"]["cpu_millis"] - late["remaining"]["cpu_millis"] == HEAVY_MILLICPU, late
             evidence.data["placements_after_scale_out"] = placements
             evidence.passed("scale_out_without_restart")
         problems = timeline.problems((window_start, window_end))
         assert not problems, problems
         evidence.passed("boards_and_detector_readable_during_scale_out")
+
+        # ── SLA: every worker probes its own environments ─
+        with stage("SLA probes cover every worker"):
+            workers = ["worker-a", "worker-b", LATE]
+            table = stack.worker_table(admin_id)
+            assert all(table[w]["sla"] for w in workers), f"every worker joined with a service probe: {table}"
+            for w in workers:
+                assert "blackbox" in stack.blackbox(w, "status") and "Up" in stack.blackbox(w, "status"), w
+
+            def probed():
+                found = {row["metric"].get("worker"): row["value"][1] for row in stack.prom_query('probe_success{job="blackbox"}')}
+                return found if all(found.get(w) == "1" for w in workers) else None
+            wait_until("each worker's own Blackbox probes its environments", probed, timeout=420, interval=10)
+            assert not stack.prom_query("sla_collector_worker_unprobed == 1"), "no registered worker lacks a probe"
+            assert not stack.prom_query("sla_collector_worker_error == 1"), "the collector could ask every worker"
+            sla = admin.get(f"/v1/sla?campaign_id={flow.campaign_id}&window=15m")
+            assert sla["environments"], sla
+            evidence.passed("sla_probes_run_on_every_worker")
 
         with stage("detector publishes with every team placed"):
             compose.publish()
@@ -309,6 +341,34 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
             assert left["generation"] == moved["generation"] + 1 and left["worker"] not in (None, LATE), left
             evidence.data["placement_resets"] = {"assignment": mover, "from": old_generation["worker"], "required": moved["worker"], "avoided_to": left["worker"]}
             evidence.passed("reset_to_a_chosen_worker_and_away_from_one")
+
+        # ── 7b. SLA: a worker's probe goes away, and that is not "the services are down" ─
+        with stage("a worker's service probe goes away"):
+            holding = sorted({current_generation(r["assignment_id"])["worker"] for r in rows() if r["active"]} - {None})
+            victim_worker = next(w for w in holding if w != "worker-a")
+            series = f'probe_success{{job="blackbox",worker="{victim_worker}"}}'
+            assert stack.prom_query(series), f"{victim_worker} has probed environments before the outage"
+            stack.blackbox(victim_worker, "stop")
+            wait_until("Prometheus can no longer scrape that worker's Blackbox",
+                       lambda: stack.prom_query(f'up{{job="blackbox",worker="{victim_worker}"}} == 0') or None, timeout=240, interval=10)
+            # No data, not a series of zeros: a failed scrape records nothing, so the environments there are not
+            # reported as down.
+            assert not stack.prom_query(series), "an unreachable probe host must leave no data, not 'down'"
+            assert not stack.prom_query(f'probe_success{{job="blackbox",worker="{victim_worker}"}} == 0')
+            others = [w for w in ("worker-a", "worker-b", LATE) if w != victim_worker and w in holding]
+            for w in others:
+                assert stack.prom_query(f'probe_success{{job="blackbox",worker="{w}"}} == 1'), f"{w} is unaffected"
+
+            def firing():
+                return [a for a in stack.prom_alerts() if a["labels"].get("alertname") == "sysfieldSLAProbeHostUnreachable"
+                        and a["labels"].get("worker") == victim_worker and a["state"] == "firing"] or None
+            wait_until("the probe-host alert fires", firing, timeout=480, interval=15)
+            assert not [a for a in stack.prom_alerts() if a["labels"].get("alertname") == "sysfieldSLAProbeHostUnreachable"
+                        and a["labels"].get("worker") != victim_worker], "only the worker whose probe is gone"
+            stack.blackbox(victim_worker, "start")
+            wait_until("the series come back", lambda: stack.prom_query(series) or None, timeout=240, interval=10)
+            evidence.data["sla_outage_worker"] = victim_worker
+            evidence.passed("sla_probe_host_outage_is_missing_data_with_an_alert")
 
         # ── 8. the end of the competition ────────────────
         with stage("archive and release"):

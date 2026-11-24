@@ -76,15 +76,12 @@
 
 `make e2e-multihost-failover` 是不用 dsh、不用模型的快速版（设计同上，但只测平台功能）：控制面以空车队启动（`SYSFIELD_WORKER_REGISTRY=database`），两台 worker 都用 `worker init`、`worker up`、`worker add` 加入（不再用 `worker import`）；用平台自己的参考解题器，三队放在两台 worker 上，运行中加入第三台并让下一个环境落在它上面；管理员重置到指定 worker（`require`）；一台 worker 的整套服务停掉后，依赖它的重置保持等待、不推进；管理员确认残留后重置在别的 worker 上完成，新 flag 可用、旧 flag 被拒；worker 恢复后由它自己的证据解决残留，旧代不留任何东西；仍持有环境的 worker 不能退役，归档后可以退役且名字不可复用。加入检测和评分：`detector up` 与 `detector publish`，核对授权矩阵、每个已放置的环境被检测服务读取且无错误、重置到另一台 worker 后新一代被读取而旧代保留、一台 worker 失联期间检测服务与两个榜单仍可读而其他环境的数据源不受影响、worker 恢复后重新读取、评分服务发布后 B 榜已应用且各队总分等于奖励净分之和、A 榜分数全程不下降。参考解题器只拿 flag，告警数量不可控，所以不断言“每一代都有告警”；告警与扣分的逐项核对仍在下面的完整流程里（审计也在那里）。需要同一份三台 worker 的 lab 配置，容量默认每台 2 个。**尚未在真实栈上运行。**
 
-`make e2e-multihost-elastic` 是弹性扩容的全流程（设计见 [docs/ongoing/e2e-elastic-competition.md](../../docs/ongoing/e2e-elastic-competition.md)）：
-lab 配置有三台 worker，其中一台标为 `deferred`（样例 `tests/e2e/env/worker-lab-elastic.example.json`，需要第三个 tap，`deploy/test/worker-vm/prepare-network.py` 已包含），
-开局只启动两台，各 `capacity=1`，所以三支队伍放不下，一队保持 `waiting_for_worker`；随后第三台开机，经 `worker init`、`worker up`、`worker add`（含赛题回填）加入，
-全程不重启 api 与 gateway，等待的那队自动落在它上面。两台起步的机器同样用 `worker init` 与 `worker up` 启动，注册表经 `worker import` 搬进数据库。
-扩容期间每 5 秒读取 A 榜和检测服务的 sources（`elastic-timeline.jsonl`），窗口内不得有读取失败，任何队伍的 A 分不得下降；
-之后三队真实 dsh 解题、检测与 A/B 榜核对、管理员把环境重置到指定 worker（`require`）再重置离开它（`avoid`）、归档并核对 worker 清理、退役一台 worker 并确认同名不能再登记。
-同样用空车队启动，三台都用 `worker add` 加入。所有请求经一个 nginx 容器进入，使用 `deploy/nginx/competition.conf.example` 里的生产审计配置（只替换 TLS 与域名行），事后核对每支队伍都有审计记录、
-路由里没有路径值或查询串、令牌不出现在日志、没有 5xx、A 榜读取次数不少于采样次数，并确认审计头不会到达浏览器。
-没有覆盖：`./sysfield doctor`（需要真实实例的环境文件，本 harness 用 Compose 注入环境）、TLS 与域名、环境数据面的访问日志（审计只记录 API 调用，路由模板不含环境编号）。
+`make e2e-multihost-elastic` 是弹性扩容的全流程（设计见 [docs/ongoing/e2e-elastic-competition.md](../../docs/ongoing/e2e-elastic-competition.md)），集成测试所有最新功能：
+- **车队**：控制面以空车队启动（`SYSFIELD_WORKER_REGISTRY=database`），三台 worker 都用 `worker init`、`worker up`、`worker add` 加入；lab 配置有三台 worker（每台 4 vCPU / 4 GiB），其中一台标为 `deferred`（样例 `tests/e2e/env/worker-lab-elastic.example.json`，需要第三个 tap），开局只启动两台。
+- **按剩余容量分配**：`capacity` 为 0，不按个数限流；固定使用含容量接口的 Sysbox（`SYSBOX_IMAGE` 要用 `sysbox:dev-1f9861d2` 或更新）。赛题顺序把最重的 `L2-legacy-portal`（3000 mCPU）放在最前（`tests/e2e/fixtures/campaign-multihost-elastic.yaml`）：4000 mCPU 的 worker 放一个后只剩 1000，两台只放得下两队的第一个环境，第三队因为没有 worker 有足够余量而保持 `waiting_for_worker` 且没有任何放置记录（不是被 Sysbox 拒绝），断言直接读两台 worker 的 Sysbox 容量读数。第三台 worker 加入后（不重启 api 与 gateway）该队被放到它上面。
+- **SLA**：每台 worker 的 Blackbox 都在跑，`probe_success` 按 `worker` 标签覆盖三台，没有 `unprobed` 或 `worker_error`；停掉一台 worker 的 Blackbox 后，Prometheus 抓不到它（`up==0`），该 worker 的序列是缺数据而不是一串 0，另外两台不受影响，`sysfieldSLAProbeHostUnreachable` 只对这台 worker 触发，恢复后序列回来。
+- **其余**：扩容窗口内每 5 秒读取的 A 榜和检测服务不得失败、A 分不得下降；之后三队真实 dsh 解题、检测与 A/B 榜核对、管理员把环境重置到指定 worker（`require`）再重置离开它（`avoid`）、归档并核对 worker 清理、退役一台 worker 并确认同名不能再登记；所有请求经 nginx 容器，使用 `deploy/nginx/competition.conf.example` 里的生产审计配置，事后核对审计日志。
+- 需要宿主机上有 `prom/blackbox-exporter:v0.25.0` 镜像，并列入 lab 的 `preload_images`（虚拟机没有外网）。没有覆盖：`./sysfield doctor`、TLS 与域名、环境数据面的访问日志（审计只记录 API 调用）。**尚未通过**。
 
 `make e2e-multihost-detection` 在相同 deploy lab 上运行三队三题真实 dsh，
 每队重置一道题并重新解题，启动独立 Docker detection 与常驻评分服务（`BSCORE_MODE=publish`，只带检测和评分两张按画像签发的服务凭据，不使用管理员 session），

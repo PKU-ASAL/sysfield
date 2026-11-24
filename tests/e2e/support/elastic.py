@@ -28,8 +28,9 @@ def elastic_platform(tmp_path_factory):
     if len(config.deferred) != 1 or len(config.workers) != 3:
         raise RuntimeError("the elastic lab needs three workers, one of them deferred")
     with WorkerLab(config) as lab:
-        # One live environment per worker: two workers cannot hold three teams, so one team has to wait.
-        stack = ElasticStack(lab, tmp_path_factory.mktemp("e2e-elastic"), worker_capacity=int(os.environ.get("E2E_WORKER_CAPACITY", "1")))
+        # No count limit (capacity 0): what a worker can take is what its own Sysbox says it has left. The fixture puts the
+        # heavy scenario first, so two workers hold two teams' first environments and the third team has to wait.
+        stack = ElasticStack(lab, tmp_path_factory.mktemp("e2e-elastic"), worker_capacity=int(os.environ.get("E2E_WORKER_CAPACITY", "0")))
         evidence = Evidence(lab.run_id)
         stack.stack._ensure_dsh_network()
         try:
