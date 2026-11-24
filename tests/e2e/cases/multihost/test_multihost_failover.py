@@ -76,7 +76,7 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         flags = {}
         for index, team in enumerate(prepared.teams):
             flags[team["team_id"]] = read_flag(team, index, first[team["team_id"]], endpoints, stack, admin,
-                                               flow.campaign_id, work / f"first-{index}", 70 + index)
+                                               flow.campaign_id, work / f"first-{index}", 10 + index)
 
     with stage("a third worker joins and takes the next environment"):
         joined = stack.add_worker(LATE, admin_id)
@@ -86,7 +86,7 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         sessions[team["team_id"]].post(f"/v1/contestant/assignments/{second}/activate")
         wait_assignment_ready(sessions[team["team_id"]], second, timeout=900)
         assert generation(second)["worker"] == LATE, generation(second)
-        flag, token = read_flag(team, 0, second, endpoints, stack, admin, flow.campaign_id, work / "second", 80)
+        flag, token = read_flag(team, 0, second, endpoints, stack, admin, flow.campaign_id, work / "second", 20)
         assert flag and submit(endpoints, token, second, flag)["status"] in ("correct", "already_solved")
         evidence.passed("new_worker_takes_the_next_environment")
 
@@ -98,7 +98,7 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         assert reset(aid, "require", {"mode": "require", "worker": LATE})["status"] == "succeeded"
         after = generation(aid)
         assert after["generation"] == before["generation"] + 1 and after["worker"] == LATE, (before, after)
-        new_flag, new_token = read_flag(prepared.teams[1], 1, aid, endpoints, stack, admin, flow.campaign_id, work / "moved", 90)
+        new_flag, new_token = read_flag(prepared.teams[1], 1, aid, endpoints, stack, admin, flow.campaign_id, work / "moved", 30)
         assert new_flag != flags[mover][0]
         assert submit(endpoints, new_token, aid, flags[mover][0])["status"] != "correct", "the old generation's flag is wrong"
         flags[mover] = (new_flag, new_token)
@@ -140,7 +140,7 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         wait_until("the worker's own evidence resolves the residue",
                    lambda: generations(victim)[old["generation"]].get("residue", {}).get("resolved_at"), timeout=900, interval=10)
         assert stack.topologies(lost, old["topology"]) == [], "nothing of the old generation remains on the recovered worker"
-        flag, token = read_flag(prepared.teams[2], 2, victim, endpoints, stack, admin, flow.campaign_id, work / "failover", 100)
+        flag, token = read_flag(prepared.teams[2], 2, victim, endpoints, stack, admin, flow.campaign_id, work / "failover", 40)
         assert flag != old_flag
         assert submit(endpoints, token, victim, old_flag)["status"] != "correct", "the old generation's flag is wrong"
         assert submit(endpoints, token, victim, flag)["status"] in ("correct", "already_solved")
