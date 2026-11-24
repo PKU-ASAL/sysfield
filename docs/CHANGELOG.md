@@ -1,5 +1,12 @@
 # 重要变化
 
+## 未发布：修复 worker 栈的 Blackbox 起不来（真实栈事故）
+
+完整弹性 E2E 第一次运行在第一个阶段失败：worker 上的 `blackbox` 容器一直崩溃重启，日志 `Error loading config: open blackbox.yml: no such file or directory`，`worker add` 探测它被拒绝而不登记。原因：worker compose 里的 `command:` 替换了镜像自带的启动参数（含 `--config.file=/etc/blackbox_exporter/config.yml`），Blackbox 退回相对路径 `blackbox.yml`。上一步只渲染了 compose 配置、没有真的起容器，所以没发现。
+
+- `command` 里补上 `--config.file=/etc/blackbox_exporter/config.yml`，注释说明原因；worker 栈测试固定这条，防止再被改掉。
+- 教训：只渲染配置不算验证容器能起来；新增服务要真的起一次。
+
 ## 未发布：完整弹性 E2E 更新为集成测试所有最新功能
 
 只涉及测试、harness、lab 配置样例与文档，不改产品行为。

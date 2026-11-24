@@ -249,7 +249,10 @@ services:
     logging: *bounded-logs
     profiles: ["observe"]
     network_mode: host
+    # command 会替换镜像自带的启动参数，所以配置文件路径必须在这里写明（镜像默认 CMD 就是它），
+    # 否则 Blackbox 退回相对路径 blackbox.yml、找不到就退出（2026-11-24 真实栈事故）。
     command:
+      - "--config.file=/etc/blackbox_exporter/config.yml"
       - "--web.listen-address=${SYSFIELD_BLACKBOX_HOST_ADDR:-${SYSBOX_API_HOST_ADDR:?set the management address}}:${SYSFIELD_BLACKBOX_HOST_PORT:-9115}"
     restart: unless-stopped
 

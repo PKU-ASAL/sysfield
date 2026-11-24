@@ -67,7 +67,9 @@ def test_worker_blackbox_probes_from_the_host_listens_only_on_the_management_add
     box = stacks()[1]['blackbox']
     assert box['network_mode'] == 'host' and box['profiles'] == ['observe']
     assert 'privileged' not in box and 'cap_add' not in box, 'it needs the host network, nothing more'
-    (listen,) = box['command']
+    assert box['command'][0] == '--config.file=/etc/blackbox_exporter/config.yml', \
+        'a command replaces the image CMD, so the config path has to be restated or the exporter exits at start'
+    (listen,) = [arg for arg in box['command'] if arg.startswith('--web.listen-address=')]
     assert listen.startswith('--web.listen-address=') and 'SYSBOX_API_HOST_ADDR' in listen, \
         'a missing explicit address falls back to the management address, never to every interface'
     assert not listen.startswith('--web.listen-address=:') and '0.0.0.0' not in listen

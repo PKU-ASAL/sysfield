@@ -117,7 +117,7 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
         assert placed_on == {"worker-a", "worker-b"}, placed_on
         # Why the third team waits is what the runtimes themselves say: each worker holds one heavy environment and
         # has less than another one needs left.
-        readings = {name: stack.capacity(name) for name in ("worker-a", "worker-b")}
+        readings = {name: stack.room(name) for name in ("worker-a", "worker-b")}
         for name, reading in readings.items():
             used = reading["total"]["cpu_millis"] - reading["remaining"]["cpu_millis"]
             assert used == HEAVY_MILLICPU and 0 < reading["remaining"]["cpu_millis"] < HEAVY_MILLICPU, (name, reading)
@@ -176,7 +176,7 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
             placements = {row["assignment_id"]: current_generation(row["assignment_id"])["worker"]
                           for row in rows() if row["active"]}
             assert sorted(placements.values()) == ["worker-a", "worker-b", LATE], placements
-            late = stack.capacity(LATE)
+            late = stack.room(LATE)
             assert late["total"]["cpu_millis"] - late["remaining"]["cpu_millis"] == HEAVY_MILLICPU, late
             evidence.data["placements_after_scale_out"] = placements
             evidence.passed("scale_out_without_restart")

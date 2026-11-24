@@ -236,7 +236,7 @@ class ElasticStack(MultiHostStack):
 
     # ── what the runtimes say they have, and the SLA probes ─────
 
-    def capacity(self, worker: str) -> dict:
+    def room(self, worker: str) -> dict:
         """The worker's Sysbox's own remaining-capacity reading (the one placement reads)."""
         return self.sysbox(worker, f"/v1/agents/{worker}/capacity")
 

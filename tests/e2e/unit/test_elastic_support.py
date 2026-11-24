@@ -143,3 +143,12 @@ def test_a_deferred_worker_is_provisioned_on_demand_and_destroyed_with_the_rest(
 def test_four_workers_are_still_refused():
     with pytest.raises(ValueError):
         validate_specs(specs() + [WorkerSpec("worker-d", "10.203.254.9", "02:00:00:00:00:09", 3, 4096)])
+
+
+def test_the_stacks_room_reading_is_not_hidden_by_its_capacity_setting():
+    """`capacity` is the count limit the stack was built with; the Sysbox's remaining-capacity reading has its own name,
+    or the attribute silently replaces the method (a real run failed with 'int' object is not callable)."""
+    from tests.e2e.harness.elastic import ElasticStack
+    assert callable(ElasticStack.room) and not hasattr(ElasticStack, "capacity")
+    import inspect
+    assert "self.capacity =" in inspect.getsource(ElasticStack.__init__)
