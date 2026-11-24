@@ -1,3 +1,4 @@
+import { CursorPagination } from "../../components/data-table";
 import { LockedChallenge } from "./release-status";
 import { ArchiveCLI } from "./archive-cli";
 import {
@@ -498,7 +499,7 @@ function ObservationContent({
         </Button>
         <ResourceState resource={stream}>
           {events.length ? (
-            <div className="max-h-[36rem] divide-y overflow-y-auto border-y">
+            <div className="max-h-table divide-y overflow-y-auto rounded-md border px-3">
               {events.map(([time, raw], index) => {
                 let event: Record<string, unknown> = {};
                 try {
@@ -552,42 +553,30 @@ function ObservationContent({
               本页暂无观测事件。仍有后续页面或时段时请继续查询；在线结果不代表规范归档完整或采集正常。
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              disabled={stream.refreshing || history.length === 0}
-              onClick={() => {
-                setPosition(history[history.length - 1]);
-                setHistory((current) => current.slice(0, -1));
-              }}
-            >
-              上一页日志
-            </Button>
-            {stream.data?.pagination.has_more ? (
-              <Button
-                disabled={stream.refreshing || !!stream.error}
-                onClick={() =>
-                  move({
+          <CursorPagination
+            label="观测日志分页"
+            page={history.length + 1}
+            busy={stream.refreshing || !!stream.error}
+            hasNext={
+              !!stream.data?.pagination.has_more || segmentEnd < range.end
+            }
+            nextLabel={
+              stream.data?.pagination.has_more ? "下一页" : "下一个时段"
+            }
+            endNotice="所选范围的在线查询已结束；完整证据请使用归档导出。"
+            onPrevious={() => {
+              setPosition(history[history.length - 1]);
+              setHistory((current) => current.slice(0, -1));
+            }}
+            onNext={() =>
+              stream.data?.pagination.has_more
+                ? move({
                     start: position.start,
                     cursor: stream.data!.pagination.next_cursor!,
                   })
-                }
-              >
-                下一页日志
-              </Button>
-            ) : segmentEnd < range.end ? (
-              <Button
-                disabled={stream.refreshing || !!stream.error}
-                onClick={() => move({ start: segmentEnd, cursor: "" })}
-              >
-                下一个时段
-              </Button>
-            ) : (
-              <span className="text-sm text-muted-foreground">
-                所选范围的在线查询已结束；完整证据请使用归档导出。
-              </span>
-            )}
-          </div>
+                : move({ start: segmentEnd, cursor: "" })
+            }
+          />
         </ResourceState>
       </CardContent>
     </Card>

@@ -475,7 +475,7 @@ test("historical logs start at generation beginning and follow scoped cursor", a
   expect(queries[0].get("start")).toBe(
     String(BigInt(Date.parse("2026-10-01T00:00:00Z")) * 1000000n),
   );
-  await page.getByRole("button", { name: "下一页日志" }).click();
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
   await expect.poll(() => queries.length).toBe(2);
   expect(queries[1].get("cursor")).toBe("signed-next");
   expect(queries[1].has("start")).toBe(false);

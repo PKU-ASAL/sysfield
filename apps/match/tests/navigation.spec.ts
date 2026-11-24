@@ -180,12 +180,56 @@ test("contestant dashboards use contestant credentials and endpoints", async ({
   );
   await page.goto("/campaigns/l1/scoreboard");
   await expect(page.locator('[data-slot="chart"]')).toBeVisible();
-  await expect(
-    page.getByRole("cell", { name: "第一队", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("row", { name: /第一队/ })).toBeVisible();
   await page.getByRole("link", { name: "服务状态", exact: true }).click();
   await expect(
     page.getByText("该比赛暂无环境或 SLA 数据", { exact: true }),
   ).toBeVisible();
   expect(wrongRequests).toEqual([]);
+});
+
+test("contestant A board has the same layout as the admin one: trend first, then a filterable ranking", async ({
+  page,
+}) => {
+  await mock(page, "contestant");
+  const entry = (n: number, name: string) => ({
+    name,
+    team_name: name,
+    team_id: `team-${n}`,
+    campaign_id: "l1",
+    pos: n,
+    score: 100 - n,
+    members: [],
+  });
+  await page.route("**/v1/contestant/scoreboard/snapshot", (route) =>
+    route.fulfill({
+      json: {
+        snapshot_at: "2026-11-15T00:00:00Z",
+        campaign_id: "l1",
+        standings: [entry(1, "第一队"), entry(2, "第二队")],
+        series: [1, 2].map((n) => ({
+          ...entry(n, `第${n}队`),
+          points: [{ t: 1700000000, score: 10 * n }],
+        })),
+      },
+    }),
+  );
+  await page.goto("/campaigns/l1/scoreboard");
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "A 榜" })
+      .locator('[data-slot="card-title"]'),
+  ).toHaveText(["得分趋势", "A 榜 · Flag 成绩"]);
+  // The plot keeps its token height however many teams the legend lists.
+  const plot = await page.locator('[data-slot="chart"]').boundingBox();
+  expect(plot!.height).toBeGreaterThanOrEqual(250);
+  await page.getByRole("searchbox", { name: "筛选排名队伍" }).fill("第二");
+  await expect(page.getByRole("row", { name: /第一队/ })).toHaveCount(0);
+  await page
+    .getByRole("row", { name: /第二队/ })
+    .getByRole("button")
+    .click();
+  await expect(page.getByText("已选 第二队")).toBeVisible();
+  // The progress link points at an admin page: contestants never get it.
+  await expect(page.getByRole("link", { name: "查看该队进度" })).toHaveCount(0);
 });

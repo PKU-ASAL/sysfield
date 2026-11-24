@@ -8,6 +8,8 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import type { ColumnDef } from "@tanstack/react-table";
+import { DataTable } from "../../components/data-table";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { AssignmentRuntime, RuntimeDiagnosis } from "../../types";
 
@@ -57,6 +59,75 @@ const INTENT: Record<string, string> = {
   destroy: "销毁",
   archive: "归档",
 };
+
+type Generation = AssignmentRuntime["generations"][number];
+const generationColumns: ColumnDef<Generation>[] = [
+  {
+    id: "generation",
+    header: "代",
+    cell: ({ row }) => `第 ${row.original.generation} 代`,
+  },
+  {
+    id: "topology",
+    header: "拓扑",
+    cell: ({ row }) => (
+      <span className="font-mono text-xs">{row.original.topology}</span>
+    ),
+  },
+  {
+    id: "worker",
+    header: "worker",
+    cell: ({ row }) => row.original.worker ?? "未放置",
+  },
+  {
+    id: "operation",
+    header: "最近操作",
+    cell: ({ row }) => {
+      const op = row.original.operation;
+      return op ? (
+        <div className="flex flex-col gap-1 whitespace-normal">
+          <span>
+            {INTENT[op.intent] ?? op.intent} ·{" "}
+            <span className="font-mono text-xs">{op.status}</span>
+            {op.retries > 0 && ` · 已重试 ${op.retries} 次`}
+          </span>
+          {op.run_id && (
+            <span className="font-mono text-xs text-muted-foreground">
+              {op.run_id}
+            </span>
+          )}
+          {op.error_code && (
+            <span className="font-mono text-xs text-destructive">
+              {op.error_code}
+            </span>
+          )}
+        </div>
+      ) : (
+        <span className="text-muted-foreground">无运行记录</span>
+      );
+    },
+  },
+  {
+    id: "diagnosis",
+    header: "诊断",
+    cell: ({ row }) => {
+      const g = row.original;
+      const diagnosis = DIAGNOSIS[g.diagnosis];
+      return (
+        <div className="flex flex-col items-start gap-1 whitespace-normal">
+          <Badge variant={diagnosis?.variant ?? "secondary"}>
+            {diagnosis?.label ?? g.diagnosis}
+          </Badge>
+          {diagnosis?.hint && (
+            <span className="text-xs text-muted-foreground">
+              {diagnosis.hint}
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+];
 
 const RESET_STATUS: Record<
   string,
@@ -162,80 +233,14 @@ export default function EnvironmentRuntime({
         ) : !resource.data ? (
           <p className="text-muted-foreground">正在读取运行日志…</p>
         ) : generations.length ? (
-          <div
-            className="overflow-x-auto"
-            tabIndex={0}
-            role="region"
-            aria-label="运行位置表格"
-          >
-            <table className="min-w-[48rem] w-full text-left text-sm">
-              <thead>
-                <tr>
-                  {["代", "拓扑", "worker", "最近操作", "诊断"].map((label) => (
-                    <th key={label} className="whitespace-nowrap p-2">
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {generations.map((g) => {
-                  const diagnosis = DIAGNOSIS[g.diagnosis];
-                  const op = g.operation;
-                  return (
-                    <tr key={g.generation} className="border-t align-top">
-                      <td className="whitespace-nowrap p-2">
-                        第 {g.generation} 代
-                      </td>
-                      <td className="p-2 font-mono text-xs">{g.topology}</td>
-                      <td className="whitespace-nowrap p-2">
-                        {g.worker ?? "未放置"}
-                      </td>
-                      <td className="p-2">
-                        {op ? (
-                          <div className="flex flex-col gap-1">
-                            <span>
-                              {INTENT[op.intent] ?? op.intent} ·{" "}
-                              <span className="font-mono text-xs">
-                                {op.status}
-                              </span>
-                              {op.retries > 0 && ` · 已重试 ${op.retries} 次`}
-                            </span>
-                            {op.run_id && (
-                              <span className="font-mono text-xs text-muted-foreground">
-                                {op.run_id}
-                              </span>
-                            )}
-                            {op.error_code && (
-                              <span className="font-mono text-xs text-destructive">
-                                {op.error_code}
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">
-                            无运行记录
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-2">
-                        <div className="flex flex-col items-start gap-1">
-                          <Badge variant={diagnosis?.variant ?? "secondary"}>
-                            {diagnosis?.label ?? g.diagnosis}
-                          </Badge>
-                          {diagnosis?.hint && (
-                            <span className="text-xs text-muted-foreground">
-                              {diagnosis.hint}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={generationColumns}
+            data={generations}
+            getRowId={(g) => String(g.generation)}
+            pageSize={10}
+            minTableWidth={768}
+            label="运行位置"
+          />
         ) : (
           <p className="text-muted-foreground">环境尚未产生运行记录。</p>
         )}

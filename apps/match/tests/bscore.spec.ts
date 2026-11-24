@@ -159,7 +159,9 @@ test("contestant B tab renders scores only even when the response includes detai
   ]) {
     await expect(page.getByText(text, { exact: false })).toHaveCount(0);
   }
-  await expect(page.getByRole("button", { name: "下一页" })).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "环境明细分页" }),
+  ).toHaveCount(0);
 });
 
 test("admin can page environment details backwards and edit existing configuration", async ({
@@ -196,12 +198,12 @@ test("admin can page environment details backwards and edit existing configurati
     page.getByRole("button", { name: "上一页", exact: true }),
   ).toBeDisabled();
   await page.getByRole("button", { name: "下一页", exact: true }).click();
-  await expect(page.getByText("环境明细，第 2 页")).toBeVisible();
+  await expect(page.getByText("环境明细 · 第 2 页")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "下一页", exact: true }),
   ).toBeDisabled();
   await page.getByRole("button", { name: "上一页", exact: true }).click();
-  await expect(page.getByText("环境明细，第 1 页")).toBeVisible();
+  await expect(page.getByText("环境明细 · 第 1 页")).toBeVisible();
   expect(cursors.slice(0, 3)).toEqual(["", "page-two", ""]);
   await page.getByRole("button", { name: "编辑 B 榜配置" }).click();
   const dialog = page.getByRole("dialog", { name: "B 榜服务配置" });

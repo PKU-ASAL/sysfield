@@ -60,9 +60,7 @@ for (const role of ["admin", "contestant"] as const) {
         ? "/admin/campaigns/l1/scoreboard"
         : "/campaigns/l1/scoreboard",
     );
-    await expect(
-      page.getByRole("cell", { name: "快照队伍", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("row", { name: /快照队伍/ })).toBeVisible();
     await expect(
       page.getByRole("cell", { name: "95", exact: true }),
     ).toBeVisible();

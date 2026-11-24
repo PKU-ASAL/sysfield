@@ -13,14 +13,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import type { ColumnDef } from "@tanstack/react-table";
+import { DataTable } from "../../components/data-table";
 import { ScoreTrend } from "../../components/score-trend";
 import {
   Blank,
@@ -35,11 +29,12 @@ import { useResource } from "../../hooks/use-resource";
 export default function ScoreboardView({
   campaignId,
   contestant,
-  trendFirst = false,
+  interactive = false,
 }: {
   campaignId?: string;
   contestant?: boolean;
-  trendFirst?: boolean;
+  /** 筛选队伍、点选队伍高亮曲线、把选择写进 URL。选手端和管理端都开启。 */
+  interactive?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
   const filter = campaignId ?? params.get("campaign") ?? "";
@@ -82,7 +77,7 @@ export default function ScoreboardView({
       <Tabs.Root
         key={`${!!contestant}:${filter}`}
         defaultValue="a"
-        {...(trendFirst && {
+        {...(interactive && {
           value: params.get("board") === "b" ? "b" : "a",
           onValueChange: (value: string) =>
             setParams(overviewQuery(params, { board: value })),
@@ -106,7 +101,7 @@ export default function ScoreboardView({
           <AScoreContent
             filter={filter}
             contestant={!!contestant}
-            trendFirst={trendFirst}
+            interactive={interactive}
           />
         </Tabs.Panel>
         <Tabs.Panel value="b" className="pt-4">
@@ -127,15 +122,15 @@ export default function ScoreboardView({
 function AScoreContent({
   filter,
   contestant,
-  trendFirst,
+  interactive,
 }: {
   filter: string;
   contestant: boolean;
-  trendFirst: boolean;
+  interactive: boolean;
 }) {
   const endpoint = contestant ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
   const [params, setParams] = useSearchParams();
-  const search = trendFirst ? (params.get("q") ?? "") : "";
+  const search = interactive ? (params.get("q") ?? "") : "";
   const needle = search.trim().toLocaleLowerCase();
   const query =
     !contestant && filter ? `?campaign_id=${encodeURIComponent(filter)}` : "";
@@ -150,7 +145,7 @@ function AScoreContent({
     .filter((s) => !filter || s.campaign_id === filter)
     .map((s) => ({ ...s, name: s.team_name || s.name }));
   const selected =
-    trendFirst && filtered.find((team) => team.team_id === params.get("team"));
+    interactive && filtered.find((team) => team.team_id === params.get("team"));
   const visible = filtered.filter(
     (team) =>
       !needle ||
@@ -158,6 +153,68 @@ function AScoreContent({
         value?.toLocaleLowerCase().includes(needle),
       ),
   );
+  const columns: ColumnDef<ScoreboardSnapshot["standings"][number]>[] = [
+    {
+      id: "pos",
+      header: filter ? "比赛名次" : "全局名次",
+      cell: ({ row }) => (
+        <span className="tabular-nums">{row.original.pos}</span>
+      ),
+    },
+    {
+      id: "team",
+      header: "队伍",
+      cell: ({ row }) => {
+        const s = row.original;
+        return interactive ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={!!selected && selected.team_id === s.team_id}
+            onClick={() =>
+              setParams(overviewQuery(params, { team: s.team_id }), {
+                preventScrollReset: true,
+              })
+            }
+          >
+            {s.team_name || s.name}
+            <span className="text-xs text-muted-foreground">{s.team_id}</span>
+          </Button>
+        ) : (
+          s.team_name || s.name
+        );
+      },
+    },
+    ...(filter
+      ? []
+      : ([
+          {
+            id: "campaign",
+            header: "比赛",
+            cell: ({ row }) => row.original.campaign_id || "未关联比赛",
+          },
+        ] as ColumnDef<ScoreboardSnapshot["standings"][number]>[])),
+    {
+      id: "score",
+      header: () => <div className="text-right">得分</div>,
+      cell: ({ row }) => (
+        <div className="text-right font-medium tabular-nums">
+          {row.original.score}
+        </div>
+      ),
+    },
+    {
+      id: "members",
+      header: "成员",
+      cell: ({ row }) => (
+        <span className="text-muted-foreground">
+          {row.original.members
+            .map((m) => `${m.name}（${m.score}）`)
+            .join("、") || "无成员信息"}
+        </span>
+      ),
+    },
+  ];
   const trendCard = (
     <Card>
       <CardHeader className="flex flex-wrap items-start justify-between gap-3">
@@ -188,7 +245,7 @@ function AScoreContent({
       </div>
       <ResourceState resource={snapshot}>
         <div className="flex min-w-0 flex-col gap-4">
-          {trendFirst && trendCard}
+          {trendCard}
           <Card>
             <CardHeader>
               <CardTitle>A 榜 · Flag 成绩</CardTitle>
@@ -199,7 +256,7 @@ function AScoreContent({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {trendFirst && (
+              {interactive && (
                 <div className="mb-3 flex flex-wrap items-center gap-3">
                   <Input
                     type="search"
@@ -225,12 +282,14 @@ function AScoreContent({
                           team.team_id === selected.team_id &&
                           team.points.length > 0,
                       ) && <span role="status">该队暂无得分记录</span>}
-                      <LinkButton
-                        variant="outline"
-                        to={`?${overviewQuery(params, { view: "progress" })}`}
-                      >
-                        查看该队进度
-                      </LinkButton>
+                      {!contestant && (
+                        <LinkButton
+                          variant="outline"
+                          to={`?${overviewQuery(params, { view: "progress" })}`}
+                        >
+                          查看该队进度
+                        </LinkButton>
+                      )}
                       <Button
                         variant="ghost"
                         onClick={() =>
@@ -250,62 +309,17 @@ function AScoreContent({
                   }
                 />
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{filter ? "比赛名次" : "全局名次"}</TableHead>
-                      <TableHead>队伍</TableHead>
-                      {!filter && <TableHead>比赛</TableHead>}
-                      <TableHead className="text-right">得分</TableHead>
-                      <TableHead>成员</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {visible.map((s, index) => (
-                      <TableRow key={`${s.campaign_id}:${s.team_id ?? index}`}>
-                        <TableCell className="tabular-nums">{s.pos}</TableCell>
-                        <TableCell>
-                          {trendFirst ? (
-                            <Button
-                              variant="ghost"
-                              aria-pressed={
-                                !!selected && selected.team_id === s.team_id
-                              }
-                              onClick={() =>
-                                setParams(
-                                  overviewQuery(params, { team: s.team_id }),
-                                  { preventScrollReset: true },
-                                )
-                              }
-                            >
-                              {s.team_name || s.name}
-                              <span className="text-xs text-muted-foreground">
-                                {s.team_id}
-                              </span>
-                            </Button>
-                          ) : (
-                            s.team_name || s.name
-                          )}
-                        </TableCell>
-                        {!filter && (
-                          <TableCell>{s.campaign_id || "未关联比赛"}</TableCell>
-                        )}
-                        <TableCell className="text-right font-medium tabular-nums">
-                          {s.score}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {s.members
-                            .map((m) => `${m.name}（${m.score}）`)
-                            .join("、") || "无成员信息"}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <DataTable
+                  columns={columns}
+                  data={visible}
+                  getRowId={(s) => `${s.campaign_id}:${s.team_id}`}
+                  pageSize={25}
+                  capHeight={false}
+                  label="A 榜排名"
+                />
               )}
             </CardContent>
           </Card>
-          {!trendFirst && trendCard}
         </div>
       </ResourceState>
     </div>

@@ -3,7 +3,6 @@ import { api } from "../../lib/api";
 import { fmtTime } from "../../lib/format";
 import { useResource } from "../../hooks/use-resource";
 import { ResourceState, Refresh } from "../../components/page";
-import { Button } from "../../components/ui/button";
 import { Badge } from "../../components/ui/badge";
 import {
   Card,
@@ -11,14 +10,8 @@ import {
   CardTitle,
   CardContent,
 } from "../../components/ui/card";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "../../components/ui/table";
+import type { ColumnDef } from "@tanstack/react-table";
+import { CursorPagination, DataTable } from "../../components/data-table";
 import type { FlagProgress, SubmissionHistory } from "../../types";
 
 const labels: Record<string, string> = {
@@ -46,42 +39,60 @@ export function SubmissionHistoryTable({
   items: (HistoryItem | AdminHistoryItem)[];
   admin?: boolean;
 }) {
+  const columns: ColumnDef<HistoryItem | AdminHistoryItem>[] = [
+    {
+      id: "submitted_at",
+      header: "提交时间",
+      cell: ({ row }) => fmtTime(row.original.submitted_at),
+    },
+    ...(admin
+      ? ([
+          {
+            id: "team",
+            header: "队伍",
+            cell: ({ row }) => (row.original as AdminHistoryItem).team_name,
+          },
+          {
+            id: "scenario",
+            header: "赛题 / 环境",
+            cell: ({ row }) =>
+              `${(row.original as AdminHistoryItem).scenario_name} · ${(row.original as AdminHistoryItem).assignment_id}`,
+          },
+        ] as ColumnDef<HistoryItem | AdminHistoryItem>[])
+      : []),
+    {
+      id: "generation",
+      header: "环境代次",
+      cell: ({ row }) =>
+        row.original.generation === undefined
+          ? "—"
+          : `G${row.original.generation}`,
+    },
+    {
+      id: "checkpoint",
+      header: "计分点",
+      cell: ({ row }) => row.original.checkpoint ?? "—",
+    },
+    {
+      id: "status",
+      header: "结果",
+      cell: ({ row }) => labels[row.original.status],
+    },
+    {
+      id: "score_delta",
+      header: "新增积分",
+      cell: ({ row }) => `+${row.original.score_delta}`,
+    },
+  ];
   return (
-    <Table aria-label="Flag 提交历史">
-      <TableHeader>
-        <TableRow>
-          <TableHead>提交时间</TableHead>
-          {admin && <TableHead>队伍</TableHead>}
-          {admin && <TableHead>赛题 / 环境</TableHead>}
-          <TableHead>环境代次</TableHead>
-          <TableHead>计分点</TableHead>
-          <TableHead>结果</TableHead>
-          <TableHead>新增积分</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {items.map((item) => (
-          <TableRow key={item.id}>
-            <TableCell>{fmtTime(item.submitted_at)}</TableCell>
-            {admin && (
-              <TableCell>{(item as AdminHistoryItem).team_name}</TableCell>
-            )}
-            {admin && (
-              <TableCell>
-                {(item as AdminHistoryItem).scenario_name} ·{" "}
-                {(item as AdminHistoryItem).assignment_id}
-              </TableCell>
-            )}
-            <TableCell>
-              {item.generation === undefined ? "—" : `G${item.generation}`}
-            </TableCell>
-            <TableCell>{item.checkpoint ?? "—"}</TableCell>
-            <TableCell>{labels[item.status]}</TableCell>
-            <TableCell>+{item.score_delta}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <DataTable
+      columns={columns}
+      data={items}
+      getRowId={(item) => item.id}
+      pagination="none"
+      label="Flag 提交历史"
+      minTableWidth={560}
+    />
   );
 }
 
@@ -101,37 +112,18 @@ export function SubmissionHistoryPagination({
   label?: string;
 }) {
   return (
-    <nav aria-label={label} className="flex flex-wrap items-center gap-2">
-      <Button
-        variant="outline"
-        disabled={history.refreshing || cursors.length === 1}
-        onClick={() => setCursors((current) => current.slice(0, -1))}
-      >
-        上一页
-      </Button>
-      <span className="text-sm">第 {cursors.length} 页</span>
-      <Button
-        variant="outline"
-        disabled={
-          history.refreshing || !!history.error || !history.data?.next_cursor
-        }
-        onClick={() => {
-          const next = history.data?.next_cursor;
-          if (next) setCursors((current) => [...current, next]);
-        }}
-      >
-        下一页
-      </Button>
-      {cursors.length > 1 && (
-        <Button
-          variant="ghost"
-          disabled={history.refreshing}
-          onClick={() => setCursors([""])}
-        >
-          返回最新
-        </Button>
-      )}
-    </nav>
+    <CursorPagination
+      label={label}
+      page={cursors.length}
+      busy={history.refreshing}
+      hasNext={!history.error && !!history.data?.next_cursor}
+      onPrevious={() => setCursors((current) => current.slice(0, -1))}
+      onNext={() => {
+        const next = history.data?.next_cursor;
+        if (next) setCursors((current) => [...current, next]);
+      }}
+      onLatest={() => setCursors([""])}
+    />
   );
 }
 

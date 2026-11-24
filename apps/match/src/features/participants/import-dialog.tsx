@@ -16,15 +16,20 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "@/components/ui/table";
+import type { ColumnDef } from "@tanstack/react-table";
+import { DataTable } from "../../components/data-table";
 import { Textarea } from "@/components/ui/textarea";
+
+type PreviewRow = { email: string; name?: string; index: number };
+const previewColumns: ColumnDef<PreviewRow>[] = [
+  { id: "index", header: "序号", cell: ({ row }) => row.original.index },
+  { id: "email", header: "辅助邮箱", cell: ({ row }) => row.original.email },
+  {
+    id: "name",
+    header: "队名",
+    cell: ({ row }) => row.original.name || "未填写",
+  },
+];
 
 export function ImportDialog({
   open,
@@ -169,26 +174,13 @@ export function ImportDialog({
           )}
           {step === "preview" && (
             <>
-              <div className="max-h-80 overflow-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>序号</TableHead>
-                      <TableHead>辅助邮箱</TableHead>
-                      <TableHead>队名</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.map((r, index) => (
-                      <TableRow key={`${r.email}:${index}`}>
-                        <TableCell>{index + 1}</TableCell>
-                        <TableCell>{r.email}</TableCell>
-                        <TableCell>{r.name || "未填写"}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+              <DataTable
+                columns={previewColumns}
+                data={rows.map((r, index) => ({ ...r, index: index + 1 }))}
+                getRowId={(r) => `${r.email}:${r.index}`}
+                pageSize={25}
+                label="导入预览"
+              />
               <DialogFooter>
                 <Button
                   variant="outline"

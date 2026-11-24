@@ -221,14 +221,10 @@ test("administrator standings and trend use explicit server team names", async (
     }),
   );
   await page.goto("/admin/campaigns/l1/scoreboard");
-  await expect(
-    page.getByRole("cell", { name: "第一队", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("row", { name: /第一队/ })).toBeVisible();
   await expect(page.getByText("[l1] team-a", { exact: true })).toHaveCount(0);
   await page.goto("/admin/scoreboard");
-  await expect(
-    page.getByRole("cell", { name: "第一队", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("row", { name: /第一队/ })).toBeVisible();
   await expect(page.getByText("[l1] team-a", { exact: true })).toHaveCount(0);
 });
 

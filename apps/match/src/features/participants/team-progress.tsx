@@ -6,6 +6,8 @@ import { useCampaign } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
 import { Choice, ResourceState } from "../../components/page";
+import type { ColumnDef } from "@tanstack/react-table";
+import { CursorPagination, DataTable } from "../../components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -134,6 +136,42 @@ function laneState(lane: Lane) {
         : "未解锁"
       : (states[lane.state] ?? lane.state);
 }
+const auditColumns: ColumnDef<Submission>[] = [
+  {
+    id: "time",
+    header: "时间",
+    cell: ({ row }) => new Date(row.original.occurred_at).toLocaleString(),
+  },
+  {
+    id: "assignment",
+    header: "环境 / 代次",
+    cell: ({ row }) => (
+      <>
+        <span className="font-mono text-xs">{row.original.assignment_id}</span>{" "}
+        · G{row.original.generation ?? "?"}
+      </>
+    ),
+  },
+  {
+    id: "result",
+    header: "结果",
+    cell: ({ row }) => (
+      <>
+        {outcomes[row.original.result] ?? row.original.result}
+        {row.original.foreign_team_id && (
+          <span className="ml-2 text-destructive">
+            跨队匹配 · {row.original.foreign_team_id}
+          </span>
+        )}
+      </>
+    ),
+  },
+  {
+    id: "delta",
+    header: "得分变化",
+    cell: ({ row }) => row.original.score_delta,
+  },
+];
 function Audit({ campaignId, teamId }: { campaignId: string; teamId: string }) {
   const [cursors, setCursors] = useState<string[]>([""]);
   const before = cursors[cursors.length - 1] ?? "";
@@ -154,61 +192,21 @@ function Audit({ campaignId, teamId }: { campaignId: string; teamId: string }) {
           {resource.data.items.length === 0 ? (
             <p role="status">暂无提交记录</p>
           ) : (
-            <div className="max-h-80 overflow-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>时间</TableHead>
-                    <TableHead>环境 / 代次</TableHead>
-                    <TableHead>结果</TableHead>
-                    <TableHead>得分变化</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {resource.data.items.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell>
-                        {new Date(item.occurred_at).toLocaleString()}
-                      </TableCell>
-                      <TableCell>
-                        <span className="font-mono text-xs">
-                          {item.assignment_id}
-                        </span>{" "}
-                        · G{item.generation ?? "?"}
-                      </TableCell>
-                      <TableCell>
-                        {outcomes[item.result] ?? item.result}
-                        {item.foreign_team_id && (
-                          <span className="ml-2 text-destructive">
-                            跨队匹配 · {item.foreign_team_id}
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell>{item.score_delta}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <DataTable
+              columns={auditColumns}
+              data={resource.data.items}
+              getRowId={(item) => item.id}
+              pagination="none"
+              label="提交审计"
+            />
           )}
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              disabled={cursors.length === 1}
-              onClick={() => setCursors((c) => c.slice(0, -1))}
-            >
-              上一页记录
-            </Button>
-            <Button
-              variant="outline"
-              disabled={!resource.data.next}
-              onClick={() =>
-                setCursors((c) => [...c, resource.data?.next ?? ""])
-              }
-            >
-              下一页记录
-            </Button>
-          </div>
+          <CursorPagination
+            label="提交审计分页"
+            page={cursors.length}
+            hasNext={!!resource.data.next}
+            onPrevious={() => setCursors((c) => c.slice(0, -1))}
+            onNext={() => setCursors((c) => [...c, resource.data?.next ?? ""])}
+          />
         </>
       )}
     </ResourceState>
