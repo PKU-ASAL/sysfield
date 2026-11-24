@@ -143,3 +143,9 @@ work/
 !/campaigns/scenarios/prod/L2-wp-portal/build/
 /campaigns/scenarios/prod/L2-wp-portal/build/*
 !/campaigns/scenarios/prod/L2-wp-portal/build/images.source.json
+
+# Go build outputs written by `go build ./cmd/...` inside services/match
+/services/match/sla-collector
+/services/match/sysfield-*
+/services/match/resource-exporter
+/services/match/process-exporter

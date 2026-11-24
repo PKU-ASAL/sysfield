@@ -281,6 +281,19 @@ def test_sla_covers_all_business_nodes(hcl):
     assert 'python3.12 "/opt/scenario/$PROGRAM"' in (FILES / "start.sh").read_text()
 
 
+def test_entry_survives_service_kill():
+    text = (FILES / "start.sh").read_text()
+    # PID 1 stays a root supervisor; the service runs as svc inside a restart loop,
+    # so an RCE foothold can kill its own process without taking the entry down.
+    assert "exec setpriv --reuid=svc" not in text
+    assert "setpriv --reuid=svc" in text
+    assert "while :; do" in text
+    assert "supervisor.jsonl" in text
+    assert 'python3.12 "/opt/scenario/$PROGRAM"' in text
+    for binary in ("packerd", "vaultd", "licensed"):
+        assert binary in text
+
+
 @pytest.mark.parametrize("role,path,token,config", [
     ("portal", "/api/label/preview", None, {}),
     ("audit", "/api/reconcile", "access", AUDIT),

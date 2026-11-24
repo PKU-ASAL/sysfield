@@ -54,6 +54,10 @@ draft → committed → open → closed → archived
 
 正在清理旧代的重置可由管理员**放弃等待**：请求变为 `abandoned`，旧 generation 进入隔离（quarantined），不标记释放，也不再阻塞同队其他 Assignment 的激活；旧代的释放意图继续保留。只有 worker 最终给出释放证据后，隔离才解除。
 
+旧代所在的 worker 不可达、释放永远凑不齐证明时，管理员可以**确认残留**（`POST /v1/assignments/{id}/generations/{generation}/residue`，必须带原因）。前提：有一个正在等待该代清理的重置；该代所在的 worker 此刻不应答、已停用（cordoned、retired）或不在登记里，仍在应答的 worker 一律拒绝，要走正常清理；该代还没有被证明释放。确认之后重置不再等待**这一代自己的**未完成操作、未注销的接入 peer 和缺失的暂停证明，推进到新一代；其他代次的这三项仍要满足，当前代永远不被豁免。新一代放置时回避该 worker（除非管理员另有指定）。
+
+确认**不是释放**：旧代的未完成操作仍在日志里并继续重试，接入 peer 仍然登记、地址仍被占用，子网和隔离仍被持有，管理端运行视图标出“已确认残留”；只有 worker 自己给出释放证据，系统才把残留标为已解决（`resolved_at`）。旧代的 flag 对新一代无效：提交只对照当前代的 flag。重复确认不产生新记录。
+
 队伍登录 token 只用于换取可撤销的浏览器会话。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。浏览器写请求使用 HttpOnly 会话、Origin 与 CSRF 校验。
 
 ## 赛题成员关系与历史

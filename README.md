@@ -38,13 +38,28 @@ make health
 
 操作另一个实例时追加 `ENV_FILE=/absolute/path/to/instance.env`，例如 `make status ENV_FILE=/absolute/path/to/instance.env`。归档会保留成绩与记录；`make down` 只停服务，不等于归档。
 
+## 多机部署与检测评分
+
+生产形态是 1 台控制节点加若干台 worker（每台 worker 带自己的一套 Sysbox），完整步骤见[三机部署](docs/guide/three-server-deployment.md)。`./sysfield` 是控制节点和 worker 上的运维入口：
+
+| 场景 | 命令 |
+| --- | --- |
+| 体检实例（只读，有失败时退出码为 2） | `./sysfield doctor` |
+| 在 worker 上生成秘密、`worker.env` 和 join 文件 | `./sysfield worker init <名字> --advertise <管理地址> ...` |
+| 在 worker 上一步启动 Sysbox 与本机服务 | `./sysfield worker up --env-file worker.env` |
+| 在控制面登记 worker（先探测再写入） | `./sysfield worker add --from worker.join.json`，另有 `list`、`cordon`、`uncordon`、`capacity`、`adopt` |
+| 为一场比赛启动检测与评分（预览模式） | `./sysfield detector up <比赛 ID> --admin <管理员>` |
+| 切到发布、停止 | `./sysfield detector publish <比赛 ID> --confirm <比赛 ID>`、`./sysfield detector down <比赛 ID>` |
+
+检测服务和评分服务的行为见[检测指南](docs/detection.md)，部署见[检测 Docker 部署](deploy/detector/README.md)。`.env.example` 里没有 `#` 的行是必须确认的项，带 `#` 的是缺省值；数据放在哪里见[部署与配置](docs/deployment.md#数据放在哪里)。
+
 ## 开发
 
 前端热更新使用 `make dev`，后端与依赖先由 `make up` 提供。构建、检查、测试和提交要求见[贡献指南](CONTRIBUTING.md)。
 
 ## 进一步阅读
 
-[部署与升级](docs/deployment.md) · [比赛运行](docs/competition.md) · [架构](docs/architecture.md) · [运维](docs/operations.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
+[部署与升级](docs/deployment.md) · [比赛运行](docs/competition.md) · [架构](docs/architecture.md) · [运维](docs/operations.md) · [检测服务](docs/detection.md) · [三机部署](docs/guide/three-server-deployment.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
 
 仓库以 `apps/match/`、`services/match/` 分隔比赛前端与后端，详细布局见架构指南。文档以所在分支为准；未来能力、历史资料和[许可状态](CONTRIBUTING.md#许可与来源)分别说明，不等同当前实现。
 

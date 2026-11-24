@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	appreset "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"net/http"
 	"time"
 
@@ -29,6 +30,18 @@ type RuntimeJournal struct {
 	Operations interface {
 		FindLatest(context.Context, string) (*reconcile.RuntimeOperation, error)
 	}
+	// Residues, when set, adds the administrator's acknowledgements to the view.
+	Residues interface {
+		ResidueRecords(context.Context, string) (map[int]appreset.ResidueRecord, error)
+	}
+}
+
+// ResidueRecords reports acknowledged residue; a journal without the record reports none.
+func (j RuntimeJournal) ResidueRecords(ctx context.Context, assignment string) (map[int]appreset.ResidueRecord, error) {
+	if j.Residues == nil {
+		return nil, nil
+	}
+	return j.Residues.ResidueRecords(ctx, assignment)
 }
 
 func (j RuntimeJournal) Placement(ctx context.Context, topology string) (string, time.Time, bool, error) {
@@ -56,6 +69,9 @@ type runtimeGenerationView struct {
 	PlacedAt   *time.Time            `json:"placed_at,omitempty"`
 	Diagnosis  string                `json:"diagnosis"`
 	Operation  *runtimeOperationView `json:"operation"`
+	// Residue is set when an administrator has acknowledged this generation as stranded. It is a record of that
+	// decision, not a statement about the worker: until ResolvedAt appears nothing about the generation is proved.
+	Residue *appreset.ResidueRecord `json:"residue,omitempty"`
 }
 
 type runtimeResetView struct {
@@ -123,6 +139,16 @@ func (s *Server) handleAssignmentRuntime(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+	var residues map[int]appreset.ResidueRecord
+	if source, ok := s.runtime.(interface {
+		ResidueRecords(context.Context, string) (map[int]appreset.ResidueRecord, error)
+	}); ok {
+		var err error
+		if residues, err = source.ResidueRecords(r.Context(), a.ID); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	for generation := a.Generation; generation >= 0; generation-- {
 		topology, err := a.TopologyForGeneration(generation)
 		if err != nil {
@@ -130,6 +156,9 @@ func (s *Server) handleAssignmentRuntime(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		entry := runtimeGenerationView{Generation: generation, Topology: topology, Diagnosis: "not_started"}
+		if record, ok := residues[generation]; ok {
+			entry.Residue = &record
+		}
 		worker, placedAt, placed, err := s.runtime.Placement(r.Context(), topology)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)

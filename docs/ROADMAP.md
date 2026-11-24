@@ -57,3 +57,51 @@
 | 完整 OpenAPI 校验与响应验证 | 当前测试覆盖有限关键结构和 wire 字段，不是完整规范验证器 | 接入可维护的规范校验器与关键 handler 响应验证，明确依赖和 CI 入口 |
 
 保留独立用途的接口：`/contestant/scores`、`/contestant/sla` 有页面调用；`/access` 有接入撤销和边界测试；`/verify-flag` 提供管理员归属校验；`/analysis/environments`、`/b-score/targets`、`/scoring-adjustments` 属于外部分析协议；观测引用写入与导出下载有服务/脚本消费者。不能因浏览器无调用而删除。
+
+## 业务日志链路（业务扣分的输入）
+
+业务扣分（扫描、POC、蜜罐）需要规范化的业务事件作为输入，目前没有进程生产它们，业务链路在生产里没有输入；E2E 只覆盖行为类告警，所以生产里业务三类扣分没有启用，扣分上限是 25%。阶段 1 已完成，阶段 2、3 尚未开工。已查实的现状：
+
+- 仓库里有三套采集或导出，布局互不相同，没有一套产出检测服务读的 `<根>/<比赛>/<Assignment>/<代>/*.jsonl`：
+  L3 常驻采集器 `scripts/export_l3_app_logs.py`（在 Docker 宿主机上跑，直连平台数据库，场景名写死为
+  `L3-manufacturing-prod-v2`，当前仓库里没有这个场景），解析器假定的外部 L5 常驻采集器（代码不在本仓库），
+  以及 `export_l3_forensics`、`export_l5_forensics` 两个一次性取证导出。
+- 解析器里写死的场景名已过期：`SCENARIOS` 里是 `L5-port-customs`，现在叫 `L5-port-customs-backup`；
+  列了 `honeypot-core`，`L5-manufacturing-prod` 的 HCL 节点资源里没找到它。
+- 采集器假设单机，生产是控制节点加 `worker-01`、`worker-02`，容器在 worker 上。
+- 平台只读 `contestant_view`、`contestant_entry_nodes`、`contestant_observation` 几个元数据键，其他键不校验，
+  所以赛题可以新增声明键而不改 Go，校验放在 `scripts/scenario_preflight.py`。
+
+设计原则：规则层纯函数只认规范化事件；赛题声明要采什么，而不是代码写死；采集发生在容器所在的 worker；
+每个 (Assignment, 代次) 一份只追加、带稳定 `event_id` 的规范化记录；检测服务始终只是消费者。
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| 1 | 原生格式解析从 `core/rules` 移到 `adapter/collector`，清死导入，加分层守卫，不改行为 | 已完成 |
+| 2 | 赛题声明键 `business_logs`（节点、路径、解析器），`scenario_preflight` 校验；解析器不再读写死的场景表；提供把一个采集目录转成规范化 JSONL 的命令行转换器 | 待排期，先决定首批场景，以及外部 L5 采集器是否仍在运行、由谁维护 |
+| 3 | worker 上的采集器及其到检测服务的传输 | 需要单独的设计文档 |
+
+阶段 3 的传输有两个方向：复用 gateway 按 Assignment 和代次逐页重新授权的导出通道（符合"每个导出块都要重新
+授权"，业务日志含攻击流量，授权不能放松，但要改 Go 的 worker reader、gateway 和 OpenAPI），或由 worker
+主动推送到检测服务（改动小，但要新增一套认证并绕开现有授权模型）。倾向前者，阶段 3 开始前再定。
+L3 常驻采集器（单机、直连数据库、场景名已失效）是否在方案 B 中退役，也待定。
+
+## worker 放置与准入的度量不一致
+
+放置按个数、准入按资源，是度量不一致。可选方向：按赛题占用加权放置；或允许在“Sysbox 尚未接受任何 Run”之前，因准入拒绝而
+有限次重选 worker（现有的不变式是放置只写一次，需要先论证这样不会破坏释放证明和 Run 的归属）。目前尚未决定。
+
+背景、证据和运维建议见[日常运维](operations.md#为什么会堵以及预防)。
+
+## 质量与架构改进
+
+复核后的分批方案；四批都尚未开工，每批独立 PR：
+
+| 批次 | 范围 | 验收 |
+| --- | --- | --- |
+| 质量门禁与文档卫生 | Go 并发路径 `go test -race`；可持续维护的静态检查；关键 OpenAPI/Go/TS wire DTO 契约断言；已跟踪文件脱敏 | 聚焦测试、静态检查、契约测试、文档链接通过；未覆盖范围在 PR 说明 |
+| reset 策略边界 | 把配额、冷却、角色和审批的纯策略移入 core/app 可单测函数；adapter 仍在事务内读取已授权状态并按原锁/CAS 写入 | 纯策略单测；PostgreSQL 并发、幂等、配额、冷却、审批和身份复核测试保持有效 |
+| 前端资源请求协调 | 先规范 auth/session 身份代次与 campaign/assignment 作用域，再做 in-flight 去重；只对适合的只读资源加短 TTL 缓存 | 登录/登出、身份切换、campaign/assignment 切换后旧响应不覆盖新数据；错误、刷新和轮询有回归 |
+| adapter 与 gateway 边界 | gateway 业务 handler 迁入 adapter；用窄接口解开 dashboards 对 PostgreSQL 具体类型的依赖；补依赖白名单测试 | 路由、错误、认证/授权、观测导出续传测试通过；OpenAPI 双向 parity 通过 |
+
+完成条件：四批分别合入，核心指南和 [CHANGELOG](CHANGELOG.md) 同步；没有把未合并内容描述为当前能力。

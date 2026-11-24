@@ -9,6 +9,268 @@
 - Office v2 真实套件检查全部节点、blog 前台进程、七个 flag 共 2100 分及假 flag 拒绝；启用真实观测并核对带新标记的规范归档，显式等待归档清理并检查无残留。新增观测前提见 [E2E 地图](../tests/e2e/README.md#赛题与解题)。
 - 兼容：不需要重建赛题镜像，但必须重新导入生成新 revision；已发布 revision 和已运行环境不自动更新。旧的启动验证记录不替代本分支完整验收结果。
 
+## 未发布：两条真实栈 E2E 全部用 `worker add` 建车队，快速版加入检测阶段
+
+只涉及测试与 harness，不改产品行为。依赖空车队启动（`SYSFIELD_WORKER_REGISTRY=database`）。
+
+- 控制面以空车队启动，不再设四个 worker 变量，也不再 `worker import`：每台 worker，第一台也一样，都是 `worker init`、`worker up`、`worker add`。初始两台并行安装、逐台加入。
+- 快速版（`make e2e-multihost-failover`）新增检测阶段：`detector up/publish`、授权矩阵、每个环境被读取、重置后新一代被读取、worker 失联期间检测与榜单仍可读、恢复后重新读取、发布后 B 榜一致、A 榜不下降。参考解题器只拿 flag，不断言每代都有告警。
+- 两条 E2E 都还没有在真实栈上通过。
+
+## 未发布：空车队启动，新部署的 worker 全部用 `worker add` 加入
+
+影响 `services/match`（api 与 gateway 的启动）、`deploy/compose.yaml`、`.env.example`、`./sysfield worker`、部署文档。**不新增迁移，不改 API。兼容：不设新变量时行为完全不变。**
+
+以前控制面启动时必须有至少一台可服务的 worker，否则退回单机默认地址并拒绝启动；`worker add` 又要求已批准的管理员（要先登录平台），所以第一批 worker 只能先写四个环境变量、再 `worker import` 搬进数据库。
+
+- 新变量 `SYSFIELD_WORKER_REGISTRY=database`：登记只在数据库里，控制面以“没有 worker”的状态启动。此时不创建环境，放置得到“没有可用 worker”（队伍等待，同 `waiting_for_worker`）；第一台 worker 被 `worker add` 激活后，运行中的服务在刷新周期内自己开始使用它，不重启。空车队下接入网关映射、子网库存、Sysbox 清单、观测读端都是空的，由原有的 epoch 刷新填入；`gateway` 在该模式下从第一次启动起就跟随登记表。
+- `./sysfield worker` 在该模式下直接走数据库（不再需要 `import` 写的标记文件）。
+- 文档：三机部署指南与快速开始改成“空车队启动 + `worker add`”，不再提 `import`；`worker import` 保留，降级为旧实例的迁移工具，生产迁移完成后删除。
+- 验证：启动解析（空表、全 pending、表尚不可读、错误主密钥仍拒绝、不设变量不变）、第一台 worker 加入空车队的加载、`Fleet`/接入网关/子网库存的空构造的单元测试，三处变异检查；Python 的模式判断测试。真实栈验证见两条 E2E（改为全部用 `worker add`）。
+- 没做：在生产实例上迁移（生产仍是环境变量登记，要等 1120 联测关闭后按计划 `import`）。
+
+## 未发布：一台 worker 失联不再拖住全平台的子网分配
+
+影响 `services/match`（子网分配、重置、worker 注册表）。**不新增迁移，不改 API。兼容：手写的 URL 列表行为完全不变。**
+
+快速故障分流 E2E 首次在真实栈上暴露：给新一代分配子网要先读**每一台** worker 的库存，任何一台读不到就整体失败。一台 worker 整套服务消失后，管理员确认了残留，重置仍卡在“检查已占用子网”，并且所有需要新子网的操作（别的队伍的新建、切换、重置）都会被同样卡住；退役的 worker 也一直留在来源里。
+
+- 数据库登记下，库存来源改为“worker 名 → 地址”；手写的地址数组仍是无名来源，必须全部应答。
+- 一个有名来源读不到时，只有当平台自己的记录说可以不等它才放行：它已 `retired`，或有一代已被管理员确认残留且尚未被它自己的证据解决。`cordoned` 不放行，因为它上面的环境还在跑。判断在分配事务内做。
+- 被放行的 worker 名下仍占用的子网记录不释放，所以新分配不会撞到它们；其他来源照常排除。残留被解决后它必须重新应答。
+- 未覆盖：被放行的 worker 上若有平台没记录的网络，新分配可能与之冲突，会在那台 worker 回来后创建环境时被拒绝，显式报错。
+- 验证：PostgreSQL 集成测试与三处变异检查（全部放行、不要求确认、把 cordoned 当退役）均被捕获；库存客户端与注册表的单元测试。真实栈验证见快速故障分流 E2E。
+
+## 未发布：不用 dsh 的快速故障分流 E2E（`make e2e-multihost-failover`）
+
+只涉及测试与 harness，不改产品行为。用平台自己的参考解题器，覆盖：运行中加入第三台 worker 并承接下一个环境、重置到指定 worker、worker 整套服务消失后重置保持等待、管理员确认残留后在别处完成、旧 flag 被拒新 flag 可用、worker 恢复后残留由它自己的证据解决、仍持有环境的 worker 不能退役、归档后退役且名字不可复用。参考解题器的读 flag 与提交辅助函数移到 `tests/e2e/support/lifecycle.py`。**已写好，尚未在真实栈运行**；未覆盖依赖关系（前置题目）的耦合题目。
+
+## 未发布：SLA 收集器按 worker 汇总（多机适配第 1 步）
+
+影响 `services/match`（控制面 API、`sla-collector`、compose、OpenAPI）。**不新增迁移。兼容：单机输出的目标不变，只多一个 `worker` 标签。**
+
+- 新增只读路由 `GET /v1/sla-targets`（需要内部 sampler 身份的新范围 `sla:targets:read`）：对每台 worker 独立询问它的 `cf-` 环境和节点地址；一台问不到只在它自己的条目里带 `error`，其余照常返回。
+- `sla-collector` 改为只调这个路由，不再持有 Sysbox 地址和令牌，compose 里相应环境变量和 `host.docker.internal` 一并去掉。每个 http_sd 目标带 `worker` 标签；新增 `/metrics`，输出 `sla_collector_worker_error{worker}`，区分“该 worker 问不到”和“该 worker 没有环境”。
+- 多机下收集器此前只查一个 `SYSBOX_URL`，所以多机的 SLA 目标是不全的；这一步让它认得每台 worker。**探测仍从控制面发起，多机下够不着各 worker 的环境网段**，要等下一步（Blackbox 放到 worker 上、迁移 044、Prometheus 按 worker 抓取）。进程存活（`process_alive`）本轮不做，仍没有业务消费者，记 TODO。
+- 验证：Fleet 隔离、路由授权（缺失/错误凭据 401，只有 `scenario:read` 或观测身份 403）、收集器的 worker 标签与单 worker 失败不影响其他，三处变异检查均被捕获。真实栈未验证。
+
+## 未发布：`worker add` 经标准输入传 join 记录（修复）
+
+真实栈首次运行发现：数据库模式下 `./sysfield worker add` 把 join 文件（0600，属主是操作者）挂进容器，容器里的非 root 用户读不了，报 permission denied。单元测试用假执行器，看不出。
+
+- join 记录改经标准输入交给一次性命令（`--join-file -`），不再挂载文件；令牌不上命令行、不进环境变量、不落盘。`./sysfield worker add --from -` 也可直接读标准输入（如 `ssh worker cat worker.join.json | ./sysfield worker add --from -`）。
+- 修复弹性 E2E harness 的 `endpoints()` 调用。
+- 第二个真实栈发现：`worker import` 在 api 镜像里运行，而 compose 没有把 `SYSFIELD_OBSERVATION_WORKERS_JSON` 传给 api（只传给 gateway），导入后每台 worker 都没有观测链接，gateway 读不到它们的观测，检测源一直 `pending`，评分服务报错、`detector publish` 被拒绝。现在 api 也收到该变量（运行时不读，仅供导入）；E2E 在导入后断言每台 worker 的观测链接都在。同时 `worker import` 先做 `--dry-run`：api 容器看到的观测链接数少于环境文件里写的，就在写入前拒绝并说明原因，不再静默丢失。
+
+## 未发布：弹性扩容全流程 E2E（`make e2e-multihost-elastic`）
+
+只涉及测试与 harness，不改产品行为。
+
+- lab 配置可声明 `deferred` worker（开局不启动，运行中再开机）；`WorkerCluster` 支持三台；`deploy/test/worker-vm/prepare-network.py` 多建一个 tap。
+- 新用例 `tests/e2e/cases/multihost/test_multihost_elastic.py`：两台 worker 各 `capacity=1` 起步，三支真实 dsh 队伍放不下，一队等待；第三台经 `worker init`、`worker up`、`worker add` 加入，api 与 gateway 不重启；扩容窗口内每 5 秒读取的 A 榜和检测服务不得失败，A 分不得下降；管理员把环境重置到指定 worker 再重置离开；归档、退役一台 worker；全程经 nginx 容器，使用生产审计配置，事后核对审计日志。
+- 纯函数部分（审计配置渲染与判定、时间线、deferred lab）有单元测试；真实栈尚未运行，结果按实际记录。
+
+## 未发布：`./sysfield worker up` 一步启动 worker 主机
+
+影响 `scripts/sysfield.py` 与部署文档。不改后端，不新增迁移。
+
+- `./sysfield worker up --env-file worker.env [--no-pull]` 把三机指南里手动的五步合成一条：确认 Sysbox 镜像、只读 `check`（有冲突在写任何东西前停下）、`prepare`、启动 `sysbox-postgres`/`sysbox-api` 并等待健康、`enroll` 与再次 `check`、启动其余服务。
+- 每一步本来就幂等（setup 各阶段对已完成的返回 0，Compose 只改变有差异的部分），所以失败后修好再运行即可接着做，不会重复注册；`enroll` 失败时不会启动其余服务。
+- 原来的手动步骤保留在指南里，用于排障。
+- 验证：单元测试覆盖步骤顺序、检查冲突时不写任何东西、注册失败时不启动其余服务。真实栈验证并入最终的弹性扩容 E2E（它会在三台 worker 上使用该命令）。
+
+## 未发布：worker 退役（`worker retire`）
+
+影响 `services/match` 的一次性命令 `worker-registry`、`./sysfield worker`。**不新增迁移**（退役终态与“不删除、不改名”的数据库保护在 042 已有）。
+
+- `./sysfield worker retire NAME --admin <管理员> --reason <原因> [--carry-residue]`，仅数据库登记模式；文件模式明确拒绝，因为文件里没有这台 worker 还占着什么的记录。
+- 只能从 `cordoned` 退役；`worker-registry` 在放置锁内检查：没有尚无释放证明的拓扑（口径同放置的 `liveLoad`）、没有未注销的接入租约。有阻塞项就拒绝并给出数量，没有“强制”。
+- `--carry-residue` 只放过**已被管理员确认残留且尚未解决**的世代，记录里写明“带残留退役”；这些世代仍保持未解决，只有 worker 自己的释放证据能解决。
+- `retired` 行永远保留，同名不能再登记，也不能回到 `active`；通用的状态变更接口拒绝直接设为 `retired`。
+- 验证：PostgreSQL 集成测试（只有 cordoned 可退役、未释放拓扑、残留 peer、残留携带的两个条件、终态、原因与操作者），四处变异检查（忽略 peer、不要求确认就放过、不放过已确认的、不要求先 cordon）均被测试捕获；Go 与 Python 单元测试。真实栈验证并入最终的弹性扩容 E2E。
+
+## 未发布：管理员可以确认不可达 worker 上的残留，让重置继续（迁移 043）
+
+影响 `services/match`（重置、接入吊销、reconcile、OpenAPI）。**新增迁移 043，不改历史迁移。兼容：没有确认就完全不变。**这是重置核心事务里第一次放宽等待条件，所以逐条列出。
+
+- 新接口 `POST /v1/assignments/{id}/generations/{generation}/residue`（仅管理员，必须带原因）。先探测 worker：仍在应答就拒绝（409 `residue_worker_answering`）；没有正在等待该代的重置、该代已被证明释放、worker 对不上也各自拒绝。
+- 确认后，重置不再等待**该代自己的**未完成操作、未注销 peer 和缺失的暂停证明，推进到新一代；其他代次的三项仍要满足，当前代永远不被豁免。新一代回避该 worker（除非另有指定）。
+- **确认不是释放**：旧代的操作仍未完成并继续重试，peer 仍登记、地址仍占用，子网与隔离仍持有；`residue.resolved_at` 只在 worker 自己的释放证据出现时才设置，运行视图显示 `residue`。重复确认不产生新记录。
+- 放宽的不止核心事务那一处，实现时发现并处理了另外四处会拦住新一代的残留：重置的接入吊销屏障（原本旧 peer 在宕机网关上永远删不掉）、reconcile 的前序操作屏障（原本旧代卡住的操作会让新一代 Apply 永远不开始）、“关闭中”标志与恢复检查、切换时的 `suspend_pending`。细节见 `docs/ongoing/reset-to-worker.md`。
+- 核实：旧代的 flag 对新一代是错误答案（提交只对照当前代）。
+- 验证：PostgreSQL 集成测试（四道屏障各自单独仍成立；确认后只放宽该代；确认前后“未证明”的各项仍未变；回避 worker；吊销屏障与关闭标志；解决只由证据触发；flag）；reconcile 与接入的单元测试；**对每项放宽各做过变异检查**（过度放宽任一屏障、确认顺手视为已证明、当前代被豁免、不再尝试旧代释放、不回避出事的 worker，都被测试抓住）。契约测试通过。
+- 没做：前端入口与命令行入口；真实栈验证（按约定最后统一跑，需要实际让一台 worker 失联）；退役（下一步）。**迁移 043 不应在 1120 联测关闭前上生产。**
+
+## 未发布：数据库登记下新增 worker 不需要重建服务（探测、pending、赛题回填、激活）
+
+影响 `services/match` 的一次性命令 `worker-registry`、`./sysfield worker add`。**不新增迁移。**
+
+- `./sysfield worker add --from <join 文件> --admin <管理员> [--scenarios <赛题目录>]`（登记已导入数据库时）：探测 worker → 登记为 `pending` → 发布仍可能创建环境的比赛（draft、committed、open，未从比赛撤下）所需的赛题 revision → 切 `active`。运行中的 `api`、`gateway` 几秒内开始使用，新 worker 仍要过能力探测。
+- **回填的来源是赛题目录**：控制面只记 revision id 与运行时应返回的 revision，不保存 bundle 文件，Sysbox 也不能回读。每个 revision 双重核对（bundle 摘要等于 revision id；worker 返回的运行时 revision 等于平台记录的），任何一个对不上整批停止、worker 保持 `pending`，不会激活一台缺赛题的 worker。Python 的摘要实现与 Go 的 `ComputeDigest` 在真实 bundle 上逐位相同。
+- 新的一次性子命令：`worker-registry add --join-file`（只能登记为 pending）、`activate`、`revisions`。可重复运行：已 `pending` 的同名 worker 继续，已在服务的拒绝。join 文件只读挂载，令牌不出现在命令行或输出里。
+- 验证：核心 `FromJoin`（未知字段被拒、错误不引用令牌）；PostgreSQL 集成测试（哪些比赛需要回填）；Python 测试覆盖顺序（激活是最后一步）、不能部分回填、运行时 revision 不一致即停止、重复运行；对回填校验与顺序做过变异检查。
+- 范围外：退役（见 `docs/ongoing/dynamic-workers.md`）；真实栈验证（按约定最后统一跑）；运行时发布接口只收文本，`sysbox/` 下有二进制文件的赛题会报错。
+
+## 未发布：worker 登记可以放进数据库，cordon 与容量对运行中的服务即时生效（迁移 042）
+
+影响 `services/match`（`api`、`gateway`）、`./sysfield worker`。**新增迁移 042，不改历史迁移。兼容：不导入就完全不变。**
+
+- 新表 `workers`（状态 `pending/active/cordoned/retired`、容量、端点、加密的令牌、操作者与原因、版本）和一个随任何变化递增的 epoch；数据库禁止删除、改名，`retired` 终态不可逆。
+- 令牌用 AES-256-GCM 加密存库，密钥由 `SYSFIELD_MASTER_KEY` 派生，worker 名作为附加认证数据。读不开时启动失败，不退回旧变量。
+- `api` 与 `gateway` 在数据库有 worker 时以它为唯一来源，并每 5 秒按 epoch 重载：Sysbox Fleet、接入网关映射、子网库存、gateway 的观测读端与推送识别都来自同一份快照；新增的 worker 先探测，失败则整体保持旧状态。数据库为空或还没有表时仍用四个环境变量，启动顺序保持“先拒绝不兼容的运行时，再迁移数据库”。
+- 一次性命令 `sysfield-match worker-registry import|list|cordon|uncordon|capacity`（需要已批准管理员；改动必须带原因，与操作者一起保存；不打印令牌）。`./sysfield worker import` 在 api 镜像里运行 `import`，其后 `cordon/uncordon/capacity/list` 改动数据库而不是文件；`doctor` 认得数据库模式。
+- 验证：核心单元测试；PostgreSQL 集成测试（加密、不能换主密钥、密文不能搬到别的 worker、epoch、状态机与数据库层禁令、导入只做一次且不合并）；重载与启动来源的单元测试；`go test -race` 覆盖 Fleet 与网关映射的并发替换；关键行为各做过变异检查；渲染出的设置被三个真实解析器接受。
+- 尚未做：数据库模式下新增 worker（探测、`pending`、赛题回填）与退役；真实栈验证（按约定最后统一跑）。**迁移 042 不应在 1120 联测关闭前上生产。**
+
+## 未发布：管理员重置时可指定新一代放到哪台 worker（迁移 041）
+
+影响 `services/match`（重置、放置、OpenAPI）。**新增迁移 041，不改历史迁移；兼容：不带 `placement` 的请求行为完全不变。**
+
+- `POST /v1/assignments/{id}/reset` 的请求体可带 `placement: {mode: require|avoid, worker}`，仅管理员可用（选手 403），worker 必须已登记、mode 必须是两者之一（400）。
+- 请求受理时存入 `reset_requests`，在提交新一代的**同一个事务**里复制到 `assignment_generations`；`Place` 为该代的拓扑选 worker 时读取一次。`require` 只考虑那一台，不可用、已 cordon 或已满时不会改放别处，环境以 `placement_unavailable` 等待；`avoid` 把那一台排除。放置记录写入后以放置记录为准，下一代不继承。
+- 带 `placement` 的重置不计入该队的自助重置次数和冷却；不带的管理员重置与以前相同。
+- 同一幂等键换了 `placement` 视为不同请求（`ErrPayloadChanged`）。
+- 验证：核心 `Choose` 与应用层单元测试；PostgreSQL 集成测试（记录、复制到新一代、Place 读取、配额豁免、无提示不继承、非管理员被拒），四项关键行为各做过变异检查；契约测试通过；整个 `internal/adapter/postgres` 套件在迁移后通过。
+- 尚未做：前端表单、`sysfield` 命令行入口；真实栈验证（按约定最后统一跑）；残留确认（见 `docs/ongoing/reset-to-worker.md`）。
+
+## 未发布：动态 worker 与重置指定 worker 的设计定稿，进入实现
+
+只改文档。令牌决定加密存库（主密钥派生，AES-GCM）；`gateway` 直接读表；归档比赛不回填；退役后同名禁止重新登记。管理员为迁移而发起的重置不计入自助重置次数；确认残留不提供强制开关。两份设计各自补了实现拆分。
+
+## 未发布：`doctor` 的凭据到期改为读平台自己的值，新增只读子命令 `service-credential-status`
+
+影响 `cmd/sysfield-match`、`scripts/`，不改数据库和接口。
+
+- 新增 `sysfield-match service-credential-status --campaign ID --admin USER`：以已批准管理员的身份列出该比赛的服务凭据元数据（身份、范围、到期、平台判定的状态），一行一个 JSON，不含令牌。
+- `doctor` 用它代替推算：能看到撤销、过期、签发者被停用；没有可用凭据报失败，剩 7 天内告警；同身份多张取最晚到期的有效那张（先签发新的、再撤销旧的）。查询不到时退回 `detector up` 记录的推算值并标明。`detector up` 记录签发时使用的管理员。
+- 验证：Go 单元测试（分页、仅元数据、必须是已批准管理员）；Python 用例覆盖平台值优先于过期的推算、撤销与签发者停用、回退。依赖 #137。
+
+## 未发布：新增分布式部署快速开始
+
+只改文档。`docs/guide/distributed-quickstart.md` 用 `./sysfield` 的命令串起 worker 初始化、登记、控制面启动、赛题导入、检测评分和之后加一台 worker，并列出相比以前省掉了什么、仍然手动的是什么。整条流程尚未在真实多机上完整走过。
+
+
+## 未发布：`doctor` 提示服务凭据到期，主 README 补多机部署与检测评分，E2E 增加按命令登记 worker 的开关
+
+影响 `scripts/`、E2E harness 和文档，不改 Go 服务。
+
+- `detector up` 把本次签发的凭据到期时间（签发时间加 `--days`）记进 `detector.env`；重复运行不改已有凭据的记录，凭据文件被移走重新签发时才更新。`doctor` 在剩 7 天内告警、过期报失败；这是推算值，输出里标明。
+- 主 README 增加“多机部署与检测评分”，列出 `doctor`、`worker`、`detector` 命令并链接三机指南和检测指南。
+- E2E：`E2E_WORKER_REGISTRATION=cli` 让 `e2e-multihost*` 在每台 worker 上运行 `sysfield worker init`，只把 join 文件带回控制面用 `worker_registry` 渲染四个变量。**已写好但没有在真实 lab 上运行**，默认行为不变。
+- 验证：`tests/python`、`tests/e2e/unit` 通过。
+
+
+## 未发布：新增 `./sysfield doctor`，只读体检
+
+影响 `scripts/` 和文档，不改 Go 服务、数据库和任何运行行为。
+
+- 一次报完：环境文件权限和必填变量（从 `deploy/compose.yaml` 读取）、密钥长度与格式、缺省或过于简单的密码、数据目录与 Docker 存储的剩余空间、每台 worker 的可达性与登记情况、API 的 `/health` 和 `/ready`、每套检测与评分的密钥文件权限、发布模式、健康与评分报告新鲜度、容器状态。有失败时退出码为 2。
+- 不打印任何秘密值，只说哪个变量有问题；不改任何东西。
+- **不检查服务凭据到期**：令牌不透明，到期时间只在数据库里；命令在输出里明确标出“not checked”，到期要在管理页看。
+- 验证：`tests/python/test_doctor.py` 15 个用例；四条规则（必填变量、退出码、不回显秘密、世界可读密钥）各做过变异检查，全部被抓住。真实栈未运行。
+
+## 未发布：新增动态 worker 与重置指定 worker 的设计文档，纠正管理员重置的配额说明
+
+只改文档，不改行为。
+
+- 新增 [动态 worker](ongoing/dynamic-workers.md) 与 [重置时指定目标 worker 与放弃残留](ongoing/reset-to-worker.md) 两份设计，均为“待评审，未开工”：前者把 worker 登记放进数据库、运行时生效、定义退役的前置条件；后者让管理员重置时指定新一代的放置，并在 worker 不可达时确认残留。两份都不改变“放置只写一次”和“释放只由权威证据证明”。
+- 纠正 `operations.md`：管理员发起的重置不检查配额和冷却（代码里 `if !admin { resetQuota }`），只是开始之后会计入该队已用次数和冷却起点；之前写的“重置消耗该队的 `reset_max`”只对选手发起的重置成立。
+- 记录一个已核对的事实，供设计使用：重置提交新一代需要同时满足“没有未完成的运行操作”“没有未注销的接入租约”“旧一代的暂停已成功”三条；worker 不可达时这三条永远凑不齐，`Abandon` 只让请求停止等待，不会让该 Assignment 获得新一代。
+
+## 未发布：新增 `./sysfield detector up|publish|down|status`，每场比赛一套检测与评分由一条命令准备
+
+影响 `scripts/`、E2E 夹具和文档，不改 Go 服务、数据库和 API。
+
+- `up`：创建 `<数据根>/detector/<比赛>/`，生成检测服务自己的两个密钥，用 `issue-service-credential` 一次性容器签发 `detector`、`scorer` 两张凭据（令牌只写进文件），写 `detector.env`，先启动检测服务、等它健康，再以**预览模式**启动评分服务。重复运行不会改动已有的密钥、端口和发布模式。`--dry-run` 只显示将做的事。
+- `publish`：必须再输入一次比赛 ID；评分报告必须新鲜、没有错误、有目标才切换，只重建评分服务。`down` 默认保留状态卷，`--purge-state` 才删除。
+- 服务永远以镜像用户（10001）运行，只有组跟随密钥属主：非 root 运行时若让容器改用调用者的 UID，会写不进归 10001 所有的状态卷（第一次真实栈验收就因此失败，已修复）。
+- 健康检查超时时，错误里带上检测容器最后 40 行日志。
+- 仍需要人做的一步：管理端把 B 榜发布方设为 `scorer`（需要管理员会话）。
+- 验证：`tests/python/test_detector_cli.py` 12 个用例（含对“不把发布模式改回预览”的变异检查）；**真实栈 `e2e-multihost-detection` 通过**（1 passed，28 分 51 秒），夹具走 `up` 加 `publish`，覆盖三队真实 dsh、重置、告警、B 榜扣分、重启 gateway、归档；该验收同时覆盖本批的改名与凭据子命令。
+- 范围外：凭据到期的自动提醒；不迁移 1120 联测正在运行的生产部署。
+
+
+## 未发布：新增 `./sysfield worker`，worker 登记不再手抄四个变量
+
+影响 `scripts/` 和文档，不改 Go 服务、数据库和控制面读取的四个环境变量。
+
+- **worker 上**：`worker init` 生成该主机自己的 5 个秘密、`worker.env` 和一个 0600 的 join 文件；重复运行保留已有秘密。令牌不会被打印。
+- **控制面上**：`worker add --from <join 文件>` 先探测这台 worker（Sysbox 是否以该名字应答、接入网关、观测读端、子网库存是否可达），通过才写入 `<数据根>/workers.json`，并更新 `.env` 里由命令管理的区块。**探测不通过就不登记**：任何一台 worker 不应答都会让控制面拒绝启动。
+- `list`、`cordon`、`uncordon`、`capacity` 修改同一份登记并重新渲染；`adopt` 把已手写的四个变量收进登记文件，渲染结果与原变量逐项不一致就拒绝，原文件另存为 `.env.pre-adopt`。
+- 命令都不重启服务：改动在重建 `api` 与 `gateway` 后生效，时机由运维决定；新 worker 还需要重新导入赛题。
+- 兼容：手写四个变量仍然有效；`.env` 里同时有手写变量和受管区块时命令拒绝写入，避免出现两份定义。
+- 验证：`tests/python/test_worker_cli.py` 19 个用例（三条保护各做过变异检查）；渲染出的变量用真实的 Go 解析器（sysbox、observationlink、wireguard）验证过可被接受，容量和 cordon 原样保留。真实栈 E2E 没有单独运行。
+- 范围外：运行时增删 worker（不重启 `api`）、worker 退役；这两项是后续设计（见 `docs/ongoing/`）。
+
+
+## 未发布：文档索引与目录说明补上检测服务，修正一处路径
+
+只改文档。核对全部文档后发现：`deploy/README.md` 还列着已下线的 `blue-team/`，没有列 `detector/`；`docs/deployment.md` 的部署目录表同样缺 `detector/`；`docs/README.md` 的索引没有独立检测服务指南；`docs/boundaries.md` 的架构测试路径缺 `services/match/` 前缀。已逐项修正。
+
+## 未发布：整理“进行中”文档，已完成的删除，未开工的移入后续工作
+
+只改文档，不改行为。依据是对仓库现状的逐项核对，不是文档自述。
+
+- 删除 `ongoing/scenario-layout.md`：赛题目录标准化已经实施，`campaigns/scenarios/` 现在是 `prod/`、`test/`、`archive/` 三层，规则在 `campaigns/README.md`，运行语义在 `docs/scenarios.md`。（提案里的 `dev/` 实际落地为 `test/`。）
+- 删除 `ongoing/detection.md`：独立检测与多宿主验收已实现并通过真实 dsh 验收，检测与评分已在生产运行；其中“评分发布的权限收敛”已由评分服务只用比赛级服务凭据（`scoring:read` 加 `scoring:adjustment:write`）完成，不再需要管理员 session。尚未开工的“业务日志链路”移入 [ROADMAP](ROADMAP.md#业务日志链路业务扣分的输入)。
+- 删除 `ongoing/worker-capacity.md`：2026-11-23 维护者决定接受现状（生产暂不配置 `capacity`，不加阻塞告警），它从“待办”变为已知风险。原因、证据、生产现状和三条预防办法并入[日常运维](operations.md#为什么会堵以及预防)（该节原有的处置手册不变）；放置与准入度量不一致的代码方向移入 ROADMAP。
+- 质量与架构改进的四批方案移入 ROADMAP：核对后四批都没有开工（没有 `-race` 门禁，reset 策略未抽出，gateway 业务 handler 仍在 `cmd/sysfield-gateway`，前端没有请求协调层）。
+- “进行中”现在只剩三项：CI 接入与验证分层（注明目前没有可用的 runner）、运行架构收尾（复核了其中三项仍然成立：诊断脚本只接受一个 Sysbox，孤儿拓扑计算无人读取，数据库集成测试在同一个库上第二次运行失败）、1120 联测的检测与评分收尾。
+- 范围外：没有改动任何仍在进行的任务的实际状态；升级演练和真实 provider 残留清理两项没有证据可核对，原样保留。
+
+## 未发布：新增 `issue-service-credential` 运维子命令，命令行签发检测与评分凭据
+
+影响 `cmd/sysfield-match` 和凭据用例，不改数据库、接口和已有凭据。
+
+- 现在可以在控制节点用一次性容器签发 `detector` 或 `scorer` 的比赛级服务凭据：`run --rm --no-deps api issue-service-credential --campaign … --profile … --admin … --out …`。身份和权限由 profile 固定（见[运维指南](operations.md#用命令行签发检测与评分凭据)），令牌只写入文件，不打印。
+- 签发者必须是已批准的管理员（`--admin`）：凭据仍然随这位管理员的状态失效，认证规则没有放宽。没有引入新的签发者类型。
+- 幂等和失败处理：目的文件已有有效凭据则不重复签发；写出失败会吊销刚签发的凭据。
+- 范围外：管理页签发流程不变；不自动续期；`./sysfield detector up` 在后续 PR 里调用这个命令。
+
+## 未发布：检测与评分的部署面统一改名为 detector
+
+影响 `deploy/detection`（改为 `deploy/detector`）、检测服务读取的环境变量、评分服务的检测服务地址变量和 E2E 夹具。**不兼容：** 使用旧变量名的私有配置必须改名；已运行的生产实例（独立目录里的旧 compose 和旧镜像）不受影响，直到它被重新部署。
+
+- 目录：`deploy/detection` → `deploy/detector`；compose 服务 `detection` → `detector`，卷 `detection-state` → `detector-state`，镜像缺省 `sysfield-detection:local` → `sysfield-detector:local`。
+- 变量：`DETECTION_*` → `DETECTOR_*`（含 `DETECTOR_PORT`、`DETECTOR_DATA`），评分服务的 `BSCORE_DETECTION_URL`、`BSCORE_DETECTION_TOKEN(_FILE)` → `BSCORE_DETECTOR_*`。
+- 密钥文件：`detection-platform-token`、`detection-api-token`、`detection-cursor-key` → `detector-*`；建议的服务身份 `detection` → `detector`，密钥目录示例 `/etc/sysfield/detector`。
+- 不变：API 权限名 `analysis:observations:read`、`scoring:*`；评分变量 `BSCORE_*`（除上面两个）；源码目录 `services/detection` 与 Python 包名 `detection`；`docs/detection.md` 与 E2E 目标 `e2e-multihost-detection`。
+- 验证：`tests/python`、`tests/e2e/unit`、`services/detection/tests` 共 1181 passed、3 skipped；`docker compose config` 渲染出 `detector` 与 `scorer`。真实栈的 `e2e-multihost-detection` 没有在本 PR 单独运行，会在引入 `./sysfield detector` 的 PR 里跑一次完整验收。
+
+## 未发布：`.env.example` 只保留必须确认的项，部署文档说明数据放在哪里
+
+只改示例和文档，不改任何运行行为。42 个与 `deploy/compose.yaml` 缺省值相同的变量在 `.env.example` 里改为注释行（缺省值），不再看起来像必填；文件头说明怎么读，`SYSFIELD_DATA_DIR` 的示例改为 `/data/sysfield/sysfield-match`。`docs/deployment.md` 新增“数据放在哪里”，列出实例数据根目录、Docker 命名卷和入口宿主日志三类位置，以及根分区小的主机应在首次启动前设置 Docker `data-root`。
+
+- 验证：用旧、新两份示例（补齐必填项）分别渲染 `deploy/compose.yaml` 和 `deploy/worker/compose.yaml`，输出逐行相同。
+- 范围外：没有新增 `SYSFIELD_DATA_ROOT`（`SYSFIELD_DATA_DIR` 已经是数据根目录）；没有把命名卷改成绑定挂载（已有实例需要迁移数据，另行设计）。
+
+## 未发布：修复 OpenAPI 中导出接口 400 响应描述未加引号，契约测试恢复通过
+
+只改 `services/match/api/sysfield.v1.yaml` 的一行，不改接口行为。#119 新增的 400 响应描述含逗号，写在未加引号的 YAML 流式映射里，被拆成了多个键，`tests/contract` 因此在 `dev` 上失败。现在加了引号。
+
+## 未发布：签发服务凭据时，服务身份只接受英文标识
+
+只改管理端前端，不改接口。签发页之前的占位文字是“稳定服务身份：检测服务 detection，评分服务 scorer”，有人把整句或其中的中文说明填进了身份栏，得到身份 `评分服务scorer`，B 榜发布方必须与它逐字相同才不会被平台 403 拒绝。
+
+- 现在身份栏只接受字母、数字、`-` 和 `_`（首字符为字母或数字，最长 64），占位文字改为“服务身份，如 detection 或 scorer”，提交前去掉首尾空白。
+- 同时修正：页面内的校验提示之前被统一显示为“操作失败”，现在显示具体原因。
+- 范围外：后端不校验身份格式，已签发的凭据（包括生产里身份为 `评分服务scorer` 的那张）不受影响。
+
+## 未发布：三机部署指南增加检测与评分一节，删除已落地的服务身份设计
+
+只改文档，不改行为。`docs/ongoing/service-identity.md` 描述的规则已经并入检测指南、评分与审计和 `deploy/detection/README.md`，该文件删除；三机指南新增“检测与评分”一节（签发两张身份分别为 `detection` 与 `scorer` 的凭据、写密钥文件、配置发布方、先预览再发布）。
+
+## 未发布：访问审计记录调用者和路由模板，不再只有登录
+
+影响 `services/match` 的 HTTP 层、宿主 nginx 示例和容器内 nginx，不改数据库、接口和响应体。
+
+- 现象：之前的审计日志只有队伍登录有身份；其余 `/v1` 调用都是 `route: api`、比赛和队伍为空，选手提交 flag、管理员重置环境、查看自己的信息在日志里无法区分。
+- 现在 API 在每个响应上加五个 `X-Sysfield-Audit-*` 响应头：调用者类型（`team`、`admin`、`service`、`user`）、比赛、队伍、主体和匹配到的路由模板。身份在认证之后、路由匹配之后才都知道，所以中间件挂在认证内侧的 API mux 外面（`Server.authenticated`）；外层 mux 看不到身份，只有粗的 `/v1/`。宿主 nginx 把它们写进 JSON 审计日志并对浏览器隐藏。被拒绝的调用（403）同样带身份。
+- 不记录路径参数值、查询串、请求体、令牌和 flag；队伍登录沿用已验证的比赛和队伍。
+- 容器内 nginx 的访问日志改成不含查询串的格式（之前是 nginx 默认格式，会把查询串写进容器日志）。
+- 部署：API 镜像和宿主 nginx 配置要一起更新，`nginx -t` 通过后 reload；只更新 API 不更新 nginx，响应头会原样到达浏览器（只含调用者自己的比赛、队伍和公开的路由模板），没有机密。
+- 范围外：没有改业务审计（flag 提交、重置、环境事件），没有按请求体记录。
+
 ## 未发布：gateway 的游标签名密钥跨重启稳定，无法验签的导出游标返回 410
 
 影响 `cmd/sysfield-gateway` 和 OpenAPI，不改数据库。**会改变 gateway 的启动条件：`SYSFIELD_MASTER_KEY` 缺失或短于 32 字节时 gateway 拒绝启动**（compose 已经把它传给 gateway，控制面本来就要求它至少 32 字节）。
@@ -33,7 +295,7 @@
 
 只影响 `scripts/blue_team`、`services/detection` 的启动配置和 `deploy/detection`。**不保持兼容：旧的管理员 session 和发布凭据接线已删除，现有部署必须按新变量重新配置。**
 
-- 评分器不再使用管理员浏览器 session（8 小时过期，需要人换）。它用一张比赛级服务凭据 `BSCORE_PLATFORM_TOKEN_FILE` 读平台目标、快照、运行记录并发布，用 `BSCORE_DETECTION_TOKEN_FILE` 读检测服务。平台侧的 `scoring:read` scope 和运行记录服务视图见[服务身份设计](ongoing/service-identity.md)。
+- 评分器不再使用管理员浏览器 session（8 小时过期，需要人换）。它用一张比赛级服务凭据 `BSCORE_PLATFORM_TOKEN_FILE` 读平台目标、快照、运行记录并发布，用 `BSCORE_DETECTION_TOKEN_FILE` 读检测服务。平台侧的 `scoring:read` scope 和运行记录服务视图规则见[评分与审计](scoring-and-audit.md)和[检测 Docker 部署](../deploy/detector/README.md)。
 - 评分器用运行记录服务视图的 `has_runtime` 判断哪些代次有运行证据，不再读 `operation`、`worker`。其余行为（逐目标错误、确定性 `request_id`、过期/错误/pending 数据源阻止发布）不变。
 - 发布由配置控制：`BSCORE_MODE=preview|publish`，缺省 `preview`（只读）；命令行 `--publish` 删除，其他取值直接报错。
 - 改名：检测服务的 `DETECTION_ANALYSIS_TOKEN_FILE` 改为 `DETECTION_PLATFORM_TOKEN_FILE`；删除 `BSCORE_ADMIN_SESSION_FILE`、`BSCORE_PUBLISH_TOKEN_FILE`。
@@ -96,7 +358,7 @@
 - 清理未使用的导入（`Counter`、`Iterator`、`argparse`、`gzip`、`urlencode`、`urlunsplit`，以及解析器里的 `NATIVE_*` 常量导入）。
 - 新增 `tests/test_layering.py`：核心层不能依赖适配层和编排层，也不能遍历目录。该守卫对拆分前的 `business_rules.py` 会失败（它用了 `glob` 和 `rglob`）。
 - 命令行入口改为 `python -m detection.adapter.collector.logs`。
-- 解析器仍按外部 L5 采集器的目录布局工作，里面写死的场景名（`SCENARIOS`）已过期，留待后续阶段改为赛题声明。路线和未决事项见[进行中任务](ongoing/detection.md#业务日志链路方案-b)。
+- 解析器仍按外部 L5 采集器的目录布局工作，里面写死的场景名（`SCENARIOS`）已过期，留待后续阶段改为赛题声明。路线和未决事项见[进行中任务](ROADMAP.md#业务日志链路业务扣分的输入)。
 
 ## 未发布：业务规则只保留赛题级归因，去掉按 Flag 归因的分支
 
@@ -117,7 +379,7 @@
 - 现行链路只剩 `services/detection`（规则、告警库、查询）加 `detection_bscore`（评分桥）。规则只保留 `services/detection/.../core/rules` 这一份，策略 JSON 也只有一份。
 - `detection_policy` 精简为只支持 v2 策略，去掉 `competition_scope` 开关和 v1 兼容分支，行为用新增的 `test_detection_policy.py` 钉住（精简前后同一组用例结果一致）。
 - 旧链路按 objective 写覆盖，`detection_bscore` 看到覆盖会拒绝发布，两条链路在同一场比赛里互相冲突；旧链路下线后不会再出现这种覆盖。
-- 旧发布器使用绑定蓝队席位的发布凭据，新评分器用比赛级凭据加管理员 session，权限更大。这是有意记录的取舍，后续方向见[进行中任务](ongoing/detection.md#后续方向评分发布的权限收敛)。
+- 旧发布器使用绑定蓝队席位的发布凭据，新评分器用比赛级凭据加管理员 session，权限更大。这是有意记录的取舍，后续方向见进行中任务（该任务记录已删除，评分发布的权限收敛已由评分服务只用比赛级服务凭据完成）。
 - 服务内的业务规则副本仍带 `competition_scope=False` 的按 Flag 归因分支，是旧链路遗留，未在本次删除。
 
 ## 未发布：修正 E2E 的开赛前登录断言、dsh 工作目录属主与 adversarial 夹具泄漏

@@ -47,7 +47,7 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
     assert len(initial) == 9
     evidence.passed("deployment_import_three_teams")
     with sample_host_pressure(stack.stack.artifact_dir / "host-pressure.log"), \
-            detection_stack(admin, endpoints, flow.campaign_id, stack.stack.artifact_dir / "detection") as (detection, compose, service_tokens):
+            detection_stack(admin, endpoints, flow.campaign_id, stack.stack.artifact_dir / "detection", stack.stack._compose) as (detection, compose, service_tokens):
         assert_service_boundaries(endpoints.web, flow.campaign_id, initial[0]["assignment_id"], service_tokens)
         evidence.passed("service_credential_boundaries")
         expected = {(row["assignment_id"], row["generation"]) for row in initial}
@@ -249,7 +249,7 @@ def test_multihost_detection_complete_competition(platform, tmp_path, request):
         assert admin.get(f"/v1/scoreboard/snapshot?campaign_id={flow.campaign_id}")["standings"] == a_board["standings"]
         evidence.passed("a_awards_and_async_b_scoring")
         before_restart = {identity: {row["id"] for row in alerts_for(detection, flow.campaign_id, *identity)} for identity in expected}
-        compose("restart", "detection")
+        compose("restart", "detector")
         def restarted():
             try:
                 return detection.get("/healthz")

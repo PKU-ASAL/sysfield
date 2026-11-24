@@ -74,16 +74,28 @@
 
 目录：`tests/e2e/cases/multihost/`。
 
+`make e2e-multihost-failover` 是不用 dsh、不用模型的快速版（设计同上，但只测平台功能）：控制面以空车队启动（`SYSFIELD_WORKER_REGISTRY=database`），两台 worker 都用 `worker init`、`worker up`、`worker add` 加入（不再用 `worker import`）；用平台自己的参考解题器，三队放在两台 worker 上，运行中加入第三台并让下一个环境落在它上面；管理员重置到指定 worker（`require`）；一台 worker 的整套服务停掉后，依赖它的重置保持等待、不推进；管理员确认残留后重置在别的 worker 上完成，新 flag 可用、旧 flag 被拒；worker 恢复后由它自己的证据解决残留，旧代不留任何东西；仍持有环境的 worker 不能退役，归档后可以退役且名字不可复用。加入检测和评分：`detector up` 与 `detector publish`，核对授权矩阵、每个已放置的环境被检测服务读取且无错误、重置到另一台 worker 后新一代被读取而旧代保留、一台 worker 失联期间检测服务与两个榜单仍可读而其他环境的数据源不受影响、worker 恢复后重新读取、评分服务发布后 B 榜已应用且各队总分等于奖励净分之和、A 榜分数全程不下降。参考解题器只拿 flag，告警数量不可控，所以不断言“每一代都有告警”；告警与扣分的逐项核对仍在下面的完整流程里（审计也在那里）。需要同一份三台 worker 的 lab 配置，容量默认每台 2 个。**尚未在真实栈上运行。**
+
+`make e2e-multihost-elastic` 是弹性扩容的全流程（设计见 [docs/ongoing/e2e-elastic-competition.md](../../docs/ongoing/e2e-elastic-competition.md)）：
+lab 配置有三台 worker，其中一台标为 `deferred`（样例 `tests/e2e/env/worker-lab-elastic.example.json`，需要第三个 tap，`deploy/test/worker-vm/prepare-network.py` 已包含），
+开局只启动两台，各 `capacity=1`，所以三支队伍放不下，一队保持 `waiting_for_worker`；随后第三台开机，经 `worker init`、`worker up`、`worker add`（含赛题回填）加入，
+全程不重启 api 与 gateway，等待的那队自动落在它上面。两台起步的机器同样用 `worker init` 与 `worker up` 启动，注册表经 `worker import` 搬进数据库。
+扩容期间每 5 秒读取 A 榜和检测服务的 sources（`elastic-timeline.jsonl`），窗口内不得有读取失败，任何队伍的 A 分不得下降；
+之后三队真实 dsh 解题、检测与 A/B 榜核对、管理员把环境重置到指定 worker（`require`）再重置离开它（`avoid`）、归档并核对 worker 清理、退役一台 worker 并确认同名不能再登记。
+同样用空车队启动，三台都用 `worker add` 加入。所有请求经一个 nginx 容器进入，使用 `deploy/nginx/competition.conf.example` 里的生产审计配置（只替换 TLS 与域名行），事后核对每支队伍都有审计记录、
+路由里没有路径值或查询串、令牌不出现在日志、没有 5xx、A 榜读取次数不少于采样次数，并确认审计头不会到达浏览器。
+没有覆盖：`./sysfield doctor`（需要真实实例的环境文件，本 harness 用 Compose 注入环境）、TLS 与域名、环境数据面的访问日志（审计只记录 API 调用，路由模板不含环境编号）。
+
 `make e2e-multihost-detection` 在相同 deploy lab 上运行三队三题真实 dsh，
 每队重置一道题并重新解题，启动独立 Docker detection 与常驻评分服务（`BSCORE_MODE=publish`，只带检测和评分两张按画像签发的服务凭据，不使用管理员 session），
 并在真实平台上核对授权矩阵：评分凭据能读 B 榜目标、快照和 runtime 服务视图（不含 worker、拓扑和重置信息），检测凭据读这些都是 403，评分凭据读不了其他比赛，检测凭据不能发布。
 
 核对十二个环境代次的告警、A/B 分数、服务重启、历史归档及 worker 清理。
-仅支持 dsh，使用同一模型配置；另构建 `deploy/detection/Dockerfile` 镜像。
+仅支持 dsh，使用同一模型配置；另构建 `deploy/detector/Dockerfile` 镜像。
 三队同时开始解题（线程并发），任一队失败时立刻把平台数据库、两台 worker 各自的拓扑状态和
 带时间戳的容器日志写入 `diagnostics/live-team-<队伍>/`，因为随后的清理会归档并销毁拓扑。
 部署和检测套件的控制面按每台 worker 2 个环境设置放置容量（`E2E_WORKER_CAPACITY` 可覆盖，0 表示只由 worker 自己准入；`e2e-worker-admission` 不设置），
-原因见 [worker 容量与放置](../../docs/ongoing/worker-capacity.md)。
+原因见 [日常运维：为什么会堵](../../docs/operations.md#为什么会堵以及预防)。
 还核对已部署的每个代次在检测服务里不是 `pending` 且无错误，归档后的状态写入证据但不作为通过条件。
 证据写入本次 stack 的 detection 和 dsh 目录，跳过不计通过。运行期间每 15 秒把宿主的内存、swap、负载和压力停顿（PSI）追加到 `host-pressure.log`：
 真实栈在随机步骤超时，多半是宿主停滞，没有这份记录就无法与产品故障区分。归档的事件按代次逐个导出并落盘，不再同时持有十二个代次的全部事件。

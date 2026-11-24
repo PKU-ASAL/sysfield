@@ -22,6 +22,7 @@ type AssignmentRepository struct {
 	rebuildBudget    int
 	flagKey          []byte
 	subnetExclusions func(context.Context) ([]int, error)
+	subnetInventory  SubnetInventory
 }
 
 // NewAssignmentRepository builds an assignment repository over an already-connected pool. rebuildBudget is

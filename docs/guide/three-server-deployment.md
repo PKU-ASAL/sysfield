@@ -90,6 +90,12 @@ worker-02 复制同一份结构，改 `COMPOSE_PROJECT_NAME`、`SYSBOX_AGENT_ID`
 在 worker 的解压目录执行：
 
 ```sh
+./sysfield worker up --env-file worker.env
+```
+
+它按顺序做：只读检查（有冲突就在写任何东西前停下）、`prepare`、启动 `sysbox-postgres` 与 `sysbox-api`、`enroll`、再检查、启动其余服务。每步幂等，失败后修好再运行即可。等价的手动步骤（排障时可逐步执行）：
+
+```sh
 ./sysfield sysbox check --env-file worker.env     # 只读，先看冲突
 ./sysfield sysbox prepare --env-file worker.env
 python3 scripts/compose.py --env-file worker.env -- up -d sysbox-postgres sysbox-api
@@ -125,10 +131,8 @@ SYSFIELD_MASTER_KEY=<私有的 HMAC 主密钥>
 SYSFIELD_GATEWAY_HOST_ADDR=<控制面管理地址>
 SYSFIELD_GATEWAY_HOST_PORT=39882
 
-SYSFIELD_SYSBOX_WORKERS_JSON={"worker-01":{"url":"http://<worker-01 管理地址>:39876","token":"<worker-01 SYSBOX_API_TOKEN>"},"worker-02":{"url":"http://<worker-02 管理地址>:39876","token":"<worker-02 SYSBOX_API_TOKEN>"}}
-SYSFIELD_GATEWAYS_JSON={"worker-01":{"id":"gateway-worker-01","url":"http://<worker-01 管理地址>:39881","control_token":"<worker-01 SYSFIELD_WG_CONTROL_TOKEN>"},"worker-02":{"id":"gateway-worker-02","url":"http://<worker-02 管理地址>:39881","control_token":"<worker-02 SYSFIELD_WG_CONTROL_TOKEN>"}}
-SYSFIELD_SUBNET_INVENTORY_URLS=["http://<worker-01 管理地址>:39892/network-subnets","http://<worker-02 管理地址>:39892/network-subnets"]
-SYSFIELD_OBSERVATION_WORKERS_JSON={"worker-01":{"url":"http://<worker-01 管理地址>:39883","token":"<worker-01 OBSERVATION_LINK_TOKEN>"},"worker-02":{"url":"http://<worker-02 管理地址>:39883","token":"<worker-02 OBSERVATION_LINK_TOKEN>"}}
+# 新部署：registry 在数据库里，控制面先以“没有 worker”的状态启动，worker 之后用 `./sysfield worker add` 逐台加入
+SYSFIELD_WORKER_REGISTRY=database
 ```
 
 `PROFILES=` 表示纯控制面：不启动本机 Sysbox、`access`，也不启动本机 Tetragon 和 `observation-consumer`。`gateway`、`loki`、`grafana` 不受 profile 控制，仍会启动；worker 的观测由各 worker 的 `observe` 服务经 `gateway` 写入口进入在线视图。因此控制面不需要 `SYSFIELD_TETRAGON_IMAGE` 或观测盘，这些只在 worker 上。如果控制面自己也要承载环境，改成 `PROFILES=access observe`，并把本机 Sysbox 也写成第三个 worker；本指南不采用这种形态。`SYSFIELD_OBSERVATION_EXPECTED` 由实例解析器按 profile 推导，不要手工设置。
@@ -143,33 +147,40 @@ make health
 
 **不要在纯控制面上执行 `make bootstrap`**：它会初始化本机的 Sysbox 身份；三机形态的控制面没有本地 Sysbox。控制面只需要 `make config-check && make up && make health`。
 
-`make health` 通过后，用 `SYSFIELD_AUTH_ORIGIN` 打开管理端并登录。首次登录应看到比赛、队伍、赛题和运行状态；如果 API 因 worker 不可达拒绝启动，先回到第 2 步修 worker，控制面配置不用改。
+`make health` 通过后，用 `SYSFIELD_AUTH_ORIGIN` 打开管理端并登录。首次登录应看到比赛、队伍、赛题和运行状态。此时还没有 worker，不会创建任何环境；队伍的环境会等到第一台 worker 加入后再放置。
 
-登记或追加 worker 后，更新 `api`/`gateway`：
-
-```sh
-make deploy SERVICE="api gateway"
-make health
-```
-
-控制面启动时会核对每个 worker 的 Sysbox 能力；任一不可达或不满足契约即拒绝启动。worker 加进来后，此前导入的赛题不会自动出现在新 worker 上，需要重新导入同一份 bundle（内容相同则 revision 不变）。
+控制面启动时不要求有 worker。worker 加入之后控制面不需要重启，见下一节。此前导入的赛题不会自动出现在新 worker 上，`worker add` 会把仍可能创建环境的赛题回填过去。
 
 ### 3.3 worker 是如何加入控制面的
 
-Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll` 只在 worker 本机完成 Sysbox 的 host/agent 身份注册，不会通知控制面；worker 也不会向控制面发现或拉取配置。加入是控制面侧的一次静态登记：
+Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll` 只在 worker 本机完成 Sysbox 的 host/agent 身份注册，不会通知控制面；worker 也不会向控制面发现或拉取配置。加入是控制面侧的一次登记，登记信息保存在数据库里（令牌加密），所有 worker 都用同一条命令，第一台和第十台没有区别：
 
-1. 从每台 worker 的私有 `worker.env` 取得它的 Sysbox API 地址与 `SYSBOX_API_TOKEN`、接入网关控制地址与 `SYSFIELD_WG_CONTROL_TOKEN`、子网库存地址，以及观测只读地址与 `SYSFIELD_OBSERVATION_LINK_TOKEN`。
-2. 在控制面 `.env` 写入 `SYSFIELD_SYSBOX_WORKERS_JSON`、`SYSFIELD_GATEWAYS_JSON`、`SYSFIELD_SUBNET_INVENTORY_URLS` 和 `SYSFIELD_OBSERVATION_WORKERS_JSON`。三个按名字索引的清单使用同一个 worker 名作键；这个名字必须等于该 worker 的 `SYSBOX_AGENT_ID`，因为 Sysbox 的 placement 响应以 agent ID 返回它，控制面按名字路由。子网库存是地址数组，不按名字索引。
-3. 更新并检查：
+1. **在 worker 上**生成秘密、`worker.env` 和 join 文件（只生成，不启动任何东西）：
+
    ```sh
-    make deploy SERVICE="api gateway"
-    make health
+   ./sysfield worker init worker-01 --advertise <worker-01 管理地址> --endpoint <参赛者可达的 worker-01 地址> \
+     --sysbox-image <SYSBOX_IMAGE> --image <SYSFIELD_IMAGE> \
+     --tetragon-image <观测源镜像> --obs-volume-id <观测盘卷标识> --control-url http://<控制面管理地址>:39882
    ```
 
-    API 启动时逐个调用每个 worker 的 `/v1/capabilities`；任一台不可达或能力不满足，控制面拒绝启动，不会猜测或跳过。
-4. 追加 worker 时重复以上步骤，并重新导入赛题；新 worker 没有此前的 revision。
+   名字必须等于该 worker 的 `SYSBOX_AGENT_ID`。命令写出 `worker.env` 和 `worker.join.json`（都是 0600，join 文件里有令牌，不会被打印）。重复运行会保留已有的秘密，只重写 join 文件。然后按 2.3 用 `./sysfield worker up` 启动这台 worker。
+2. 把 `worker.join.json` 交给控制面主机，**不要贴进对话、工单或仓库**。可以用 `scp`，也可以不落盘直接用管道：
+   `ssh <worker> cat worker.join.json | ./sysfield worker add --from - --admin <管理员>`。
+3. **在控制面上**加入（`--admin` 是已批准的管理员，改动记在其名下；管理员要先登录过一次管理端）：
 
-`SYSFIELD_SYSBOX_WORKERS_JSON` 的条目是 `{name: {url, token, capacity?, cordoned?}}`；url 必须是纯 http(s) 源地址，不能带路径、查询或用户信息，token 不能含空白。`SYSFIELD_OBSERVATION_WORKERS_JSON` 的每台 worker 需要独立的 url 和至少 32 字符的链路令牌，不能复用。控制面不保存 worker 的 Sysbox 数据库、签名密钥或接入私钥；从清单删除一个仍有环境的 worker 不会清理那台机器上的资源，应先设 `cordoned` 并排空。
+   ```sh
+   ./sysfield worker add --from worker.join.json --admin <管理员>
+   ```
+
+   命令先从控制面主机探测这台 worker：它的 Sysbox 是否以这个名字应答、接入网关、观测读端和子网库存是否可达。**探测不通过就不登记**。通过后登记为 `pending`（不放环境、不被读取），把仍可能创建环境的赛题 revision 回填到这台 worker 并逐项核对摘要，全部到位才激活为 `active`。可重复运行：已经是 `pending` 的会接着做。
+4. 命令**不会重启任何服务**：运行中的 `api` 与 `gateway` 每 5 秒比较一次登记的版本，看到变化就自己更新。**激活后几秒内**才会开始向这台 worker 放置；等待放置的环境会自动落到它上面，不用再动。
+5. 验证：`./sysfield worker list`（不显示令牌）看到它是 `active`，`./sysfield doctor` 全绿。
+
+其他命令：`worker cordon NAME` / `uncordon NAME` 停止或恢复向它放置新环境；`worker capacity NAME N` 设置环境数上限（0 表示只由 worker 自己准入）；`worker retire NAME --admin … --reason …` 永久退役（须先 cordon 并等环境释放，同名不能再用）。这些改动同样对运行中的服务即时生效。
+
+#### 旧实例：从环境变量迁移
+
+早先部署的实例用四个环境变量（`SYSFIELD_SYSBOX_WORKERS_JSON`、`SYSFIELD_GATEWAYS_JSON`、`SYSFIELD_SUBNET_INVENTORY_URLS`、`SYSFIELD_OBSERVATION_WORKERS_JSON`）登记 worker。这类实例不设 `SYSFIELD_WORKER_REGISTRY`，用 `./sysfield worker import --admin <管理员>` 一次性把它们搬进数据库，然后重建一次 `api` 与 `gateway`、删掉那四个变量，此后与新部署相同。`import` 只是迁移工具，新部署不需要它。
 
 ### 3.4 启用观测服务
 
@@ -253,7 +264,28 @@ export SYSFIELD_COOKIE_FILE=/root/sysfield-admin.cookies   # 受保护，不提�
 
 - 队伍用一次性邀请激活，换取长期 token；下载接入包时控制面按放置记录选择对应 worker 的接入网关。
 - 蓝队按 Match 的 observation 授权读取/导出；观测前端和导出都必须绑定当前 assignment generation。
-- B 榜启用与发布方配置在管理端完成。检测服务的评分器使用绑定 `campaign_id` 的 `scoring:adjustment:write` 服务凭据发布；平台也支持再绑定 `team_id` 的凭据，但评分器目前不使用，见[进行中任务](../ongoing/detection.md#后续方向评分发布的权限收敛)。凭据用平台服务凭据接口签发，评分器的部署见[检测 Docker 部署](../../deploy/detection/README.md)。
+- B 榜启用与发布方配置在管理端完成，检测与评分的部署见下一节。
+
+### 6.1 检测与评分（每场比赛一套，部署在控制节点）
+
+检测服务（detection）和评分服务（scorer）绑定一场比赛，独立于主 compose 项目运行，各自只拿自己的密钥。完整变量、密钥文件和固定值见[检测 Docker 部署](../../deploy/detector/README.md)，行为与限制见[检测指南](../detection.md)。
+
+在控制节点用一条命令完成（变量含义和手工等价做法见[检测 Docker 部署](../../deploy/detector/README.md)）：
+
+1. **预览启动**：
+
+   ```sh
+   ./sysfield detector up <比赛 ID> --admin <已批准管理员的邮箱或用户 ID> --dry-run   # 先看它要做什么
+   ./sysfield detector up <比赛 ID> --admin <管理员> --image sysfield-detector:<tag> \
+     --platform-url http://<控制面地址>:<端口> --gateway-url http://<控制面地址>:<端口>
+   ```
+
+   命令用一次性容器签发 `detector` 与 `scorer` 两张凭据，令牌直接写进密钥文件；你不需要在管理页签发，也不会接触令牌。身份由命令固定，不会再出现把说明文字填进身份栏的问题。
+2. **配置 B 榜发布方**（管理端，需要管理员会话）：比赛成绩页把 `publisher` 设为 `scorer`，`accept_until` 不早于比赛关闭。配置可再次修改，但不能删除。
+3. **核对预览**：`./sysfield detector status <比赛 ID>` 显示评分报告摘要；报告中每个目标状态是 `preview`、没有错误，此时平台上没有任何扣分指令。
+4. **发布**：确认无误后 `./sysfield detector publish <比赛 ID> --confirm <比赛 ID>`。命令只在报告新鲜、没有错误、有目标时才会切换。发布可纠正：用更高版本重发，可降为 0。
+
+注意：主密钥 `SYSFIELD_MASTER_KEY` 也派生 gateway 的游标签名密钥，比赛期间不要轮换（见[部署与配置](../deployment.md)）。
 
 ## 7. 日常运维与下线
 
@@ -286,6 +318,7 @@ make health
 ## 9. 部署完成检查表
 
 - [ ] 三台机器时间同步，管理网络和参赛者网络按预期隔离。
+- [ ] 在控制面运行 `./sysfield doctor`，没有 `FAIL`，每个 `warn` 都有人确认过（含未设置 `capacity` 的 worker）。
 - [ ] 两台 worker 的 Sysbox `check`/`prepare`/`enroll` 完成，API 健康。
 - [ ] 控制面 `make config-check && make up && make health` 通过，管理端可登录。
 - [ ] 三个按名字索引的 worker 清单（Sysbox、gateway、观测）键一致且等于各自 `SYSBOX_AGENT_ID`；子网库存地址齐全且可达。
@@ -294,7 +327,7 @@ make health
 - [ ] 赛题已导入，控制面能看到 revision；新 worker 已重新导入。
 - [ ] 建赛、commit、open 完成，至少一个 Assignment 达到 ready。
 - [ ] 队伍邀请、接入包、WireGuard 连通和 flag 提交通过。
-- [ ] 蓝队能从环境所在 worker 的归档查询/导出，B 榜目标和扣分链路按需验证。
+- [ ] 蓝队能从环境所在 worker 的归档查询/导出；启用检测与评分时，两张服务凭据身份为 `detector` 与 `scorer`，B 榜 `publisher` 为 `scorer`，预览报告无错误后再发布。
 - [ ] 归档/清理演练完成，worker 没有残留环境。
 
 更细的宿主准备、升级和故障处理见[部署与配置](../deployment.md)、[多宿主运行](../distributed-runtime.md)、[日常运维](../operations.md)和[测试与验收](../testing.md)。

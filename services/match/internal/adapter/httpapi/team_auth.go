@@ -58,6 +58,7 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setAuthCookie(w, sessionCookie, session, max(0, int(time.Until(joined.ExpiresAt).Seconds())))
+	setAuditIdentity(w.Header(), "team", joined.CampaignID, joined.TeamID, "")
 	writeJSON(w, 200, map[string]string{"campaign_id": joined.CampaignID, "team_id": joined.TeamID})
 }
 

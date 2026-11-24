@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"os"
 	"path/filepath"
 	"sync"
@@ -52,7 +53,7 @@ func TestAdminPauseResumeAndArchivePreserveScope(t *testing.T) {
 	require.False(t, a.Assignment.Active)
 	_, err = s.ActivateAssignment(ctx, f.CampaignID, f.TeamID, f.AssignmentID)
 	require.ErrorIs(t, err, activate.ErrUnavailable)
-	_, err = s.Admit(ctx, f.AssignmentID, "reset-paused", "must fail", admin)
+	_, err = s.Admit(ctx, f.AssignmentID, "reset-paused", "must fail", admin, reset.Placement{})
 	require.Error(t, err)
 	_, err = s.ControlEnvironment(ctx, controlRequest(t, s, f.AssignmentID, "resume"), admin)
 	require.Error(t, err, "teardown barrier")
@@ -101,7 +102,7 @@ func TestAdminControlsFenceResetStaleVersionAndDemotedAdmin(t *testing.T) {
 	stale.Version++
 	_, err := s.ControlEnvironment(ctx, stale, admin)
 	require.Error(t, err)
-	_, err = s.Admit(ctx, f.AssignmentID, "reset", "reason", red)
+	_, err = s.Admit(ctx, f.AssignmentID, "reset", "reason", red, reset.Placement{})
 	require.NoError(t, err)
 	_, err = s.ControlEnvironment(ctx, controlRequest(t, s, f.AssignmentID, "archive"), admin)
 	require.Error(t, err)
@@ -247,7 +248,7 @@ func TestAdminResumePreservesRunningResetReservation(t *testing.T) {
 	_, err := pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active,admin_paused) VALUES($1,$2,$3,$4,$5,'digest',now(),false,true)`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
 	require.NoError(t, err)
 	seedMatch(t, ctx, pool, second, f.CampaignID, f.TeamID)
-	request, err := s.Admit(ctx, f.AssignmentID, "reserved-slot", "test reset", red)
+	request, err := s.Admit(ctx, f.AssignmentID, "reserved-slot", "test reset", red, reset.Placement{})
 	require.NoError(t, err)
 	require.NoError(t, s.AdvanceRequest(ctx, request.ID, time.Now().Add(time.Minute)))
 	resetting, err := s.GetAssignment(ctx, f.AssignmentID)

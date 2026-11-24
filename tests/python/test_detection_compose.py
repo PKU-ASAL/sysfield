@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-COMPOSE = Path(__file__).resolve().parents[2] / "deploy" / "detection" / "compose.yaml"
+COMPOSE = Path(__file__).resolve().parents[2] / "deploy" / "detector" / "compose.yaml"
 ALLOWED = {
-    "detection": {"detection-platform-token", "detection-api-token", "detection-cursor-key"},
-    "scorer": {"scorer-platform-token", "detection-api-token"},
+    "detector": {"detector-platform-token", "detector-api-token", "detector-cursor-key"},
+    "scorer": {"scorer-platform-token", "detector-api-token"},
 }
-ENV = {"DETECTION_CAMPAIGN": "c", "DETECTION_PLATFORM_URL": "http://p", "DETECTION_SECRET_DIR": "/secrets"}
+ENV = {"DETECTOR_CAMPAIGN": "c", "DETECTOR_PLATFORM_URL": "http://p", "DETECTOR_SECRET_DIR": "/secrets"}
 
 
 def rendered():

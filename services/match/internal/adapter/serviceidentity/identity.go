@@ -82,7 +82,7 @@ func (v Verifier) Authenticate(_ context.Context, raw string) (identity.Principa
 			return identity.Principal{}, errors.New("internal service identity unavailable")
 		}
 		if subtle.ConstantTimeCompare([]byte(token), []byte(raw)) == 1 {
-			scopes := []string{"scenario:read"}
+			scopes := []string{"scenario:read", "sla:targets:read"}
 			if subject == "observations" {
 				scopes = []string{"observations:write"}
 			}

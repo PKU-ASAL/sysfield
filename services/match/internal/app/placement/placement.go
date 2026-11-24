@@ -16,9 +16,10 @@ type Registry interface {
 // Store keeps one immutable placement per topology. Place returns the worker
 // already on record, or records the one choose returns; it serialises
 // concurrent placements and hands choose the live environment count per
-// worker and the worker of the assignment's most recent earlier placement.
+// worker, the worker of the assignment's most recent earlier placement and the
+// administrator's hint recorded with this topology's generation, if any.
 type Store interface {
-	Place(ctx context.Context, assignmentID, topology string, choose func(load map[string]int, previous string) (string, error)) (string, error)
+	Place(ctx context.Context, assignmentID, topology string, choose func(load map[string]int, previous string, hint core.Hint) (string, error)) (string, error)
 }
 
 type UseCase struct {
@@ -36,7 +37,7 @@ func (u *UseCase) Place(ctx context.Context, assignmentID, topology string) (str
 	}
 	// Probe before entering the store, which holds a lock while it chooses.
 	workers := u.registry.Workers(ctx)
-	return u.store.Place(ctx, assignmentID, topology, func(load map[string]int, previous string) (string, error) {
-		return core.Choose(workers, load, previous)
+	return u.store.Place(ctx, assignmentID, topology, func(load map[string]int, previous string, hint core.Hint) (string, error) {
+		return core.Choose(workers, load, previous, hint)
 	})
 }

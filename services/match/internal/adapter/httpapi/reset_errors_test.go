@@ -75,3 +75,24 @@ func TestResetResponseKeepsPublicFailuresAndHidesStoredDiagnostics(t *testing.T)
 		}
 	}
 }
+
+func TestPlacementErrorsAreForbiddenForTeamsAndBadRequestsForNamesOrModes(t *testing.T) {
+	for err, want := range map[error]int{reset.ErrPlacementForbidden: 403, reset.ErrPlacementInvalid: 400} {
+		w := httptest.NewRecorder()
+		resetError(w, err)
+		if w.Code != want {
+			t.Errorf("%v: got %d want %d", err, w.Code, want)
+		}
+	}
+}
+
+func TestResidueRejectionsAreConflictsWithTheirOwnCodes(t *testing.T) {
+	for _, err := range []*reset.Rejection{reset.ErrResidueNotNeeded, reset.ErrResidueWrongWorker, reset.ErrResidueNoWaitingReset, reset.ErrWorkerAnswering} {
+		w := httptest.NewRecorder()
+		resetError(w, err)
+		var body map[string]string
+		if e := json.Unmarshal(w.Body.Bytes(), &body); e != nil || w.Code != 409 || body["code"] != err.Code() || body["code"] == "" {
+			t.Errorf("%v: %d %s", err, w.Code, w.Body.String())
+		}
+	}
+}

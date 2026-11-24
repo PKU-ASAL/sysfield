@@ -7,6 +7,7 @@ stack with a complete Sysbox. Setup follows the documented operator procedure
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import secrets
@@ -100,8 +101,18 @@ def worker_environment(worker: LabWorker, lab: LabConfig, secret: WorkerSecrets,
     return "".join(f"{key}={value}\n" for key, value in values.items())
 
 
+def registration_by_cli() -> bool:
+    """Register workers through `sysfield worker init` and the registry module instead of the harness's own secrets."""
+    return os.environ.get("E2E_WORKER_REGISTRATION") == "cli"
+
+
 class MultiHostStack:
+    # Subclasses opt in: register through `worker init` and start each host with `worker up`.
+    register_by_cli = False
+    use_worker_up = False
+
     def __init__(self, lab: WorkerLab, artifact_dir: Path, *, web_host_addr: str = "127.0.0.1", worker_capacity: int = 0):
+        self._worker_capacity = worker_capacity
         for name in ("SYSBOX_IMAGE", "E2E_OBSERVATION_SOURCE_IMAGE"):
             if not os.environ.get(name):
                 raise ValueError(f"multi-host E2E requires an explicit {name}")
@@ -114,7 +125,7 @@ class MultiHostStack:
         self.web_image = f"{self.stack.project}-web:e2e"
         self._workers = {worker.name: WorkerSecrets.generate() for worker in lab.config.workers}
         self.stack.extra_environment = control_environment(
-            lab.config, self._workers, backend_image=self.backend_image, web_image=self.web_image,
+            dataclasses.replace(lab.config, workers=lab.workers), self._workers, backend_image=self.backend_image, web_image=self.web_image,
             web_host_addr=web_host_addr, worker_capacity=worker_capacity)
 
     # ── lifecycle ───────────────────────────────────────
@@ -122,28 +133,73 @@ class MultiHostStack:
     def start(self) -> Endpoints:
         (self.stack.artifact_dir / "state").mkdir(parents=True, mode=0o700)
         self.stack._compose("build", "api", "web", "mock-uaaa")
-        bundle = worker_bundle.build()
         # Workers first: the control plane refuses to start until every registered Sysbox answers.
-        for worker in self.lab.config.workers:
-            guest = self.lab.guests[worker.name]
-            guest.run(f"sudo mkdir -p {GUEST_HOME} && sudo chown worker: {GUEST_HOME} && tar -xzf - -C {GUEST_HOME}", input=bundle)
-            for image in (self.sysbox_image, SYSBOX_DATABASE_IMAGE, self.backend_image, self.tetragon_image,
-                          *self.lab.config.preload_images):
-                guest.load_image(image)
+        for worker in self.lab.workers:
+            self.bring_up_worker(worker)
+        self.wait_agents_online()
+        if self.register_by_cli or registration_by_cli():
+            self._register_workers_by_cli()
+        self.stack._compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "240")
+        return self.stack.endpoints()
+
+    def bring_up_worker(self, worker) -> None:
+        """Install and start one worker host: bundle, images, its environment, then Sysbox and the worker stack."""
+        guest = self.lab.guests[worker.name]
+        if getattr(self, "_bundle", None) is None:
+            self._bundle = worker_bundle.build()
+        guest.run(f"sudo mkdir -p {GUEST_HOME} && sudo chown worker: {GUEST_HOME} && tar -xzf - -C {GUEST_HOME}", input=self._bundle)
+        for image in (self.sysbox_image, SYSBOX_DATABASE_IMAGE, self.backend_image, self.tetragon_image,
+                      *self.lab.config.preload_images):
+            guest.load_image(image)
+        if self.register_by_cli or registration_by_cli():
+            self._init_worker_by_cli(worker, guest)
+        else:
             guest.write(GUEST_ENV, worker_environment(
                 worker, self.lab.config, self._workers[worker.name], sysbox_image=self.sysbox_image,
                 backend_image=self.backend_image, tetragon_image=self.tetragon_image,
                 observation_volume_id=self.lab.guest_record(worker.name)["observation_volume_id"],
                 gateway_port=self.stack.ports["gateway"]).encode())
-            # The single-host procedure, unchanged: nothing is exchanged with another host.
-            compose = f"cd {GUEST_HOME} && python3 scripts/compose.py --env-file {GUEST_ENV} -- up -d --pull never --wait --wait-timeout 180"
-            guest.run(f"cd {GUEST_HOME} && ./sysfield sysbox prepare --env-file {GUEST_ENV}")
-            guest.run(f"{compose} sysbox-postgres sysbox-api", timeout=400)
-            guest.run(f"cd {GUEST_HOME} && ./sysfield sysbox enroll --env-file {GUEST_ENV}")
-            guest.run(compose, timeout=400)
-        self.wait_agents_online()
-        self.stack._compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "240")
-        return self.stack.endpoints()
+        if self.use_worker_up:
+            # The simplified operator procedure: one command on the host.
+            guest.run(f"cd {GUEST_HOME} && ./sysfield worker up --env-file {GUEST_ENV} --project sysfield-worker --no-pull",
+                      timeout=900)
+            return
+        # The single-host procedure, unchanged: nothing is exchanged with another host.
+        compose = f"cd {GUEST_HOME} && python3 scripts/compose.py --env-file {GUEST_ENV} -- up -d --pull never --wait --wait-timeout 180"
+        guest.run(f"cd {GUEST_HOME} && ./sysfield sysbox prepare --env-file {GUEST_ENV}")
+        guest.run(f"{compose} sysbox-postgres sysbox-api", timeout=400)
+        guest.run(f"cd {GUEST_HOME} && ./sysfield sysbox enroll --env-file {GUEST_ENV}")
+        guest.run(compose, timeout=400)
+
+    # ── registration through the operator commands (E2E_WORKER_REGISTRATION=cli) ──
+    # `sysfield worker init` runs on each guest; its join file is the only thing carried to the control plane,
+    # where `worker_registry` (the logic behind `sysfield worker add`) renders the four variables. Written to
+    # replace the harness's private knowledge of every secret; it has not been run against a real lab yet.
+
+    def _init_worker_by_cli(self, worker, guest) -> None:
+        join = f"{GUEST_HOME}/worker.join.json"
+        guest.run(f"cd {GUEST_HOME} && rm -f {GUEST_ENV} {join} && ./sysfield worker init {worker.name} "
+                  f"--advertise {worker.address} --sysbox-image {self.sysbox_image} --image {self.backend_image} "
+                  f"--tetragon-image {self.tetragon_image} "
+                  f"--obs-volume-id {self.lab.guest_record(worker.name)['observation_volume_id']} "
+                  f"--control-url http://{self.lab.config.bridge_address}:{self.stack.ports['gateway']} "
+                  f"--data-dir {GUEST_DATA} --project sysfield-worker --env-out {GUEST_ENV} --join-out {join}")
+        record = json.loads(guest.run(f"cat {join}").stdout)
+        self._joins = getattr(self, "_joins", {})
+        self._joins[worker.name] = record
+        # The harness's own Sysbox calls (self.sysbox) use the token the worker generated.
+        old = self._workers[worker.name]
+        self._workers[worker.name] = WorkerSecrets(old.control_token, old.private_key, old.link_token,
+                                                    record["sysbox"]["token"], old.sysbox_db_password)
+
+    def _register_workers_by_cli(self) -> None:
+        import worker_registry
+        registry = worker_registry.empty()
+        for name in sorted(self._joins):
+            worker_registry.add(registry, dict(self._joins[name]))
+            if self._worker_capacity:
+                worker_registry.set_capacity(registry, name, self._worker_capacity)
+        self.stack.extra_environment = {**self.stack.extra_environment, **worker_registry.render(registry)}
 
     def stop(self) -> None:
         if os.environ.get("E2E_KEEP_STACK") == "1":
@@ -185,7 +241,7 @@ class MultiHostStack:
             self.stack._capture_sql(target / "platform-postgres.sql", "postgres", "sysfield", PLATFORM_DIAGNOSTIC_SQL)
         except Exception as error:  # noqa: BLE001 - see docstring
             (target / "platform-postgres.error").write_text(str(error), encoding="utf-8")
-        for worker in self.lab.config.workers:
+        for worker in self.lab.workers:
             lines: list[str] = []
             try:
                 for name in self.topologies(worker.name, f"cf-{campaign_id}-"):
@@ -210,7 +266,7 @@ class MultiHostStack:
     # ── each worker's own Sysbox, on the management address ────────────
 
     def sysbox(self, worker: str, path: str):
-        address = next(w.address for w in self.lab.config.workers if w.name == worker)
+        address = next(w.address for w in self.lab.workers if w.name == worker)
         request = urllib.request.Request(
             f"http://{address}:{SYSBOX_PORT}{path}", headers={"Authorization": "Bearer " + self._workers[worker].sysbox_token})
         with urllib.request.urlopen(request, timeout=10) as response:
@@ -229,14 +285,14 @@ class MultiHostStack:
 
     def placement(self, topology: str) -> str:
         """The worker whose Sysbox holds the topology, as the workers themselves report it."""
-        holders = [w.name for w in self.lab.config.workers if topology in self.topologies(w.name, topology)]
+        holders = [w.name for w in self.lab.workers if topology in self.topologies(w.name, topology)]
         assert len(holders) == 1, f"{topology} is held by {holders}"
         return holders[0]
 
     def cleanup_assertions(self) -> CleanupAssertions:
         """The post-archive invariants, with topologies and containers counted on every worker."""
         def topologies(campaign_id: str) -> list[str]:
-            return [f"{w.name}:{name}" for w in self.lab.config.workers for name in self.topologies(w.name, f"cf-{campaign_id}-")]
+            return [f"{w.name}:{name}" for w in self.lab.workers for name in self.topologies(w.name, f"cf-{campaign_id}-")]
 
         def containers(campaign_id: str) -> list[str]:
             prefix = f"cf-{campaign_id}-"
@@ -253,7 +309,7 @@ class MultiHostStack:
         deadline = time.monotonic() + timeout
         while True:
             pending = []
-            for worker in self.lab.config.workers:
+            for worker in self.lab.workers:
                 try:
                     if self.agent(worker.name).get("status") != "online":
                         pending.append(worker.name)

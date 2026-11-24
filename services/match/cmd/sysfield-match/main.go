@@ -17,6 +17,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
 	scenariorelease "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scenariorelease"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/workerregistry"
 	"log"
 	"net/http"
 	"os"
@@ -77,11 +78,21 @@ type config struct {
 func main() {
 	configenv.MustUseCurrent()
 	if len(os.Args) > 1 {
-		if len(os.Args) != 2 || os.Args[1] != "local-admin-reset" {
-			fmt.Fprintln(os.Stderr, "usage: sysfield-match [local-admin-reset]")
+		var err error
+		switch {
+		case len(os.Args) == 2 && os.Args[1] == "local-admin-reset":
+			err = runLocalAdminReset()
+		case os.Args[1] == "issue-service-credential":
+			err = runIssueServiceCredential(os.Args[2:])
+		case os.Args[1] == "worker-registry":
+			err = runWorkerRegistry(os.Args[2:])
+		case os.Args[1] == "service-credential-status":
+			err = runServiceCredentialStatus(os.Args[2:])
+		default:
+			fmt.Fprintln(os.Stderr, "usage: sysfield-match [local-admin-reset | issue-service-credential ... | service-credential-status ... | worker-registry ...]")
 			os.Exit(2)
 		}
-		if err := runLocalAdminReset(); err != nil {
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "sysfield-match:", err)
 			os.Exit(1)
 		}
@@ -98,18 +109,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil && os.Getenv("SYSFIELD_GATEWAYS_JSON") == "" {
+	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil && os.Getenv("SYSFIELD_GATEWAYS_JSON") == "" && !workerregistry.DatabaseMode(os.Getenv) {
 		return err
-	}
-	var gateways *wireguard.Registry
-	if raw := os.Getenv("SYSFIELD_GATEWAYS_JSON"); raw != "" {
-		gateways, err = wireguard.NewRegistry(raw, &http.Client{Timeout: 10 * time.Second})
-		if err != nil {
-			return err
-		}
-		if os.Getenv("SYSFIELD_VM_ENABLED") == "true" {
-			gateways.WithRequiredScope()
-		}
 	}
 	if len(cfg.masterKey) < 32 {
 		return fmt.Errorf("SYSFIELD_MASTER_KEY must be at least 32 bytes (generate with `openssl rand -hex 32`); got %d", len(cfg.masterKey))
@@ -120,45 +121,80 @@ func run() error {
 		return fmt.Errorf("SYSFIELD_RUNTIME_INPUTS_JSON: %w", err)
 	}
 
-	subnets, err := subnetinventory.New(os.Getenv("SYSFIELD_SUBNET_INVENTORY_URLS"))
-	if err != nil {
-		return fmt.Errorf("SYSFIELD_SUBNET_INVENTORY_URLS: %w", err)
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Every execution host runs its own Sysbox. The fleet sends each topology's
-	// operations to the worker this control plane recorded for it.
-	workers, err := runtimeWorkers(os.Getenv("SYSFIELD_SYSBOX_WORKERS_JSON"), cfg.sysboxURL, cfg.sysboxAPIToken)
-	if err != nil {
+	// Which workers exist comes from the database when it holds any, otherwise from the environment variables
+	// (see resolveRegistry). The database is only peeked at here, read-only and without migrating: a runtime
+	// that is not compatible must still be refused before this process changes anything in the database.
+	pool, poolErr := pgxpool.New(ctx, cfg.databaseURL)
+	if poolErr == nil {
+		defer pool.Close()
+	}
+	var workerStore *postgres.WorkerStore
+	registry := registrySettings{sysbox: os.Getenv("SYSFIELD_SYSBOX_WORKERS_JSON"), gateways: os.Getenv("SYSFIELD_GATEWAYS_JSON"), subnets: os.Getenv("SYSFIELD_SUBNET_INVENTORY_URLS")}
+	if poolErr == nil {
+		if workerStore, err = postgres.NewWorkerStore(pool, cfg.masterKey); err != nil {
+			return err
+		}
+		if registry, err = peekRegistry(ctx, workerStore, os.Getenv); err != nil {
+			return err
+		}
+	}
+	var gateways *wireguard.Registry
+	if registry.empty {
+		gateways = wireguard.EmptyRegistry(&http.Client{Timeout: 10 * time.Second})
+	} else if registry.gateways != "" {
+		gateways, err = wireguard.NewRegistry(registry.gateways, &http.Client{Timeout: 10 * time.Second})
+		if err != nil {
+			return err
+		}
+		if os.Getenv("SYSFIELD_VM_ENABLED") == "true" {
+			gateways.WithRequiredScope()
+		}
+	} else if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil {
 		return err
 	}
-	sysboxClient, err := sysbox.NewFleet(workers)
-	if err != nil {
-		return err
+	subnets := subnetinventory.NewEmpty()
+	if !registry.empty {
+		if subnets, err = subnetinventory.New(registry.subnets); err != nil {
+			return fmt.Errorf("SYSFIELD_SUBNET_INVENTORY_URLS: %w", err)
+		}
+	}
+
+	// Every execution host runs its own Sysbox. The fleet sends each topology's
+	// operations to the worker this control plane recorded for it.
+	sysboxClient := sysbox.NewEmptyFleet()
+	if !registry.empty {
+		workers, err := runtimeWorkers(registry.sysbox, cfg.sysboxURL, cfg.sysboxAPIToken)
+		if err != nil {
+			return err
+		}
+		if sysboxClient, err = sysbox.NewFleet(workers); err != nil {
+			return err
+		}
 	}
 
 	if err := verifyRuntimeAdmission(ctx, sysboxClient); err != nil {
 		return err
 	}
 
-	pool, err := pgxpool.New(ctx, cfg.databaseURL)
-	if err != nil {
-		return fmt.Errorf("open postgres pool: %w", err)
+	if poolErr != nil {
+		return fmt.Errorf("open postgres pool: %w", poolErr)
 	}
-	defer pool.Close()
-	placements := postgres.NewRuntimePlacementStore(pool)
-	sysboxClient.WithPlacements(placements)
-
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("ping postgres: %w", err)
 	}
 	if err := postgres.Migrate(ctx, pool); err != nil {
 		return err
 	}
+	placements := postgres.NewRuntimePlacementStore(pool)
+	sysboxClient.WithPlacements(placements)
+	if registry.table {
+		go newRegistryLoader(workerStore, sysboxClient, gateways, subnets, registry.epoch, sysboxClient.Names()).Run(ctx, 5*time.Second)
+	}
 
-	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnets.ExcludedIndexes)
+	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnets.ExcludedIndexes).WithSubnetInventory(subnets)
 
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
@@ -181,7 +217,21 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL)
-	resetter := reset.New(store, reset.ClockFunc(time.Now), cfg.readyTTL)
+	resetter := reset.New(store, reset.ClockFunc(time.Now), cfg.readyTTL).WithWorkers(func(context.Context) []string { return sysboxClient.Names() }).WithResidue(store, func(ctx context.Context, worker string) (string, bool) {
+		for _, w := range sysboxClient.Workers(ctx) {
+			if w.Name != worker {
+				continue
+			}
+			switch {
+			case w.Cordoned:
+				return "worker is cordoned or retired", false
+			case !w.Available:
+				return "runtime capability probe failed at " + time.Now().UTC().Format(time.RFC3339), false
+			}
+			return "worker answers as a runtime and accepts work", true
+		}
+		return "worker is not in the registry", false
+	})
 	vmEnabled := os.Getenv("SYSFIELD_VM_ENABLED") == "true"
 	var dataplane access.Dataplane = wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	if vmEnabled {
@@ -224,7 +274,8 @@ func run() error {
 		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
-		Runtime:               &httpapi.RuntimeJournal{Placements: placements, Operations: store},
+		SLATargets:            sysboxClient,
+		Runtime:               &httpapi.RuntimeJournal{Placements: placements, Operations: store, Residues: store},
 		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,

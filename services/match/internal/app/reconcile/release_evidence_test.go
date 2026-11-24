@@ -151,3 +151,49 @@ func TestRecoverPendingReleaseAfterRestartUsesExplicitEvidence(t *testing.T) {
 		})
 	}
 }
+
+// strandedJournal is a journal that also knows which generations an administrator has acknowledged as stranded.
+type strandedJournal struct {
+	*archiveOps
+	stranded map[int]bool
+}
+
+func (j strandedJournal) ResidueGenerations(context.Context, string) (map[int]bool, error) {
+	return j.stranded, nil
+}
+
+func TestAStrandedOlderGenerationNoLongerBlocksTheCurrentOneButIsStillTried(t *testing.T) {
+	a := campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", ScenarioRevisionID: "r", IntentRevision: 3, Generation: 1}
+	oldName, err := a.TopologyForGeneration(0)
+	require.NoError(t, err)
+	op := RuntimeOperation{ID: "old-release", AssignmentID: a.ID, Generation: 0, Topology: oldName, Intent: RuntimeIntentSuspend, IntentRevision: 2, OperationKey: "suspend:a:0:2", Status: RuntimeStatusPending, Version: 1}
+	run := func(stranded map[int]bool) (handled bool, journal *archiveOps, runtime *runtimeProbeRecovery, err error) {
+		journal = &archiveOps{ops: map[string]RuntimeOperation{op.ID: op}}
+		runtime = &runtimeProbeRecovery{unknown: true}
+		loop := (&Loop{observer: releaseEvidenceObserver{present: map[string]bool{oldName: true}}}).WithRuntimeOperations(strandedJournal{journal, stranded}, runtime, &cleanupRecovery{})
+		handled, _, err = loop.recoverPriorOperations(context.Background(), nil, AssignmentRecord{Assignment: a})
+		return
+	}
+	handled, _, _, err := run(nil)
+	require.True(t, handled, "without an acknowledgement the stuck release holds up the assignment, as before")
+	require.Error(t, err)
+
+	handled, journal, runtime, err := run(map[int]bool{0: true})
+	require.NoError(t, err)
+	require.False(t, handled, "the current generation is free to proceed")
+	require.NotEmpty(t, runtime.keys, "the stranded release is still attempted: the worker may be back")
+	require.NotEqual(t, RuntimeStatusSucceeded, journal.ops[op.ID].Status, "nothing is marked released because it was acknowledged")
+}
+
+func TestTheCurrentGenerationIsNeverExcusedByAnAcknowledgement(t *testing.T) {
+	a := campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", ScenarioRevisionID: "r", IntentRevision: 3, Generation: 1}
+	name, err := a.TopologyForGeneration(1)
+	require.NoError(t, err)
+	op := RuntimeOperation{ID: "current-release", AssignmentID: a.ID, Generation: 1, Topology: name, Intent: RuntimeIntentSuspend, IntentRevision: 3, OperationKey: "suspend:a:1:3", Status: RuntimeStatusPending, Version: 1}
+	journal := &archiveOps{ops: map[string]RuntimeOperation{op.ID: op}}
+	runtime := &runtimeProbeRecovery{unknown: true}
+	loop := (&Loop{observer: releaseEvidenceObserver{present: map[string]bool{name: true}}}).WithRuntimeOperations(strandedJournal{journal, map[int]bool{1: true}}, runtime, &cleanupRecovery{})
+	handled, _, err := loop.recoverPriorOperations(context.Background(), nil, AssignmentRecord{Assignment: a})
+	require.True(t, handled)
+	require.Error(t, err)
+}

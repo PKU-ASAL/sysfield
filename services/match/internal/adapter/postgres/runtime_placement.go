@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/placement"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -39,7 +40,7 @@ GROUP BY p.worker`
 // Place returns the worker on record for topology, or records the one choose
 // returns. choose receives the live load per worker and the worker of this
 // assignment's most recent earlier placement ("" when there is none).
-func (s *RuntimePlacementStore) Place(ctx context.Context, assignmentID, topology string, choose func(map[string]int, string) (string, error)) (string, error) {
+func (s *RuntimePlacementStore) Place(ctx context.Context, assignmentID, topology string, choose func(map[string]int, string, placement.Hint) (string, error)) (string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -78,7 +79,12 @@ func (s *RuntimePlacementStore) Place(ctx context.Context, assignmentID, topolog
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	worker, err = choose(load, previous)
+	var hint placement.Hint
+	err = tx.QueryRow(ctx, `SELECT COALESCE(placement_mode,''),COALESCE(placement_worker,'') FROM assignment_generations WHERE assignment_id=$1 AND topology=$2`, assignmentID, topology).Scan(&hint.Mode, &hint.Worker)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	worker, err = choose(load, previous, hint)
 	if err != nil {
 		return "", err
 	}

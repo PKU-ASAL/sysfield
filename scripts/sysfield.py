@@ -14,7 +14,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / 'scripts'))
 
 import compose
+import detector
+import doctor
 import import_scenarios
+import worker_cli
 import lib
 from instance import resolve_instance
 
@@ -164,6 +167,95 @@ def cmd_create_service(args: argparse.Namespace) -> None:
         print(token)
 
 
+def worker_up(ctx, args: argparse.Namespace, out=print) -> None:
+    """Start one worker host from its worker.env: the five manual steps of the three-server guide, in order.
+
+    Every step is idempotent (the Sysbox setup stages report "already done" and exit 0, and Compose only changes what
+    differs), so running it again after a failure resumes instead of re-registering anything. A read-only check runs
+    first and stops on conflicts before anything is written."""
+    image = _sysbox_image(ctx)
+    out(f'Sysbox 镜像：{image}')
+    _ensure_sysbox_image(image, pull=not args.no_pull)
+    out('1/5 只读检查本机 Sysbox 状态')
+    _run_sysbox_step(args, 'check')
+    out('2/5 准备签名宿主配置')
+    _run_sysbox_step(args, 'prepare')
+    out('3/5 启动 Sysbox 数据库与 API')
+    compose.preflight(ctx, services=('sysbox-postgres', 'sysbox-api'))
+    compose.run(ctx, 'up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '120', 'sysbox-postgres', 'sysbox-api')
+    out('4/5 注册并安装宿主身份（已有身份不会被覆盖）')
+    _run_sysbox_step(args, 'enroll')
+    _run_sysbox_step(args, 'check')
+    out('5/5 启动本机其余服务（接入、子网库存，以及启用时的观测）')
+    compose.run(ctx, 'up', '-d')
+    out('完成。把 worker.join.json 交给控制面，然后在控制面运行 ./sysfield worker add --from worker.join.json')
+
+
+def cmd_worker(args: argparse.Namespace) -> None:
+    if args.action == 'init':
+        worker_cli.run_init(args)
+        return
+    if args.action == 'up':
+        ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
+                               environ=os.environ)
+        worker_up(ctx, args)
+        return
+    ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
+                           environ=os.environ)
+    worker_cli.run_control(args, ctx)
+
+
+def _detector_layout(args: argparse.Namespace):
+    ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
+                           environ=os.environ)
+    return ctx, detector.layout(ctx.project, ctx.data_root, args.campaign, args.root)
+
+
+def cmd_detector(args: argparse.Namespace) -> None:
+    ctx, lay = _detector_layout(args)
+    if args.action == 'up':
+        api_port = ctx.settings.get('SYSFIELD_API_HOST_PORT') or '39880'
+        platform = args.platform_url or f'http://host.docker.internal:{api_port}'
+        detector.up(lay, lambda *a, **k: compose.run(ctx, *a, **k), admin=args.admin,
+                    image=args.image or os.environ.get('DETECTOR_IMAGE', 'sysfield-detector:local'),
+                    platform_url=platform, gateway_url=args.gateway_url or platform.rsplit(':', 1)[0] + ':39882',
+                    days=args.days, build=args.build, dry_run=args.dry_run, scorer_interval=str(args.scorer_interval))
+    elif args.action == 'publish':
+        detector.publish(lay, confirm=args.confirm or '')
+    elif args.action == 'down':
+        detector.down(lay, purge_state=args.purge_state)
+    else:
+        detector.status(lay)
+
+
+def cmd_doctor(args: argparse.Namespace) -> None:
+    ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
+                           environ=os.environ)
+
+    def containers() -> str:
+        return compose.run(ctx, 'ps', '--format', 'json', capture_output=True).stdout
+
+    def report(directory: Path):
+        return detector.read_report(detector.Layout(directory.name, detector.project_name(ctx.project, directory.name), directory))
+
+    def credentials(directory: Path, values: dict):
+        admin = values.get('CREDENTIAL_ADMIN')
+        if not admin:
+            return None
+        try:
+            out = compose.run(ctx, 'run', '--rm', '--no-deps', '-T', 'api', 'service-credential-status',
+                              '--campaign', directory.name, '--admin', admin, capture_output=True).stdout
+            return [json.loads(line) for line in out.splitlines() if line.strip().startswith('{')]
+        except (subprocess.CalledProcessError, OSError, ValueError):
+            return None
+
+    root = subprocess.run(['docker', 'info', '--format', '{{.DockerRootDir}}'], capture_output=True, text=True)
+    code = doctor.run(ctx, container_lines=None if args.no_containers else containers, report=report,
+                      credentials=None if args.no_containers else credentials,
+                      docker_root=root.stdout.strip() if root.returncode == 0 and root.stdout.strip() else None)
+    raise SystemExit(code)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog='sysfield', description=__doc__)
     sub = parser.add_subparsers(dest='cmd')
@@ -261,6 +353,85 @@ def main() -> None:
     service.add_argument('--output', help='写入 token 文件；不指定时只打印一次 token')
     service.add_argument('--force', action='store_true', help='允许覆盖已有 token 文件')
     service.set_defaults(func=cmd_create_service)
+    wk = sub.add_parser('worker', help='登记与管理 worker：init/up（在 worker 上）、add/list/cordon/uncordon/retire/capacity/adopt（在控制面上）')
+    wk_actions = wk.add_subparsers(dest='action', required=True)
+    init = wk_actions.add_parser('init', help='在 worker 主机上生成秘密、worker.env 和 join 文件')
+    init.add_argument('name', help='worker 名，必须等于它的 SYSBOX_AGENT_ID')
+    init.add_argument('--advertise', required=True, help='控制面访问本机的管理地址')
+    init.add_argument('--endpoint', help='参赛者访问数据面的地址（缺省同 --advertise）')
+    init.add_argument('--sysbox-image', required=True)
+    init.add_argument('--image', required=True, help='后端发布镜像 SYSFIELD_IMAGE，与控制面相同')
+    init.add_argument('--tetragon-image', help='启用观测时的固定版本观测源镜像')
+    init.add_argument('--obs-volume-id', help='启用观测时本机观测盘的卷标识')
+    init.add_argument('--control-url', help='控制面 gateway 的管理地址，如 http://10.0.0.1:39882（启用观测时必填）')
+    init.add_argument('--data-dir', default='/var/lib/sysfield-worker')
+    init.add_argument('--project')
+    init.add_argument('--env-out', type=Path, default=Path('worker.env'))
+    init.add_argument('--join-out', type=Path, default=Path('worker.join.json'))
+    init.set_defaults(func=cmd_worker)
+    up = wk_actions.add_parser('up', help='在 worker 主机上一步启动：检查、准备、启动 Sysbox、注册身份、启动其余服务')
+    up.add_argument('--project')
+    up.add_argument('--env-file', type=Path, default=Path('worker.env'), help='worker init 生成的 worker.env（缺省当前目录）')
+    up.add_argument('--no-pull', action='store_true', help='只在镜像已存在时启动；不自动拉取')
+    up.set_defaults(func=cmd_worker)
+    for action, description in (('add', '登记一台 worker（读 join 文件，先探测可达性）'), ('list', '列出已登记的 worker'),
+                                ('cordon', '不再向该 worker 放新环境'), ('uncordon', '恢复放置'),
+                                ('retire', '永久退役一台已 cordon 且已清空的 worker（仅数据库模式）'),
+                                ('capacity', '设置该 worker 的环境数上限，0 表示只由 worker 自己准入'),
+                                ('adopt', '把 .env 里手写的四个 worker 变量收进 workers.json'),
+                ('import', '把四个 worker 变量导入数据库（此后数据库是唯一来源，改动对运行中的服务生效）')):
+        item = wk_actions.add_parser(action, help=description)
+        item.add_argument('--project')
+        item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
+        item.add_argument('--workers-file', type=Path, help='缺省 <数据根>/workers.json')
+        item.set_defaults(func=cmd_worker)
+        if action == 'add':
+            item.add_argument('--from', dest='join_file', required=True, help='worker init 生成的 join 文件；- 表示从标准输入读（如 ssh worker cat worker.join.json | ./sysfield worker add --from -）')
+            item.add_argument('--no-probe', action='store_true', help='不探测 worker 是否可达')
+            item.add_argument('--admin', help='已批准的管理员；数据库模式下必填')
+            item.add_argument('--scenarios', action='append', type=Path, help='赛题目录（可重复；缺省 campaigns/scenarios 的 prod 与 test）；数据库模式下用来把赛题回填到新 worker')
+        if action in ('cordon', 'uncordon', 'retire', 'capacity'):
+            item.add_argument('name')
+        if action == 'capacity':
+            item.add_argument('value', type=int)
+        if action == 'adopt':
+            item.add_argument('--dry-run', action='store_true')
+        if action in ('import', 'list', 'cordon', 'uncordon', 'retire', 'capacity'):
+            item.add_argument('--admin', help='已批准的管理员（邮箱或用户 ID）；数据库模式下的改动记在其名下')
+        if action == 'retire':
+            item.add_argument('--carry-residue', action='store_true', help='带残留退役：只放过已确认残留的世代，不会标记为已解决')
+        if action in ('cordon', 'uncordon', 'retire', 'capacity'):
+            item.add_argument('--reason', help='原因（数据库模式下必填，随改动保存）')
+
+
+    det = sub.add_parser('detector', help='每场比赛一套检测与评分服务：up、publish、down、status')
+    det_actions = det.add_subparsers(dest='action', required=True)
+    for action, description in (('up', '签发凭据并以预览模式启动'), ('publish', '确认后切到发布模式'),
+                                ('down', '停止这一套服务'), ('status', '查看容器和评分报告')):
+        item = det_actions.add_parser(action, help=description)
+        item.add_argument('campaign', help='比赛 ID')
+        item.add_argument('--project')
+        item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
+        item.add_argument('--root', type=Path, help='这一套服务的目录（缺省 <数据根>/detector/<比赛>）')
+        item.set_defaults(func=cmd_detector)
+        if action == 'up':
+            item.add_argument('--admin', required=True, help='已批准的管理员（邮箱或用户 ID），凭据以其名义签发')
+            item.add_argument('--image', help='检测镜像（缺省 $DETECTOR_IMAGE 或 sysfield-detector:local）')
+            item.add_argument('--platform-url', help='容器访问平台 API 的地址')
+            item.add_argument('--gateway-url', help='容器访问 gateway 的地址')
+            item.add_argument('--days', type=positive_integer, default=30, help='凭据有效天数（1-30）')
+            item.add_argument('--scorer-interval', type=positive_integer, default=300, help='评分间隔秒数')
+            item.add_argument('--build', action='store_true', help='先从仓库构建检测镜像')
+            item.add_argument('--dry-run', action='store_true', help='只显示将做的事，不改任何东西')
+        if action == 'publish':
+            item.add_argument('--confirm', help='再输入一次比赛 ID 以确认发布')
+        if action == 'down':
+            item.add_argument('--purge-state', action='store_true', help='同时删除状态卷')
+    check = sub.add_parser('doctor', help='只读体检：配置、密钥强度、磁盘、worker 可达性、检测服务和容器状态')
+    check.add_argument('--project')
+    check.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
+    check.add_argument('--no-containers', action='store_true', help='不检查容器状态')
+    check.set_defaults(func=cmd_doctor)
     reset = sub.add_parser('reset', help='归档本实例比赛并等待资源释放；保留成绩和记录')
     reset.add_argument('--api-url', help='已登录的网页入口；服务端必须报告匹配实例身份')
     reset.add_argument('--project')

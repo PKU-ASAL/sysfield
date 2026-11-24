@@ -50,10 +50,11 @@ type accessUseCase interface {
 
 type resetter interface {
 	ListRequests(context.Context, identity.Principal, string) ([]appreset.Request, error)
-	Submit(context.Context, identity.Principal, string, string, string) (appreset.Request, error)
+	Submit(context.Context, identity.Principal, string, string, string, appreset.Placement) (appreset.Request, error)
 	GetRequest(context.Context, identity.Principal, string) (appreset.Request, error)
 	DecideRequest(context.Context, identity.Principal, string, bool) (appreset.Request, error)
 	AbandonRequest(context.Context, identity.Principal, string, string) (appreset.Request, error)
+	AcknowledgeResidue(ctx context.Context, p identity.Principal, assignmentID string, generation int, reason string) error
 }
 
 type scoreboardSource interface {

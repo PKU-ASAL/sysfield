@@ -7,6 +7,7 @@ import (
 	appreset "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"net/http"
+	"strconv"
 )
 
 func resetError(w http.ResponseWriter, err error) {
@@ -25,8 +26,10 @@ func resetError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, identity.ErrUnauthenticated), errors.Is(err, identity.ErrForbidden):
 		writeSecurityError(w, err)
-	case errors.Is(err, appreset.ErrInvalidRequest):
+	case errors.Is(err, appreset.ErrInvalidRequest), errors.Is(err, appreset.ErrPlacementInvalid):
 		writeError(w, 400, err)
+	case errors.Is(err, appreset.ErrPlacementForbidden):
+		writeError(w, 403, err)
 	case errors.Is(err, appreset.ErrNotFound):
 		writeError(w, 404, err)
 	case errors.Is(err, appreset.ErrConflict), errors.Is(err, appreset.ErrPolicy):
@@ -37,13 +40,18 @@ func resetError(w http.ResponseWriter, err error) {
 }
 func (s *Server) handleResetAssignment(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Reason string `json:"reason"`
+		Reason    string              `json:"reason"`
+		Placement *appreset.Placement `json:"placement"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
 		writeError(w, 400, appreset.ErrInvalidRequest)
 		return
 	}
-	result, err := s.resetter.Submit(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"), r.Header.Get("Idempotency-Key"), in.Reason)
+	var place appreset.Placement
+	if in.Placement != nil {
+		place = *in.Placement
+	}
+	result, err := s.resetter.Submit(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"), r.Header.Get("Idempotency-Key"), in.Reason, place)
 	if err != nil {
 		resetError(w, err)
 		return
@@ -126,4 +134,27 @@ func resetResponse(r appreset.Request) appreset.Request {
 		r.Failure = "重置失败"
 	}
 	return r
+}
+
+// handleAcknowledgeResidue lets an administrator say that an older generation may still exist on a worker that
+// cannot be reached, so the reset waiting on it can continue. It never marks anything released.
+func (s *Server) handleAcknowledgeResidue(w http.ResponseWriter, r *http.Request) {
+	generation, err := strconv.Atoi(r.PathValue("generation"))
+	if err != nil || generation < 0 {
+		writeError(w, 400, appreset.ErrInvalidRequest)
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
+		writeError(w, 400, appreset.ErrInvalidRequest)
+		return
+	}
+	if err := s.resetter.AcknowledgeResidue(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"), generation, in.Reason); err != nil {
+		resetError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"assignment_id": r.PathValue("assignment_id"), "generation": generation, "acknowledged": true, "released": false})
 }

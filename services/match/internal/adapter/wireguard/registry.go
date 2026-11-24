@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 
 	appaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
 )
@@ -20,6 +21,7 @@ type GatewayConfig struct {
 // Registry is the explicit Agent-to-gateway map. It deliberately has no
 // default entry: an unmapped Agent fails closed.
 type Registry struct {
+	mu           sync.RWMutex // guards byWorker and byID, which Replace swaps
 	byWorker     map[string]GatewayConfig
 	byID         map[string]GatewayConfig
 	http         *http.Client
@@ -71,8 +73,29 @@ func NewRegistry(raw string, httpClient *http.Client) (*Registry, error) {
 	return r, nil
 }
 
+// EmptyRegistry has no gateway yet: every lookup fails until Replace gives it the first one.
+func EmptyRegistry(httpClient *http.Client) *Registry {
+	return &Registry{byWorker: map[string]GatewayConfig{}, byID: map[string]GatewayConfig{}, http: httpClient}
+}
+
+// Replace swaps the whole map for the one raw describes (same rules and errors as NewRegistry). On error the
+// current map stays. A lease already issued keeps resolving through ForLease only while its gateway is still
+// in the new map, as before.
+func (r *Registry) Replace(raw string) error {
+	next, err := NewRegistry(raw, r.http)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.byWorker, r.byID = next.byWorker, next.byID
+	r.mu.Unlock()
+	return nil
+}
+
 func (r *Registry) ForWorker(worker string) (appaccess.Gateway, error) {
+	r.mu.RLock()
 	cfg, ok := r.byWorker[worker]
+	r.mu.RUnlock()
 	if !ok {
 		return appaccess.Gateway{}, fmt.Errorf("no gateway configured for worker %s", worker)
 	}
@@ -80,7 +103,9 @@ func (r *Registry) ForWorker(worker string) (appaccess.Gateway, error) {
 }
 
 func (r *Registry) ForLease(gatewayID, controlURL string) (appaccess.Gateway, error) {
+	r.mu.RLock()
 	cfg, ok := r.byID[gatewayID]
+	r.mu.RUnlock()
 	if !ok {
 		return appaccess.Gateway{}, fmt.Errorf("gateway %s is no longer configured", gatewayID)
 	}

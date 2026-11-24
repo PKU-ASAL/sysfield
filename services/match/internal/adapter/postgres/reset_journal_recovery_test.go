@@ -85,7 +85,7 @@ func TestResetWorkerAndJournalRecoverAfterEveryStep(t *testing.T) {
 	_, e = pool.Exec(ctx, `UPDATE assignments SET topology_name=$2,sysbox_revision='revision',outcome='ready' WHERE id=$1`, f.AssignmentID, oldTop)
 	require.NoError(t, e)
 	s := postgres.NewAssignmentRepository(pool).WithFlagKey(key)
-	request, e := s.Admit(ctx, f.AssignmentID, "restart", "broken", red)
+	request, e := s.Admit(ctx, f.AssignmentID, "restart", "broken", red, reset.Placement{})
 	require.NoError(t, e)
 	runtime := &resetRuntime{ready: map[string]bool{oldTop: true}, lose: true}
 	barrier := &resetPeerBarrier{}
@@ -126,7 +126,7 @@ func TestResetGenerationEventFailureRollsBackRequestAndInstances(t *testing.T) {
 	pool, f, _, red, _ := resetFixture(t, "offensive", 2, 0)
 	ctx := t.Context()
 	s := postgres.NewAssignmentRepository(pool)
-	r, e := s.Admit(ctx, f.AssignmentID, "fault", "reason", red)
+	r, e := s.Admit(ctx, f.AssignmentID, "fault", "reason", red, reset.Placement{})
 	require.NoError(t, e)
 	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
 	_, e = pool.Exec(ctx, `UPDATE assignments SET suspend_pending=false WHERE id=$1`, f.AssignmentID)

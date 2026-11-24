@@ -32,8 +32,8 @@ sysfield-match 是单实例比赛控制面：它决定一场比赛应该有哪�
 | 根 Go 模块、`go.work` | 赛题构建输入与测试辅助 | 比赛服务逻辑 |
 | `services/detection` | 独立事件消费、规则检测、告警状态与查询 | 比赛资格、奖励、资源释放 |
 
-Detection 通过比赛分析凭据读取规范归档，拥有独立 SQLite 状态。小时评分脚本
-消费告警并提交 B 榜调整，部署和恢复见[独立告警服务](detection.md)。
+Detection 通过比赛分析凭据读取规范归档，拥有独立 SQLite 状态。常驻的评分服务（scorer，
+`scripts/blue_team/detection_bscore.py`，默认每 300 到 3600 秒一轮）消费告警并提交 B 榜调整，部署和恢复见[独立告警服务](detection.md)。
 
 前端直接部署在独立域名根路径；认证、API 与观测代理同源。公开站与 Benchmark 不读取比赛会话或私有数据。见[应用部署](deployment.md#独立域名与应用入口)与[前端](frontend.md)。
 

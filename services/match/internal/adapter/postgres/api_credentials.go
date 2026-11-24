@@ -244,3 +244,33 @@ func (s *SecurityStore) Revoke(ctx context.Context, p identity.Principal, id str
 	}
 	return tx.Commit(ctx)
 }
+
+// ApprovedAdmin resolves an operator-supplied reference (user id or e-mail) to
+// an approved administrator. Only an approved administrator can issue a
+// service credential, and the credential stops authenticating when that
+// administrator is no longer approved.
+func (s *SecurityStore) ApprovedAdmin(ctx context.Context, ref string) (identity.Principal, error) {
+	if ref == "" {
+		return identity.Principal{}, identity.ErrForbidden
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id::text, role FROM users WHERE status='approved' AND role IN ('admin','super_admin') AND (id::text=$1 OR lower(email)=lower($1)) LIMIT 2`, ref)
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	defer rows.Close()
+	var found []identity.Principal
+	for rows.Next() {
+		p := identity.Principal{Kind: identity.User}
+		if err := rows.Scan(&p.SubjectID, &p.Role); err != nil {
+			return identity.Principal{}, err
+		}
+		found = append(found, p)
+	}
+	if err := rows.Err(); err != nil {
+		return identity.Principal{}, err
+	}
+	if len(found) != 1 {
+		return identity.Principal{}, identity.ErrForbidden
+	}
+	return found[0], nil
+}

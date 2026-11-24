@@ -10,8 +10,8 @@ import (
 // PendingDeregistrationForAssignment is the optional reset barrier query. Do
 // not use the limited global work queue to infer absence for this assignment.
 func (s *AccessStore) PendingDeregistrationForAssignment(ctx context.Context, assignmentID string) ([]coreaccess.AccessLease, error) {
-	rows, err := s.pool.Query(ctx, `SELECT assignment_id,peer_id,granted_at,expires_at,revoked_at,deregistered_at
-		FROM access_leases WHERE assignment_id=$1 AND revoked_at IS NOT NULL AND deregistered_at IS NULL ORDER BY peer_id`, assignmentID)
+	rows, err := s.pool.Query(ctx, `SELECT l.assignment_id,l.peer_id,l.granted_at,l.expires_at,l.revoked_at,l.deregistered_at
+		FROM access_leases l WHERE l.assignment_id=$1 AND l.revoked_at IS NOT NULL AND l.deregistered_at IS NULL AND `+notStrandedLease+` ORDER BY l.peer_id`, assignmentID)
 	if err != nil {
 		return nil, err
 	}

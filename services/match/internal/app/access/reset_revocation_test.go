@@ -79,3 +79,40 @@ func TestResetRevocationFailsClosedOnMissingInventoryOrConfirmation(t *testing.T
 		t.Fatal("confirmation failure accepted")
 	}
 }
+
+// strandedLeaseStore knows a peer that belongs to a generation stranded on a worker that cannot be reached.
+type strandedLeaseStore struct {
+	*resetLeaseStore
+	forReset []string
+}
+
+func (s *strandedLeaseStore) RevokeLease(context.Context, string) ([]string, error) {
+	return []string{"stranded-peer"}, nil
+}
+func (s *strandedLeaseStore) RevokeLeaseForReset(context.Context, string) ([]string, error) {
+	return s.forReset, nil
+}
+
+func TestResetDoesNotWaitForAStrandedGenerationsPeerButEveryOtherRevocationStillCounts(t *testing.T) {
+	d := readyDataplane()
+	d.deregisterErr = errors.New("gateway unreachable")
+	s := &strandedLeaseStore{resetLeaseStore: &resetLeaseStore{fakeLeases: &fakeLeases{}}}
+	u := &UseCase{coordinator: coordination.NewKeyed(), leases: s, dataplane: d}
+	if err := u.RevokeForReset(t.Context(), "a"); err != nil {
+		t.Fatalf("a stranded peer must not hold the reset: %v", err)
+	}
+	s.forReset = []string{"current-peer"}
+	if err := u.RevokeForReset(t.Context(), "a"); err == nil {
+		t.Fatal("a peer that is not stranded still has to be confirmed deleted")
+	}
+}
+
+func TestOtherPathsStillConfirmEveryPeerIncludingAStrandedOne(t *testing.T) {
+	d := readyDataplane()
+	d.deregisterErr = errors.New("gateway unreachable")
+	s := &strandedLeaseStore{resetLeaseStore: &resetLeaseStore{fakeLeases: &fakeLeases{}}}
+	u := &UseCase{coordinator: coordination.NewKeyed(), leases: s, dataplane: d}
+	if err := u.revokeAccess(t.Context(), "a"); err == nil {
+		t.Fatal("pause and archive revocation must keep waiting for the stranded peer")
+	}
+}

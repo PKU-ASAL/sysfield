@@ -11,6 +11,7 @@
 | --- | --- | --- |
 | `compose.yaml`、`config/`、`images/`、`nginx/` | sysfield-match 平台、观测和入口 | 平台部署使用 |
 | `worker/` | 远端 worker 宿主栈，见[多宿主运行](distributed-runtime.md#worker-宿主) | 仅 worker 宿主使用 |
+| `detector/` | 检测服务与评分服务，每场比赛一套，见[检测 Docker 部署](../deploy/detector/README.md) | 独立启动，不属于基础 Compose |
 | `optional/vm/` | 赛题 VM 的 Firecracker/libvirt Compose overlay | 关闭，显式选择 |
 | `infrastructure/panabit/` | 独立的 Panabit 流量审计基础设施约定 | 独立部署 |
 | `tools/dsh/` | dsh 工具容器及其技能 | 不属于控制面 |
@@ -18,6 +19,23 @@
 
 平台的持久运行数据、虚机磁盘、Panabit 安装介质和授权文件放在仓库外的明确路径；
 不要把这些运行状态写入 `deploy/`。
+
+### 数据放在哪里
+
+一台主机上有三类持久数据，位置不同，规划磁盘时要分别对待：
+
+| 数据 | 位置 | 说明 |
+| --- | --- | --- |
+| 实例数据根目录 | `SYSFIELD_DATA_DIR`（必填，建议 `/data/sysfield/<project>`） | 观测归档与导出（`campaigns/`、`observation-consumers/`、`exports/`）、Sysbox 状态与缓存（`sysbox/`、`cache/sysbox/`、`sysbox-*`）。 |
+| Docker 命名卷 | Docker 的 `data-root`（缺省 `/var/lib/docker`） | `sysfield-pg`（比赛数据库）、`sysfield-service-tokens`、`sysfield-observation-identity`、`sysfield-process-state`、`loki-data`、`prometheus-data`、`sysbox-postgres-data`、`grafana-data`。 |
+| 入口宿主日志 | `/var/log/nginx/` | [Web 访问审计](#web-访问审计)的 JSON 日志；日志轮转由宿主的 logrotate 管理。 |
+
+要点：
+
+- **根分区小的主机，要在首次启动前**把 Docker 的 `data-root` 设到大盘（`/etc/docker/daemon.json` 的 `"data-root"`，重启 Docker 后生效），否则比赛数据库和 Loki 会写在根分区上。已有实例改 `data-root` 需要停服并迁移卷，按[运维指南](operations.md)的备份流程做，不要在比赛期间改。
+- Prometheus 的保留期和大小上限由 `PROMETHEUS_RETENTION_TIME`、`PROMETHEUS_RETENTION_SIZE` 限制（缺省 15 天、5GB）。
+- 把审计日志放到大盘：创建 `/data/sysfield/logs/nginx/`，属主与 nginx 日志属主一致，把示例里两处 `access_log` 路径改过去，并为该目录添加 logrotate；`nginx -t` 通过后 reload。示例默认仍用 `/var/log/nginx/`，因为那里已有宿主的轮转配置。
+- `SYSFIELD_DATA_DIR` 一旦确定就不要改：已有的观测归档和 Sysbox 状态都在它下面，换目录等于换了一个空实例。
 
 本指南负责准备实例和启动服务；发布、排障、备份与恢复见[运维指南](operations.md)。配置默认值以 [`.env.example`](../.env.example) 与 [`compose.yaml`](../deploy/compose.yaml) 为准。
 
@@ -56,7 +74,7 @@ chmod 600 .env
 | `archive` | 可选本地压缩 worker，不上传或删除原始证据 |
 | `test` | 仅用于一次性数据库测试，不用于生产部署 |
 
-首次部署还必须填写主密钥、WireGuard 私钥及控制凭据、数据库和 Grafana 密码；这些不由示例中的默认值代替。已有实例必须保留原 project、数据根与持久身份。`SYSFIELD_MASTER_KEY` 也用来派生 gateway 的游标签名密钥（观测导出和翻页游标）：它缺失或短于 32 字节时 gateway 拒绝启动；轮换它会让所有在途游标失效，检测服务等消费者收到 `410 cursor_expired` 后从头重读。
+首次部署还必须填写主密钥、WireGuard 私钥及控制凭据、数据库和 Grafana 密码；这些不由示例中的默认值代替。已有实例必须保留原 project、数据根与持久身份。`SYSFIELD_MASTER_KEY` 也用来派生 gateway 的游标签名密钥（观测导出和翻页游标）：它缺失或短于 32 字节时 gateway 拒绝启动；轮换它会让所有在途游标失效，检测服务等消费者收到 `410 cursor_expired` 后从头重读。同一个主密钥还派生每个 Assignment 的 flag canary、Apply 输入和 `verify-flag` 的校验，所以**比赛期间不要轮换它**（登记在数据库里的 worker 令牌也用它加密，轮换会使这些密文失效，需要重新登记）：已发放的 flag 将无法再通过校验。
 
 **本地认证：**设置 `SYSFIELD_AUTH_MODE=local`、匹配访问地址的 `SYSFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
 
@@ -342,6 +360,40 @@ SYSFIELD_WEB_PORT=39888
 ### TLS 入口
 
 [宿主 nginx 示例](../deploy/nginx/competition.conf.example) 将真实域名的 HTTPS 请求转发到本机 `127.0.0.1:39888`。配置实际证书后再启用，仓库不会自动申请证书或修改 DNS。示例保留原始请求路径、上传大小和流式读取超时，不记录认证与下载查询参数。
+
+### Web 访问审计
+
+启用该示例后，入口宿主把 HTTPS `/auth/` 和 `/v1/` 请求写入 `/var/log/nginx/sysfield-audit.log`，每行一个 JSON 对象。一行由两方各出一半：只有入口看得到真实来源 IP，只有 API 知道调用者是谁，所以 API 在每个响应上用五个响应头说明调用者，入口把它们写进日志后向浏览器隐藏（`proxy_hide_header`）。
+
+| 字段 | 来源 | 含义 |
+| --- | --- | --- |
+| `time`、`client_ip`、`method`、`status`、`duration_s` | 入口 | 时间、来源 IP、方法、状态码、耗时 |
+| `kind` | `X-Sysfield-Audit-Kind` | `team`（队伍令牌或队伍会话）、`admin`、`service`（服务凭据）、`user`（其余用户） |
+| `campaign_id`、`team_id`、`subject` | `-Campaign`、`-Team`、`-Subject` | 调用者的比赛、队伍和主体（管理员是用户 ID，服务是服务身份，队伍是队伍 ID） |
+| `route` | `X-Sysfield-Audit-Route` | 匹配到的路由模板，如 `POST /v1/contestant/assignments/{assignment_id}/submissions` |
+
+- 身份来自已通过认证的请求，被拒绝的调用（403）同样有身份，所以越权尝试可查。认证失败的 `/v1` 请求没有身份，路由只是 `/v1/`。队伍 Token 登录成功时，API 返回已验证的比赛和队伍，路由是 `POST /auth/team/join`。
+- **不记录**路径参数的具体值、查询串、请求体、令牌和 flag：路由只有模板，日志用 `$uri` 而不是整行请求。静态资源不记。
+- 这是网络层的访问证据；flag 提交、重置请求和环境事件等业务审计仍以数据库里追加式的记录为准，见[评分与审计](scoring-and-audit.md)。
+- 容器内 nginx 不是审计记录：它只写不含查询串的访问日志（时间、地址、方法、路径、状态、耗时）。nginx 默认的访问日志会把查询串一起写进容器日志，所以这里改成了不含查询串的格式。
+
+查询示例：
+
+```sh
+LOG=/var/log/nginx/sysfield-audit.log
+# 某支队伍的全部调用
+sudo jq -c --arg team '队伍ID' 'select(.team_id == $team) | {time, client_ip, route, status}' $LOG
+# 某支队伍提交 flag 的次数和来源
+sudo jq -r --arg team '队伍ID' 'select(.team_id == $team and (.route | test("/submit|/submissions"))) | [.time, .client_ip, .status] | @tsv' $LOG
+# 管理员的写操作
+sudo jq -c 'select(.kind == "admin" and .method != "GET") | {time, client_ip, subject, route, status}' $LOG
+# 被拒绝的调用
+sudo jq -c 'select(.status == 401 or .status == 403) | {time, client_ip, kind, team_id, route, status}' $LOG
+# 某支队伍的成功登录来源
+sudo jq -c --arg team '队伍ID' 'select(.route == "POST /auth/team/join" and .status == 200 and .team_id == $team) | {time, client_ip}' $LOG
+```
+
+部署时同步更新 API、Web 镜像和实际承接公网流量的宿主 Nginx 配置，运行 `sudo nginx -t` 验证后再 reload。保持 Web 端口只绑定回环地址。若入口前有负载均衡，仅对已核实的代理网段配置 `set_real_ip_from` 和对应的 `real_ip_header`，否则 `client_ip` 将记录负载均衡地址。上线前以 `0640` 权限预建日志文件，限制读取人员，并确认宿主的 Nginx logrotate 规则覆盖此文件、轮转后重新打开日志，保留周期覆盖比赛和申诉期。
 
 容器内 nginx 的 `server_name _` 是内部入口，不需要写死公网域名。域名匹配和证书属于外层 TLS 入口。认证、API、观测与比赛 UI 始终同源，不新增跨域 cookie 或 CORS。
 
