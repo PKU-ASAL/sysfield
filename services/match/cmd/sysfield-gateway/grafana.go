@@ -39,6 +39,7 @@ func (h *handler) handleGrafana(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, errors.New("grafana authentication failed"))
 		return
 	}
+	noteCaller(r, p)
 	if p.SubjectID == "" || (p.Kind != identity.User && p.Kind != identity.Team) {
 		writeError(w, http.StatusForbidden, errors.New("grafana identity is not a browser user"))
 		return

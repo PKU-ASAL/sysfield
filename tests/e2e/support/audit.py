@@ -82,6 +82,9 @@ def audit_problems(records: list[dict], text: str, *, campaign_id: str, team_ids
             problems.append(f"no audit record attributes a request to team {team}")
         elif not any(isinstance(r.get("status"), int) and r["status"] < 400 for r in own):
             problems.append(f"team {team} has no successful audited request")
+    coarse = sum(1 for r in records if r.get("route") in ("api", "other"))
+    if coarse:
+        problems.append(f"{coarse} audited requests have only the coarse route class: some process serving /v1 does not state its caller")
     server_errors = Counter(r["route"] for r in records if isinstance(r.get("status"), int) and r["status"] >= 500)
     if server_errors:
         problems.append(f"server errors were audited: {dict(server_errors)}")

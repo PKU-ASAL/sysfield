@@ -9,6 +9,17 @@
 - 运行证据（事件、告警、归属）落盘，仅作诊断。
 - 还没有在真实栈上重跑；通过之后 `e2e-multihost-detection` 与 `e2e-multihost-deploy` 才可以退休。
 
+## 未发布：gateway 也说明调用者，观测读取进入审计
+
+影响 `services/match`（gateway、API 的审计头代码）、部署文档。**不新增迁移，不改接口，不改入口 nginx 配置。**
+
+弹性 E2E 的审计核对发现：12979 条审计行里有 4325 条（约三分之一）没有调用者，路由只是粗粒度的 `api`；它们恰好等于 `observations/export` 的请求数——观测读取由 gateway 处理，gateway 不设审计头，入口只能写出一半。后果：谁读了谁的观测数据，审计里查不到。
+
+- 审计头的逻辑抽成共用包 `internal/adapter/auditheaders`，API 改为使用它（行为不变，原有审计测试原样通过）。
+- gateway 在三条观测路由和 grafana 入口认证之后说明调用者（kind、campaign、team、subject）和路由模板；认证失败的只说明路由；被拒绝的读取（如别队的）同样带着发起者的身份。不含路径值、查询串、令牌和 cursor。
+- E2E 审计核对新增：不允许出现路由是粗粒度 `api` 的行（没有匹配到模板，意味着有 `/v1` 请求没被任何进程说明）。
+- 验证：共用包、gateway 的单元测试与四处变异检查，API 的审计测试不变。真实栈：下一次弹性 E2E 的审计核对。
+
 ## 未发布：放置前问各 worker“这个环境你现在准入吗”，并等待尚未被接受的放置
 
 影响 `services/match`（放置、`Fleet`、对账的放置调用）。**不新增迁移，不改 API。依赖 Sysbox 新增的 `POST /v1/topologies/{name}/admission-check`（Sysbox PR #129）；没有它的 Sysbox 行为与上一版（只按剩余容量排序）完全一样。**
