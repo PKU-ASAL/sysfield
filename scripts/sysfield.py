@@ -17,6 +17,7 @@ import compose
 import detector
 import doctor
 import import_scenarios
+import instance_init
 import worker_cli
 import worker_join
 import worker_preflight
@@ -212,6 +213,20 @@ def worker_up(ctx, args: argparse.Namespace, out=print) -> None:
     out('完成。把 worker.join.json 交给控制面，然后在控制面运行 ./sysfield worker add --from worker.join.json')
 
 
+def cmd_init(args: argparse.Namespace) -> None:
+    template = (REPO_ROOT / '.env.example').read_text(encoding='utf-8')
+    text, _ = instance_init.build_env(template, mode=args.mode, project=args.project, data_dir=args.data_dir,
+                                      origin=args.origin, image=args.image, web_image=args.web_image,
+                                      admin_username=args.admin_username)
+    instance_init.write_new(args.output, text)
+    print(f'wrote {args.output} (mode 0600): secrets are generated and never printed; the first administrator is '
+          f'{args.admin_username}, its password is LOCAL_ADMIN_PASSWORD in that file (remove it after the first login)')
+    if args.mode == 'control':
+        print('next: ./sysfield config-check && ./sysfield up && ./sysfield doctor, then add workers (docs/get-started/distributed.md)')
+    else:
+        print('next: ./sysfield sysbox bootstrap (docs/get-started/single-host.md)')
+
+
 def cmd_worker(args: argparse.Namespace) -> None:
     if args.action == 'bundle':
         worker_cli.run_bundle(args)
@@ -368,6 +383,17 @@ def main() -> None:
     state.add_argument('state_args', nargs=argparse.REMAINDER)
     state.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/state_migration.py'), *args.state_args]))
 
+    init_cmd = sub.add_parser('init', help='生成控制面 .env：随机密钥、数据目录、公开地址与镜像；不启动任何东西')
+    init_cmd.add_argument('--mode', choices=instance_init.MODES, required=True,
+                          help='control：纯控制面（worker 另行加入）；single：单机，本机带一套 Sysbox 与观测')
+    init_cmd.add_argument('--origin', required=True, help='对外的唯一访问地址，如 https://match.example.edu（无尾斜杠）')
+    init_cmd.add_argument('--data-dir', required=True, help='实例数据根目录（绝对路径，放在大盘上）')
+    init_cmd.add_argument('--image', required=True, help='后端发布镜像 SYSFIELD_IMAGE')
+    init_cmd.add_argument('--web-image', required=True, help='网页入口发布镜像 SYSFIELD_WEB_IMAGE')
+    init_cmd.add_argument('--project', default='sysfield-match', help='Compose 项目名（缺省 sysfield-match）')
+    init_cmd.add_argument('--admin-username', default='admin', help='首个管理员用户名（缺省 admin）')
+    init_cmd.add_argument('--output', type=Path, default=REPO_ROOT / '.env', help='要创建的环境文件；必须不存在')
+    init_cmd.set_defaults(func=cmd_init)
     raw = sub.add_parser('compose', help='用本实例的项目名与环境文件执行 docker compose（参数写在 -- 之后）')
     raw.add_argument('compose_args', nargs=argparse.REMAINDER)
     raw.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/compose.py'), *args.compose_args]))
