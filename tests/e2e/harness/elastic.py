@@ -147,7 +147,22 @@ class ElasticStack(MultiHostStack):
             worker_cli.run_database(SimpleNamespace(action="capacity", name=name, value=self.capacity, admin=admin,
                                                     reason="same limit as the other workers"), None, out=self.log,
                                     run=self.registry_run())
+        self.wait_registry_applied(len(self.lab.workers))
         return {"seconds": round(time.monotonic() - started, 1), "messages": messages}
+
+    def wait_registry_applied(self, workers: int, timeout: float = 60) -> None:
+        """`worker add` says the running services pick the worker up within seconds. Placement that happens before
+        they have is not a defect, so a caller that places something next waits until api has applied it."""
+        needle = f"applied epoch"
+        deadline = time.monotonic() + timeout
+        while True:
+            logs = self.stack._compose("logs", "--no-color", "api", capture_output=True).stdout
+            applied = [line for line in logs.splitlines() if needle in line]
+            if applied and f"({workers} workers)" in applied[-1]:
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"api has not applied a registry of {workers} workers: {applied[-1:] }")
+            time.sleep(2)
 
     def try_register_again(self, name: str, admin: str) -> bool:
         """Offer a known worker's join file to `worker add` once more; True when the registry refuses it."""
