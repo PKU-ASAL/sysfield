@@ -43,7 +43,7 @@ SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight \
 - ops-gateway 不承载 flag，不提供 HTTP 审计导出接口。其容器内日志只能由管理员
   经宿主 `docker logs` / `docker cp` 提取；不要把未脱敏日志提交到仓库。
 - 容器业务日志不等同于平台 Tetragon 规范观测归档。平台观测验收按
-  [观测与证据](../../../../docs/observation.md) 单独确认。
+  [观测与证据](../../../../docs/concepts/observation.md) 单独确认。
 
 ## 验收记录
 
@@ -137,5 +137,5 @@ Tetragon 规范归档，并以平台只读数据库核对提交和奖励。没�
   全部 E2E 套件。容器已经释放，没有声称再次现场访问服务或读取 flag。
 
 再次修改 HCL、镜像、服务或防火墙后，应按
-[赛题验收要求](../../../../docs/scenarios.md) 在隔离宿主重跑 Apply → ready →
+[赛题验收要求](../../../../docs/guides/scenarios.md) 在隔离宿主重跑 Apply → ready →
 flag 提交计分 → 规范观测归档 → 清理无残留，并按实际执行范围记录结果。

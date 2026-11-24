@@ -13,4 +13,4 @@ pnpm --filter @sysfield/match build
 pnpm --filter @sysfield/match test:browser
 ```
 
-基础 UI 原语在 `src/components/ui` 本地维护，主题位于 `src/styles/tokens.css`，不导入 website 或 benchmark 的源码。浏览器测试不替代真实 Sysbox、WireGuard、Tetragon 验收。业务规则见 [比赛模型](../../docs/competition.md)，应用边界见 [架构](../../docs/architecture.md)。
+基础 UI 原语在 `src/components/ui` 本地维护，主题位于 `src/styles/tokens.css`，不导入 website 或 benchmark 的源码。浏览器测试不替代真实 Sysbox、WireGuard、Tetragon 验收。业务规则见 [比赛模型](../../docs/concepts/competition-model.md)，应用边界见 [架构](../../docs/concepts/architecture.md)。

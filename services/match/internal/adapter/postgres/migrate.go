@@ -1,7 +1,7 @@
 // Package postgres is the PostgreSQL adapter: it implements the ports
 // internal/app/reconcile declares (AssignmentStore, EventAppender) using
 // github.com/jackc/pgx/v5, and it owns the migration runner that keeps a
-// database's schema in step with migrations/. Per docs/architecture.md
+// database's schema in step with migrations/. Per docs/concepts/architecture.md
 // 第五节, this is the only layer allowed to know pgx exists — internal/core
 // and internal/app depend on the port interfaces, never on this package.
 package postgres
@@ -19,7 +19,7 @@ import (
 )
 
 // migrationChecksums pins the sha256 of every migration file that has ever
-// shipped. This is the enforcement docs/architecture.md 第八节 asks for by
+// shipped. This is the enforcement docs/concepts/architecture.md 第八节 asks for by
 // name: a previous system pinned checksums exactly this way, and editing a
 // historical migration file made every existing database refuse to start.
 // Here that refusal happens twice over — Migrate checks it against a live
@@ -85,7 +85,7 @@ type migration struct {
 
 // readMigrations loads every *.sql file embedded in migrations.FS, verifies
 // each against its pinned checksum, and returns them sorted by filename —
-// migrations are applied "in filename order" (docs/architecture.md 第六节),
+// migrations are applied "in filename order" (docs/concepts/architecture.md 第六节),
 // which the NNN_ prefix makes a plain lexical sort.
 func readMigrations() ([]migration, error) {
 	entries, err := migrations.FS.ReadDir(".")

@@ -41,7 +41,7 @@ behavior you change. This file adds local navigation only.
   Update `api/sysfield.v1.yaml` and consumer/contract tests with the code.
 - Migrations are append-only. Never edit a published file or checksum; recovery
   uses a compatible binary and an intact journal.
-- Cross-boundary vocabulary changes also update `docs/boundaries.md`, the
+- Cross-boundary vocabulary changes also update `docs/concepts/boundaries.md`, the
   compatibility manifest and the architecture tests.
 
 ## Focused verification

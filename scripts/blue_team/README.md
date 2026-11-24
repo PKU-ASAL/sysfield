@@ -1,6 +1,6 @@
 # 蓝队评分桥
 
-本目录是 B 榜扣分的评分器，读取[独立告警服务](../../docs/detection.md)的告警，按 v2 策略折算赛题级扣分比例，经 `POST /v1/scoring-adjustments` 发布。契约、档位和失败语义见[蓝队告警扣分与 B 榜同步](../../docs/blue-team-penalty-contract.md)。
+本目录是 B 榜扣分的评分器，读取[独立告警服务](../../docs/concepts/detection.md)的告警，按 v2 策略折算赛题级扣分比例，经 `POST /v1/scoring-adjustments` 发布。契约、档位和失败语义见[蓝队告警扣分与 B 榜同步](../../docs/reference/blue-team-penalty-contract.md)。
 
 | 文件 | 作用 |
 | --- | --- |

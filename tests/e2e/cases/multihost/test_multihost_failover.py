@@ -11,7 +11,7 @@ What it proves, on real worker hosts:
 5. when the worker comes back, its own evidence resolves the residue and nothing of the old generation remains;
 6. a worker still holding environments cannot be retired; after the campaign is archived it can, and its name is final.
 
-Design notes: docs/ongoing/e2e-elastic-competition.md. Faster than the full competition because nothing here waits
+Design notes: tests/e2e/elastic.md. Faster than the full competition because nothing here waits
 for a model; it is not a replacement for it (no detection, scoring or audit).
 """
 from __future__ import annotations

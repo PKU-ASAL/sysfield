@@ -1,5 +1,5 @@
 // Package reconcile is the convergence loop: it turns campaign.Decide, a pure
-// function, into something that actually converges. Per docs/architecture.md
+// function, into something that actually converges. Per docs/concepts/architecture.md
 // 第五节, this package knows what to do but not how to speak any protocol —
 // it may import internal/core/... and the standard library, nothing else. A
 // later adapter task supplies concrete implementations of the ports declared
@@ -19,7 +19,7 @@ import (
 // ledger's actor column; "admin" and "gateway" belong to other layers.
 const ActorReconciler = "reconciler"
 
-// ErrUninformativeFailure guards the lesson docs/architecture.md 学费清单
+// ErrUninformativeFailure guards the lesson docs/concepts/architecture.md 学费清单
 // names explicitly: a past incident left a competition stuck for ten hours
 // with failure_class and failure_message both NULL and zero worker log lines,
 // so nobody could say why. Those two fields are the ones sysfield itself
@@ -35,7 +35,7 @@ var ErrUninformativeFailure = errors.New("reconcile: failure event requires both
 var ErrFabricatedConditions = errors.New("reconcile: conditions supplied for an unobserved topology")
 
 // Event is one append-only row of the assignment_events ledger described in
-// docs/architecture.md 第三节. It is a plain struct so a port implementation
+// docs/concepts/architecture.md 第三节. It is a plain struct so a port implementation
 // can read every field directly; what keeps a failure event honest is that the
 // only constructor able to set Reason to a FailureClass is NewFailureEvent,
 // which validates before returning.
@@ -65,7 +65,7 @@ type Event struct {
 // NewFailureEvent builds the event for a terminal failed outcome.
 //
 // class and message must both be present: their absence is precisely the
-// defect docs/architecture.md's 学费清单 warns about, and unlike the runtime's
+// defect docs/concepts/architecture.md's 学费清单 warns about, and unlike the runtime's
 // conditions they are fields sysfield itself controls. conditions may be
 // empty — the runtime does not always have any to report — but supplying them
 // while claiming nothing was observed is a contradiction and is rejected.

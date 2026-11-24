@@ -125,7 +125,7 @@ type AccessReleaser interface {
 }
 
 // EventAppender records the append-only history described in
-// docs/architecture.md 第三节's 事件账. Append never updates a row; every
+// docs/concepts/architecture.md 第三节's 事件账. Append never updates a row; every
 // call adds a new one.
 type EventAppender interface {
 	Append(ctx context.Context, event Event) error

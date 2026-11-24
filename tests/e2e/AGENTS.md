@@ -47,7 +47,7 @@ owning product guide first. This file adds local rules only.
 1. Pick the environment group; name the file after the behavior.
 2. Use `support/` for shared fixtures; do not import another case.
 3. Add a Makefile target, a row in [README.md](README.md), and (if it comes
-   from an incident) a record in [docs/incidents](../../docs/incidents/README.md)
+   from an incident) a record in [docs/incidents](../../docs/project/incidents/README.md)
    plus a [lesson](../../docs/agents/lessons.md).
 4. Assert platform state (apply status, diagnosis, generation, error code) and
    worker/ownership evidence, not only an HTTP status.

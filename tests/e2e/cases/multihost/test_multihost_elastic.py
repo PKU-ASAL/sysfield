@@ -4,7 +4,7 @@ The stack is set up with the simplified operator commands (`worker init`, `worke
 `worker add`, `detector up/publish`). Two workers hold one live environment each, so three teams cannot all be
 placed; the team that waits is placed on the worker that joins later, without restarting anything. The boards and
 the detector are read all the time, and every call goes through the production audit configuration of nginx.
-Design: docs/ongoing/e2e-elastic-competition.md.
+Design: tests/e2e/elastic.md.
 """
 import json
 import os

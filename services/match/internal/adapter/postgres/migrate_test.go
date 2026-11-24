@@ -13,7 +13,7 @@ import (
 // TestMigrationChecksumsArePinned needs no database: it recomputes the
 // sha256 of every migration file on disk (via the embedded FS, which is a
 // byte-for-byte copy of migrations/ taken at build time) and compares it
-// against migrationChecksums in migrate.go. docs/architecture.md 第八节
+// against migrationChecksums in migrate.go. docs/concepts/architecture.md 第八节
 // names this exact failure mode: a previous system pinned checksums this
 // way, and editing a historical migration file made every existing database
 // refuse to start. Two things must hold for that protection to actually
@@ -56,7 +56,7 @@ func TestMigrationChecksumsArePinned(t *testing.T) {
 	}
 }
 
-// TestReadMigrationsAppliesInFilenameOrder guards docs/architecture.md 第六节
+// TestReadMigrationsAppliesInFilenameOrder guards docs/concepts/architecture.md 第六节
 // 's "文件名 NNN_*.sql...迁移从第一天起只允许追加": readMigrations must return
 // files sorted lexically by name, which is what makes the NNN_ prefix a
 // correct ordering scheme in the first place.

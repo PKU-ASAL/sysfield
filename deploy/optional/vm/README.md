@@ -33,7 +33,7 @@ does not move deployed VM artifacts.
 
 ## Start
 
-First complete the [base instance configuration](../../../docs/deployment.md), including the
+First complete the [base instance configuration](../../../docs/guides/deploy.md), including the
 absolute data root, database credentials, master key, service identities and
 observation storage. Copy `env.vm.example` to a private `deploy/optional/vm/.env.vm` and
 review its host paths. This overlay file does not replace the base `.env`.

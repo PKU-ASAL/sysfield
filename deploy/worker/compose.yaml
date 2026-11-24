@@ -9,7 +9,7 @@
 # tests/python/test_sysbox_setup_worker_role.py 逐字段核对；改动时两处一起改。
 # 后端服务使用发布镜像（SYSFIELD_IMAGE），worker 不从源码构建。
 # 本文件不引用任何控制面秘密；SYSBOX_API_TOKEN 是本机 Sysbox 自己的令牌，由运维
-# 填入控制面的 worker 清单。加入步骤见 docs/distributed-runtime.md。
+# 填入控制面的 worker 清单。加入步骤见 docs/concepts/workers-and-placement.md。
 x-logging: &bounded-logs
   driver: json-file
   options:
@@ -160,7 +160,7 @@ services:
       SYSBOX_CONFIG: /etc/sysbox-worker/agent.yaml
 
   # 观测源：本机环境的规范观测归档的唯一 writer，随 observe profile 启用。
-  # 需要专用观测盘直接挂载在 ${SYSFIELD_DATA_DIR}/campaigns，见 docs/observation.md。
+  # 需要专用观测盘直接挂载在 ${SYSFIELD_DATA_DIR}/campaigns，见 docs/concepts/observation.md。
   tetragon:
     logging: *bounded-logs
     profiles: ["observe"]

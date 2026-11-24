@@ -12,7 +12,7 @@
 # 其余按下面这组 profile 选择性启动。access 表示本机是执行宿主：接入网关和本机的
 # 一套 Sysbox（sysbox-postgres、sysbox-api、sysbox-host、sysbox-agent）。
 # 单机部署默认启用 access 与 observe。环境全部放在 worker 上的控制面不启用 access，
-# 不运行 Sysbox，此时必须配置 SYSFIELD_SYSBOX_WORKERS_JSON，见 docs/distributed-runtime.md。
+# 不运行 Sysbox，此时必须配置 SYSFIELD_SYSBOX_WORKERS_JSON，见 docs/concepts/workers-and-placement.md。
 # 两个消费者必须与本列表一致：Makefile 的 PROFILES、tests/python/test_stack_parity.py。
 x-sysfield-optional-tiers: [archive]
 x-sysfield-tiers:
@@ -138,13 +138,13 @@ services:
       # api 经 host.docker.internal 触达它。
       SYSFIELD_WG_URL: ${SYSFIELD_WG_URL:-http://host.docker.internal:39881}
       # 多宿主：按 Sysbox Agent ID 选择 worker 上的接入网关，并汇总各 worker 的已占用子网。
-      # 留空即单机模式，使用上面的 SYSFIELD_WG_URL 与本栈的 resource-exporter。见 docs/distributed-runtime.md。
+      # 留空即单机模式，使用上面的 SYSFIELD_WG_URL 与本栈的 resource-exporter。见 docs/concepts/workers-and-placement.md。
       SYSFIELD_GATEWAYS_JSON: ${SYSFIELD_GATEWAYS_JSON:-}
       # database: the worker registry table is the only source from the first start, even with no worker yet.
       SYSFIELD_WORKER_REGISTRY: ${SYSFIELD_WORKER_REGISTRY:-}
       SYSFIELD_SUBNET_INVENTORY_URLS: ${SYSFIELD_SUBNET_INVENTORY_URLS:-}
       # Worker registry: each execution host's own Sysbox. Empty means the single
-      # Sysbox at SYSFIELD_SYSBOX_URL. See docs/distributed-runtime.md.
+      # Sysbox at SYSFIELD_SYSBOX_URL. See docs/concepts/workers-and-placement.md.
       SYSFIELD_SYSBOX_WORKERS_JSON: ${SYSFIELD_SYSBOX_WORKERS_JSON:-}
       # Not read by the API at run time (the gateway reads it). It is here so that the one-shot
       # `worker-registry import`, which runs in this image, sees all four registry variables: without it an

@@ -14,20 +14,20 @@ changing a subsystem; update that reference in the same PR.
 
 | Changing | Read first |
 | --- | --- |
-| System shape, state ownership, module boundaries | [architecture](docs/architecture.md) |
-| The sysfield ↔ Sysbox contract, verbs, release evidence | [boundaries](docs/boundaries.md) |
-| Campaign, Match, Assignment, seats, enrollment, admin flow | [competition](docs/competition.md) |
-| Submissions, audit, A/B boards, scoring policy | [scoring-and-audit](docs/scoring-and-audit.md) |
-| Scenario bundles, visibility, preflight | [scenarios](docs/scenarios.md) |
-| Install, config, upgrade, migration, private inputs | [deployment](docs/deployment.md) |
-| Three-server deployment (1 control plane + 2 Sysbox workers) | [three-server guide](docs/guide/three-server-deployment.md) |
-| Day-2 operations, diagnosis, stuck contract, backup | [operations](docs/operations.md) |
-| Multiple workers, placement, gateways, subnet inventory | [distributed-runtime](docs/distributed-runtime.md) |
-| Observation storage, authorization, export | [observation](docs/observation.md) |
-| Detection service, scorer, B-board deductions | [detection](docs/detection.md), [deploy/detector](deploy/detector/README.md), [blue-team contract](docs/blue-team-penalty-contract.md) |
-| Verification layers, real-stack rules, cleanup | [testing](docs/testing.md), [E2E map](tests/e2e/README.md) |
-| CI evidence, workflow triggers, runner operation | [CI](docs/ci/README.md) |
-| A production incident and its regression | [incidents](docs/incidents/README.md) |
+| System shape, state ownership, module boundaries | [architecture](docs/concepts/architecture.md) |
+| The sysfield ↔ Sysbox contract, verbs, release evidence | [boundaries](docs/concepts/boundaries.md) |
+| Campaign, Match, Assignment, seats, enrollment, admin flow | [competition](docs/concepts/competition-model.md) |
+| Submissions, audit, A/B boards, scoring policy | [scoring-and-audit](docs/concepts/scoring-and-audit.md) |
+| Scenario bundles, visibility, preflight | [scenarios](docs/guides/scenarios.md) |
+| Install, config, upgrade, migration, private inputs | [deployment](docs/guides/deploy.md) |
+| Three-server deployment (1 control plane + 2 Sysbox workers) | [three-server guide](docs/get-started/distributed.md) |
+| Day-2 operations, diagnosis, stuck contract, backup | [operations](docs/guides/run-a-competition.md) |
+| Multiple workers, placement, gateways, subnet inventory | [distributed-runtime](docs/concepts/workers-and-placement.md) |
+| Observation storage, authorization, export | [observation](docs/concepts/observation.md) |
+| Detection service, scorer, B-board deductions | [detection](docs/concepts/detection.md), [deploy/detector](deploy/detector/README.md), [blue-team contract](docs/reference/blue-team-penalty-contract.md) |
+| Verification layers, real-stack rules, cleanup | [testing](tests/README.md), [E2E map](tests/e2e/README.md) |
+| CI evidence, workflow triggers, runner operation | [CI](tests/ci/README.md) |
+| A production incident and its regression | [incidents](docs/project/incidents/README.md) |
 
 ## Two authorities
 
@@ -47,36 +47,36 @@ changing a subsystem; update that reference in the same PR.
 Each line links to its owning guide. Do not restate these rules in new places.
 
 - Campaigns move `draft → committed → open → closed → archived`; only `open`
-  permits runtime creation; archiving preserves history. See [competition](docs/competition.md).
+  permits runtime creation; archiving preserves history. See [competition](docs/concepts/competition-model.md).
 - One Assignment belongs to exactly one Match; seats belong to the Match;
   awards bind Match, Assignment, Campaign, red seat and payee team. See
-  [competition](docs/competition.md).
+  [competition](docs/concepts/competition-model.md).
 - Assignment switches atomically update active slots, revoke old leases and
   invalidate old packages; never reuse an address before confirmed peer
-  deregistration. See [architecture](docs/architecture.md).
+  deregistration. See [architecture](docs/concepts/architecture.md).
 - Reset is a durable request with admission, approval and execution; no
   synchronous fallback; commit generation/flags/checkpoint/event atomically.
-  See [competition](docs/competition.md).
+  See [competition](docs/concepts/competition-model.md).
 - Team tokens, sessions, invitations and agent credentials never elevate or
-  outlive their campaign/team scope. See [competition](docs/competition.md).
+  outlive their campaign/team scope. See [competition](docs/concepts/competition-model.md).
 - Every processed flag submission is append-only audit; a correct award and its
   audit commit together; no row stores a plaintext flag. See
-  [scoring-and-audit](docs/scoring-and-audit.md).
+  [scoring-and-audit](docs/concepts/scoring-and-audit.md).
 - Journal the business intent before external I/O. Unknown acceptance reuses
   the same key and payload; release is proven only by matching run completion
   and authoritative empty inventory, or by authoritative catalog absence. See
-  [boundaries](docs/boundaries.md).
+  [boundaries](docs/concepts/boundaries.md).
 - A topology's worker is recorded before its first Apply and never changed;
-  never guess a placement. See [distributed-runtime](docs/distributed-runtime.md).
+  never guess a placement. See [distributed-runtime](docs/concepts/workers-and-placement.md).
 - Tetragon is the sole writer of the canonical archive; consumers read
   committed prefixes; every export chunk is reauthorized against the current
-  assignment generation. See [observation](docs/observation.md).
+  assignment generation. See [observation](docs/concepts/observation.md).
 - Frontend requests go through the cookie/CSRF client and `useResource`;
   loading, empty and failed states are distinct; business logic stays out of
-  router components. See [frontend](docs/frontend.md).
+  router components. See [frontend](docs/development/frontend.md).
 - Real Docker/Sysbox/WireGuard/Tetragon suites run serially on an identified,
   idle host. Skipped or interrupted checks are not passes. See
-  [testing](docs/testing.md).
+  [testing](tests/README.md).
 - Keep secrets out of logs, repositories, scenario bundles and test artifacts.
 
 ## Before changing a subsystem
@@ -108,14 +108,14 @@ Scoped instructions add local navigation only:
 
 | Path | Rule | Evidence |
 | --- | --- | --- |
-| Worker admission refusal | A 409 before a Run exists is retryable scheduling, not a payload conflict. Keep the same key and payload. | `ErrApplyAdmissionRefused`, `e2e-worker-admission`, [2026-11-19 incident](docs/incidents/2026-11-19-worker-admission-refused.md) |
+| Worker admission refusal | A 409 before a Run exists is retryable scheduling, not a payload conflict. Keep the same key and payload. | `ErrApplyAdmissionRefused`, `e2e-worker-admission`, [2026-11-19 incident](docs/project/incidents/2026-11-19-worker-admission-refused.md) |
 | Archive with a never-admitted apply | Abandon and settle the archive intent as absent only after the worker's trusted catalog proves the topology absent; never submit a Destroy for a workspace-only record. A recorded Run reference or missing evidence blocks. | `archiveDurable`, `abandonUnadmittedApply`, reconcile unit tests |
 | Reset during pending teardown | Reject reset while the assignment still has `suspend_pending`; do not create a running request that can only wait on a failed suspend. Clean the old generation through its worker first. | `reset_requests` admission, `e2e-multihost-failures` |
 | Abandoned reset | Abandoning stops waiting only. The old generation stays quarantined, its release intent remains, and it is never marked released or reused until the worker proves cleanup. | reset abandon tests, `e2e-multihost-failures` |
-| Failed Apply closure | A returned failed Apply/Destroy closes its Run and produces a host stop receipt; it must not leave an open execution grant. | `FinishReturnedFailure`, `e2e-failure-recovery`, [2026-11-16 incident](docs/incidents/2026-11-16-reset-stuck.md) |
+| Failed Apply closure | A returned failed Apply/Destroy closes its Run and produces a host stop receipt; it must not leave an open execution grant. | `FinishReturnedFailure`, `e2e-failure-recovery`, [2026-11-16 incident](docs/project/incidents/2026-11-16-reset-stuck.md) |
 | Policy evidence identity | Identify namespaces by lifetime, never by a reused inode; legacy evidence without lifetime fails closed. | Sysbox policy lifetime tests |
-| Observation export | Bind continuations to the committed manifest prefix and segment/byte offset; missing/truncated evidence is an error. | [observation](docs/observation.md), `e2e-observation-export` |
-| Placement | Record before first Apply; on refusal, wait or free capacity on that worker, never re-place. | [distributed-runtime](docs/distributed-runtime.md) |
+| Observation export | Bind continuations to the committed manifest prefix and segment/byte offset; missing/truncated evidence is an error. | [observation](docs/concepts/observation.md), `e2e-observation-export` |
+| Placement | Record before first Apply; on refusal, wait or free capacity on that worker, never re-place. | [distributed-runtime](docs/concepts/workers-and-placement.md) |
 | Mounted test configs | `deploy/config` must be readable by its container users; E2E checks this before compose starts. | `Stack.start` preflight |
 
 ## Repository map
@@ -131,7 +131,7 @@ Scoped instructions add local navigation only:
 - `tests/`: unit and E2E harness; `tests/e2e/cases/{single_host,multihost,private,external}`
   grouped by environment; shared fixtures in `tests/e2e/support/`.
 - `docs/`: current guides; `docs/agents/` for agent standards and lessons;
-  `docs/incidents/` for production incidents.
+  `docs/project/incidents/` for production incidents.
 
 ## Verification
 

@@ -1,6 +1,6 @@
 # 贡献指南
 
-从当前 `dev` 创建短期分支，通常向 `dev` 提交 PR；向 main 发布前由维护者做整体验收。先阅读[架构](docs/architecture.md)及受影响领域的现行指南，代码助手另遵循 [AGENTS.md](AGENTS.md)。
+从当前 `dev` 创建短期分支，通常向 `dev` 提交 PR；向 main 发布前由维护者做整体验收。先阅读[架构](docs/concepts/architecture.md)及受影响领域的现行指南，代码助手另遵循 [AGENTS.md](AGENTS.md)。
 
 ## 开发环境
 
@@ -26,7 +26,7 @@ pnpm exec playwright install chromium
 
 默认部署产物为容器镜像：`make build` 通过实例 Compose 配置构建镜像，`SERVICE=web` 可缩小范围，不启动容器。本地 Go 构建使用 `make build-binary`，输出到 `bin/`（可指定 `BINARY_DIR`）；本地前端构建使用 `make build-web`。旧 `build-api` 已移除。
 
-先按[部署指南](docs/deployment.md)启动后端与依赖（`make up`），再运行前端热更新：
+先按[部署指南](docs/guides/deploy.md)启动后端与依赖（`make up`），再运行前端热更新：
 
 ```sh
 make dev
@@ -38,9 +38,9 @@ make dev
 
 ## 选择验证范围
 
-按[测试与验收](docs/testing.md)选择受影响层的验证，先聚焦再扩展；跳过、取消或未调度不算通过。
+按[测试与验收](tests/README.md)选择受影响层的验证，先聚焦再扩展；跳过、取消或未调度不算通过。
 
-CI 的当前执行范围、证据判定和 runner 运维见 [CI 指南](docs/ci/README.md)。本地通过不代表服务器已执行，也不代替受影响的真实环境验收。
+CI 的当前执行范围、证据判定和 runner 运维见 [CI 指南](tests/ci/README.md)。本地通过不代表服务器已执行，也不代替受影响的真实环境验收。
 
 ## 代码与 PR
 
@@ -58,15 +58,15 @@ CI 的当前执行范围、证据判定和 runner 运维见 [CI 指南](docs/ci/
 
 每个主题只保留一个权威说明：架构解释边界，比赛模型解释规则，部署解释准备与启动，运维解释诊断与恢复，组件 README 说明局部用法。其他位置使用链接，不复制完整流程。
 
-- 产品名使用 **sysfield**，比赛子系统使用 **sysfield-match**。旧实例迁移和持久标识见[命名说明](docs/deployment.md#命名与迁移)，不要全局替换。
+- 产品名使用 **sysfield**，比赛子系统使用 **sysfield-match**。旧实例迁移和持久标识见[命名说明](docs/guides/deploy.md)，不要全局替换。
 - 说明当前分支真实具备的能力；规划、赛事方案与演示不能替代实现契约。
 - 命令从仓库根执行，注明必要前提。避免私有绝对路径、个人账号、机器瞬时状态和过期测试数字。
 - `docs/README.md` 是统一分类索引，根 README 只保留项目入口；不另维护逐文件清单。
 - 合并主题时保留完整前提、限制和验证要求，更新仓库内链接、锚点及依赖路径的检查。删除旧文件，不为旧 URL 保留纯跳转页。
 - 重复说明、已完成的任务清单和失效操作指南可以删除；Git 历史用于追溯。删除前核对引用、当前替代说明，以及是否承载独立的设计理由或验收证据。
-- `docs/` 只保留核心指南、README、ROADMAP、CHANGELOG，以及 `guide/`（可执行部署/运行步骤）、`ci/`（CI 验证与运维）、`agents/`（编码代理入口、子系统地图、代码标准与经验）、`ongoing/`（任务）和 `incidents/`（真实事故）五个子目录。`docs/agents/` 不复制产品契约，只做路由、标准和经验沉淀；`docs/guide/` 只放操作步骤，契约仍以核心指南为准；根 `AGENTS.md` 是对代理的唯一入口。未开工事项进入 ROADMAP；开工后建立 ongoing 任务并记录状态、下一步、PR 与完成条件。
-- `docs/incidents/` 只记录真实发生并已定位的生产事故：被破坏的不变量、分层根因、证据、修复与可重复的回归入口。它不是任务看板或历史归档；模板、索引和故障模式矩阵见该目录 README。事故回归优先进入现有套件，不单独维护一次性脚本。
-- 完成后更新权威指南及 CHANGELOG，删除 ongoing 任务及索引行。历史设计、过程和验收原件通过 Git/PR 追溯，不再维护 archive；历史结果不能改写成当前验证结果。
+- `docs/` 按读者的问题分目录：`get-started/`（第一次部署）、`concepts/`（设计与不变量）、`guides/`（按任务的操作步骤）、`runbooks/`（处置手册）、`reference/`（配置、迁移、契约）、`development/`、`agents/`（编码代理入口、子系统地图、代码标准与经验）、`project/`（路线图、变更记录、事故）。测试与 CI 文档在 `tests/` 里跟代码放在一起。每页顶部有 `title` 和 `description` 前置信息。`docs/agents/` 不复制产品契约，只做路由、标准和经验沉淀；`guides/` 只放操作步骤，契约仍以 `concepts/` 为准；根 `AGENTS.md` 是对代理的唯一入口。未开工事项和进行中的任务都记在 `docs/project/roadmap.md`。
+- `docs/project/incidents/` 只记录真实发生并已定位的生产事故：被破坏的不变量、分层根因、证据、修复与可重复的回归入口。它不是任务看板或历史归档；模板、索引和故障模式矩阵见该目录 README。事故回归优先进入现有套件，不单独维护一次性脚本。
+- 完成后更新权威指南及变更记录，删除路线图里对应的行。历史设计、过程和验收原件通过 Git/PR 追溯，不再维护 archive；历史结果不能改写成当前验证结果。
 - 运行 `pnpm check:docs`；检查本地链接、目录片段以及示例命令。脚本只验证本地资料，不证明外部网址、线上部署或产品宣传已被验证。
 
 ## 许可与来源

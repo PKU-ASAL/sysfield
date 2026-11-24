@@ -59,7 +59,7 @@ jobs:
           # Enables the PostgreSQL integration tests in
           # internal/adapter/postgres. Without it they skip, which is
           # exactly how the previous store layer's zero test coverage
-          # reached production — see docs/architecture.md 第八节.
+          # reached production — see docs/concepts/architecture.md 第八节.
           SYSFIELD_TEST_DATABASE_URL: postgres://sysfield:sysfield@localhost:5432/sysfield_test?sslmode=disable
         run: make test-integration
 

@@ -1,6 +1,6 @@
 # Detection 与评分 Docker 部署
 
-架构与限制见[检测指南](../../docs/detection.md)，评分契约见[蓝队扣分契约](../../docs/blue-team-penalty-contract.md)。
+架构与限制见[检测指南](../../docs/concepts/detection.md)，评分契约见[蓝队扣分契约](../../docs/reference/blue-team-penalty-contract.md)。
 gateway 和 worker reader 需要支持跨快照增量读取。复制本目录 `.env.example` 到私有配置，填写地址和比赛 ID。
 
 ## 一条命令（推荐）
@@ -20,7 +20,7 @@ gateway 和 worker reader 需要支持跨快照增量读取。复制本目录 `.
 `up` 做的事（都可以重复运行，已有的不会被改）：
 
 1. 在 `<数据根>/detector/<比赛 ID>/` 创建 `secrets/` 和 `detector.env`，并生成自己产生的两个密钥 `detector-api-token`、`detector-cursor-key`。
-2. 用一次性容器签发两张比赛级服务凭据，令牌直接写进密钥文件，不打印、不经过命令行参数（见[运维指南](../../docs/operations.md#用命令行签发检测与评分凭据)）。`--admin` 必须是已批准的管理员，凭据按这位管理员的名义签发。
+2. 用一次性容器签发两张比赛级服务凭据，令牌直接写进密钥文件，不打印、不经过命令行参数（见[运维指南](../../docs/guides/detector-and-scorer.md#用命令行签发检测与评分凭据)）。`--admin` 必须是已批准的管理员，凭据按这位管理员的名义签发。
 3. 先启动检测服务，等它健康，再以**预览模式**启动评分服务。已有的 `BSCORE_MODE`、端口不会被改动，所以重复运行不会把发布模式改回预览。
 4. 提示下一步：在比赛成绩页把 B 榜发布方 `publisher` 设为 `scorer`，`accept_until` 不早于比赛结束。这一步需要管理员会话，命令做不了。
 

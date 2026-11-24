@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// requiredOperations mirrors docs/architecture.md 第四节. Removing a row here
+// requiredOperations mirrors docs/concepts/architecture.md 第四节. Removing a row here
 // without removing the corresponding consumer is how a contract silently
 // shrinks. verify-flag is deliberately a top-level POST, not nested under an
 // assignment: a scoring platform knows only "a team submitted a value", not

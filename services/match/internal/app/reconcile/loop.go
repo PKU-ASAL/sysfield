@@ -14,7 +14,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
-// Loop is the convergence loop described in docs/architecture.md 第三节.
+// Loop is the convergence loop described in docs/concepts/architecture.md 第三节.
 // Nothing survives between rounds but what AssignmentStore already
 // committed: see AssignmentStore.LoadActive's doc, and property 5,
 // 从状态重新推导、不从队列 — a Loop is deliberately cheap to discard and

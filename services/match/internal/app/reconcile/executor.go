@@ -38,7 +38,7 @@ func (e *executor) applyInputs(record AssignmentRecord, subnetIndex int) map[str
 	return inputs
 }
 
-// commitReady writes the terminal ready outcome. Per docs/architecture.md
+// commitReady writes the terminal ready outcome. Per docs/concepts/architecture.md
 // 第三节, a terminal write always detaches from the request context: a
 // caller that cancelled ctx (process shutdown, a request timing out) must
 // not prevent an already-decided terminal outcome from landing.

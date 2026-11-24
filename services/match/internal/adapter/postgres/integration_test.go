@@ -1,5 +1,5 @@
 // integration_test.go exercises Store against a real PostgreSQL, gated on
-// SYSFIELD_TEST_DATABASE_URL. docs/architecture.md 第八节 names the exact
+// SYSFIELD_TEST_DATABASE_URL. docs/concepts/architecture.md 第八节 names the exact
 // failure this gate exists to prevent: the previous system's store tests
 // were gated on the same idea of an env var, but CI never set it, so the
 // persistence layer had zero coverage — that is how a hardcoded 2×2 matrix
@@ -247,7 +247,7 @@ func TestLoadActiveStartsRuntimeWorkOnlyForOpenCampaigns(t *testing.T) {
 // TestCommitReadyLostCASReturnsOkFalse proves the CAS contract
 // AssignmentStore's doc promises: a caller racing against another writer
 // gets ok=false, not an error — decision idempotence in practice, per
-// docs/architecture.md 第三节's three properties.
+// docs/concepts/architecture.md 第三节's three properties.
 func TestCommitReadyLostCASReturnsOkFalse(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
