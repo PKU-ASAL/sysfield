@@ -1,6 +1,7 @@
 """Command dispatch for `sysfield worker`; the logic lives in worker_join and worker_registry."""
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 import argparse
@@ -20,15 +21,55 @@ def workers_file(args, ctx) -> Path:
     return (args.workers_file or (ctx.data_root / 'workers.json')).expanduser()
 
 
-def run_init(args, out=print) -> None:
-    env = {'advertise': args.advertise, 'endpoint': args.endpoint or args.advertise, 'ingest_url': args.control_url,
-           'sysbox_image': args.sysbox_image, 'backend_image': args.image, 'tetragon_image': args.tetragon_image or '',
-           'observation_volume_id': args.obs_volume_id or '', 'data_dir': args.data_dir, 'project': args.project}
-    if args.tetragon_image and not (args.obs_volume_id and args.control_url):
+def run_bundle(args, out=print) -> None:
+    """Pack what a worker host needs, plus the control plane's own values, into one archive."""
+    import worker_bundle
+    env = worker_join.parse_env(args.env_file.read_text(encoding='utf-8')) if args.env_file.is_file() else {}
+    release = worker_bundle.release_manifest(
+        control_url=args.control_url,
+        backend_image=args.image or env.get('SYSFIELD_IMAGE', ''),
+        sysbox_image=args.sysbox_image or env.get('SYSBOX_IMAGE') or 'sysbox:runtime-release',
+        observation_image=args.tetragon_image or env.get('SYSFIELD_TETRAGON_IMAGE') or 'sysfield-tetragon-source:local')
+    data = worker_bundle.build(release)
+    with open(args.output, 'xb') as stream:
+        stream.write(data)
+    out(f'wrote {args.output} sha256:{hashlib.sha256(data).hexdigest()}')
+    out('copy it to each worker host, extract it into one fixed directory, then run `./sysfield worker init` there')
+
+
+RELEASE_FILE = Path(__file__).resolve().parent.parent / 'release.json'
+RELEASE_SCHEMA = 'sysfield.worker-release.v1'
+
+
+def load_release(path: Path = RELEASE_FILE) -> dict:
+    """The control plane's values shipped in the bundle; {} when this host was not set up from one."""
+    try:
+        record = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(record, dict) or record.get('schema') != RELEASE_SCHEMA:
+        raise ValueError(f'{path} is not a worker release record')
+    return record
+
+
+def run_init(args, out=print, release: dict | None = None) -> None:
+    release = load_release() if release is None else release
+    images = release.get('images', {})
+    image = args.image or images.get('backend')
+    sysbox_image = args.sysbox_image or images.get('sysbox')
+    if not image or not sysbox_image:
+        raise ValueError('--image and --sysbox-image are required when this host has no release.json from `worker bundle`')
+    # Observation stays opt-in in this release: the operator asks for it with --obs-volume-id, and the bundle then
+    # supplies the pinned source image and the gateway address they would otherwise type.
+    tetragon_image = args.tetragon_image or (images.get('observation_source') if args.obs_volume_id else None)
+    control_url = args.control_url or (release.get('control_url') if args.obs_volume_id else None)
+    if tetragon_image and not (args.obs_volume_id and control_url):
         raise ValueError('observation needs --obs-volume-id and --control-url (the control plane gateway address)')
+    env = {'advertise': args.advertise, 'endpoint': args.endpoint or args.advertise, 'ingest_url': control_url,
+           'sysbox_image': sysbox_image, 'backend_image': image, 'tetragon_image': tetragon_image or '',
+           'observation_volume_id': args.obs_volume_id or '', 'data_dir': args.data_dir, 'project': args.project}
     worker_join.init(args.name, env_path=args.env_out, join_path=args.join_out, out=out, **env)
-    out('next on this host: ./sysfield sysbox prepare --env-file ' + str(args.env_out) +
-        ', then bring up sysbox-postgres and sysbox-api, ./sysfield sysbox enroll, then the rest (docs/concepts/workers-and-placement.md)')
+    out('next on this host: ./sysfield worker up --env-file ' + str(args.env_out))
 
 
 DATABASE_MARKER = 'workers.backend'
