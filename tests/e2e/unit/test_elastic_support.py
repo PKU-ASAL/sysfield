@@ -166,3 +166,17 @@ def test_every_multihost_start_checks_that_the_mounted_configs_are_readable_befo
         source = inspect.getsource(cls.start)
         assert "_check_mounted_configs()" in source, cls.__name__
         assert source.index("_check_mounted_configs()") < source.index("_compose("), f"{cls.__name__} must check before compose"
+
+
+def test_a_stopped_worker_excuses_only_its_own_window_and_route():
+    both = [line(), line(team_id="t2", subject="t2")]
+    route = "GET /v1/assignments/{assignment_id}/observations/export"
+    inside = line(route=route, status=503, time="2026-11-24T17:05:00+00:00")
+    outside = line(route=route, status=503, time="2026-11-24T18:00:00+00:00")
+    other = line(route="GET /v1/sla", status=503, time="2026-11-24T17:05:00+00:00")
+    from tests.e2e.support.audit import expected_failures
+    window = dict(route=route, status=503, start="2026-11-24T17:00:00+00:00", end="2026-11-24T17:10:00+00:00")
+    assert judged([*both, inside], tolerated=expected_failures([inside], **window)) == []
+    assert any("server errors" in p for p in judged([*both, outside], tolerated=expected_failures([outside], **window)))
+    assert any("server errors" in p for p in judged([*both, other], tolerated=expected_failures([other], **window)))
+    assert any("server errors" in p for p in judged([*both, inside]))
