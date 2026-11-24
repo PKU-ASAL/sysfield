@@ -1,5 +1,18 @@
 # 重要变化
 
+## 未发布：放置前问各 worker“这个环境你现在准入吗”，并等待尚未被接受的放置
+
+影响 `services/match`（放置、`Fleet`、对账的放置调用）。**不新增迁移，不改 API。依赖 Sysbox 新增的 `POST /v1/topologies/{name}/admission-check`（Sysbox PR #129）；没有它的 Sysbox 行为与上一版（只按剩余容量排序）完全一样。**
+
+完整弹性 E2E 第三次运行暴露：按剩余容量排序（#156）在最需要它的场景里没有挡住错放——开赛时三队几乎同时启动，三个环境在同一秒被放置，读到的都是“还没占用”的余量，第三个被放到已经放了一个重题的 worker-a 上，被 Sysbox 拒绝 7 次，放置不更换所以一直卡住；即使读数是新的，worker-a 还剩 1000 mCPU 不为 0，也不会被排除，因为控制面不知道这个环境要多少。两个缺口都在最初的两阶段设计里，被简化掉了。
+
+- **问 worker，不存需求**：放置前对每台候选 worker 并行问它的 Sysbox（只读，不预留，3 秒超时）；答“放不下”的不参与，答“放得下”的排在“没说”的前面，再按剩余容量比例、环境数、名字。判断仍由 worker 的准入逻辑做，控制面不存资源需求，不需要迁移。读不到（404、409、失败）是“未知”，不排除。
+- **竞态**：`PlaceState` 在放置锁内读出每台 worker 上“已放置、Apply 还没被 Sysbox 接受”（`pending`/`resupply`）的环境数；有它的 worker 的回答不含这个环境，对它暂不放置新的，等下一轮。没有任何 worker 可选时环境保持等待，放置记录不变。
+- 已放置的拓扑重试不再重复提问；没有 revision 时不提问。
+- `Placer` 接口多带 `revision` 与 `inputs`（Apply 将携带的那两样）；`Store.Place` 保留为 `PlaceState` 的薄包装。
+- 验证：核心选择、用例、`Fleet`、客户端的单元测试，PostgreSQL 的 in-flight 计数测试，八处变异检查均被捕获（其中一处最初没被抓到，补了能区分它的测试）。**真实栈未验证**：需要含 `admission-check` 的 Sysbox 镜像，并入完整弹性 E2E（已有的 4 vCPU、重题在前的设计不用改，因为现在能精确判断 1000 不够 3000）。
+- 限制：试探和 Apply 之间仍有窗口；被拒绝的 Apply 一直 `pending`，所以拒绝过的 worker 暂不接新的放置。
+
 ## 未发布：修复 worker 栈的 Blackbox 起不来（真实栈事故）
 
 完整弹性 E2E 第一次运行在第一个阶段失败：worker 上的 `blackbox` 容器一直崩溃重启，日志 `Error loading config: open blackbox.yml: no such file or directory`，`worker add` 探测它被拒绝而不登记。原因：worker compose 里的 `command:` 替换了镜像自带的启动参数（含 `--config.file=/etc/blackbox_exporter/config.yml`），Blackbox 退回相对路径 `blackbox.yml`。上一步只渲染了 compose 配置、没有真的起容器，所以没发现。

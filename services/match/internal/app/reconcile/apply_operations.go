@@ -24,7 +24,8 @@ var ErrApplyAdmissionRefused = errors.New("worker refused admission")
 // once a topology is placed, every later call returns the same worker. With no
 // eligible host it returns placement.ErrNoEligibleWorker and nothing is sent.
 type Placer interface {
-	Place(ctx context.Context, assignmentID, topology string) (string, error)
+	// revision and inputs are what the Apply will carry, so the runtimes can be asked about this very environment.
+	Place(ctx context.Context, assignmentID, topology, revision string, inputs map[string]string) (string, error)
 }
 
 type ApplyOperationStore interface {
@@ -108,7 +109,7 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 		// The worker goes on record before any host can receive the request, so
 		// an unknown outcome is retried against the same host.
 		if e.placer != nil {
-			if _, err := e.placer.Place(ctx, op.AssignmentID, op.Topology); err != nil {
+			if _, err := e.placer.Place(ctx, op.AssignmentID, op.Topology, op.Revision, inputs); err != nil {
 				return err
 			}
 		}

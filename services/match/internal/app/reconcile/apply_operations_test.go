@@ -166,7 +166,7 @@ type placementProbe struct {
 	err   error
 }
 
-func (p *placementProbe) Place(_ context.Context, assignmentID, topology string) (string, error) {
+func (p *placementProbe) Place(_ context.Context, assignmentID, topology, _ string, _ map[string]string) (string, error) {
 	p.calls = append(p.calls, [2]string{assignmentID, topology})
 	return "worker-a", p.err
 }

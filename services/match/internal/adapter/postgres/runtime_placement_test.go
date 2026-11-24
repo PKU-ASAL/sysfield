@@ -202,3 +202,90 @@ func TestAnApplyWaitingForAWorkerIsRecordedAndBackedOff(t *testing.T) {
 	require.True(t, waiting.NextAttemptAt.After(time.Now()))
 	require.Equal(t, reconcile.RuntimeWaitingForWorker, reconcile.DiagnoseRuntimeOperation(waiting))
 }
+
+func TestAnEnvironmentPlacedButNotYetAcceptedByItsRuntimeIsInFlightUntilItIs(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	worker := randomID(t, "worker")
+	store := postgres.NewRuntimePlacementStore(pool)
+	journal := newReadFixture(pool).AssignmentRepository
+	inFlight := func() int {
+		probe := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+		var seen int
+		_, err := store.PlaceState(ctx, probe.AssignmentID, "cf-probe-"+probe.AssignmentID, func(state placement.State) (string, error) {
+			seen = state.Unsettled[worker]
+			return "", errors.New("probe only")
+		})
+		require.Error(t, err)
+		return seen
+	}
+	require.Equal(t, 0, inFlight())
+
+	held := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	topology := "cf-" + held.AssignmentID + "-g0"
+	_, err := store.Place(ctx, held.AssignmentID, topology, choose(worker))
+	require.NoError(t, err)
+	require.Equal(t, 0, inFlight(), "placed but its Apply operation does not exist yet: nothing to wait for")
+
+	apply, err := journal.EnsureApply(ctx, held.AssignmentID, 0, topology, 1, "sha256:rev", reconcile.ApplyInputDigest(nil), time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, 1, inFlight(), "an Apply the runtime has not accepted is in flight: the runtime's room statements do not include it")
+
+	_, err = pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='resupply' WHERE id=$1`, apply.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, inFlight(), "still waiting for its inputs: not accepted")
+
+	_, err = pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='pending',last_error='worker_admission_refused' WHERE id=$1`, apply.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, inFlight(), "an Apply the runtime refused stays pending and keeps its worker from being offered more")
+
+	apply, err = journal.Load(ctx, apply.ID)
+	require.NoError(t, err)
+	require.NoError(t, journal.Transition(ctx, apply, reconcile.RuntimeStatusSubmitted, randomID(t, "run"), "", ""))
+	require.Equal(t, 0, inFlight(), "accepted: it is in the runtime's ledger now, so its statements count it")
+}
+
+func TestInFlightIsCountedPerWorkerAndOnlyForApplies(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	a, b := randomID(t, "worker"), randomID(t, "worker")
+	store := postgres.NewRuntimePlacementStore(pool)
+	journal := newReadFixture(pool).AssignmentRepository
+	place := func(worker string) (string, string) {
+		f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+		topology := "cf-" + f.AssignmentID + "-g0"
+		_, err := store.Place(ctx, f.AssignmentID, topology, choose(worker))
+		require.NoError(t, err)
+		return f.AssignmentID, topology
+	}
+	for _, worker := range []string{a, a, b} {
+		id, topology := place(worker)
+		_, err := journal.EnsureApply(ctx, id, 0, topology, 1, "sha256:rev", reconcile.ApplyInputDigest(nil), time.Now().Add(time.Hour))
+		require.NoError(t, err)
+	}
+	// A release in progress is not an Apply in flight.
+	id, topology := place(b)
+	apply, err := journal.EnsureApply(ctx, id, 0, topology, 1, "sha256:rev", reconcile.ApplyInputDigest(nil), time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	apply, err = journal.Load(ctx, apply.ID)
+	require.NoError(t, err)
+	ref := randomID(t, "run")
+	require.NoError(t, journal.Transition(ctx, apply, reconcile.RuntimeStatusSubmitted, ref, "", ""))
+	apply, err = journal.Load(ctx, apply.ID)
+	require.NoError(t, err)
+	require.NoError(t, journal.Transition(ctx, apply, reconcile.RuntimeStatusSucceeded, ref, "", ""))
+	_, err = pool.Exec(ctx, `UPDATE assignments SET intent_revision=2 WHERE id=$1`, id)
+	require.NoError(t, err)
+	_, err = journal.Ensure(ctx, id, 0, reconcile.RuntimeIntentSuspend, topology, 2)
+	require.NoError(t, err)
+
+	probe := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	var got map[string]int
+	_, err = store.PlaceState(ctx, probe.AssignmentID, "cf-probe-"+probe.AssignmentID, func(state placement.State) (string, error) {
+		got = state.Unsettled
+		return "", errors.New("probe only")
+	})
+	require.Error(t, err)
+	require.Equal(t, 2, got[a])
+	require.Equal(t, 1, got[b], "the pending suspend of the fourth topology is not an Apply in flight")
+}
