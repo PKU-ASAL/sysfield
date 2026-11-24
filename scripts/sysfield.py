@@ -259,6 +259,9 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     raise SystemExit(code)
 
 
+PASSTHROUGH = {('compose',): 'compose.py', ('scenario', 'images'): 'scenario_images.py'}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog='sysfield', description=__doc__)
     sub = parser.add_subparsers(dest='cmd')
@@ -290,6 +293,9 @@ def main() -> None:
     checker.set_defaults(func=check_scenario)
     templates = actions.add_parser('templates' , help='列出可导入的内置模板')
     templates.set_defaults(func=lambda args: import_scenarios.list_templates())
+    images = actions.add_parser('images', help='核对或准备赛题镜像（参数同 scripts/scenario_images.py）')
+    images.add_argument('image_args', nargs=argparse.REMAINDER)
+    images.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/scenario_images.py'), *args.image_args]))
     for action, description in [('up', '发布、建赛、开赛并等就绪'), ('down', '归档联测比赛'),
                                 ('status', '查询联测状态'), ('clean', '删除联测环境和比赛记录')]:
         item = actions.add_parser(action, help=description)
@@ -341,6 +347,9 @@ def main() -> None:
     state.add_argument('state_args', nargs=argparse.REMAINDER)
     state.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/state_migration.py'), *args.state_args]))
 
+    raw = sub.add_parser('compose', help='用本实例的项目名与环境文件执行 docker compose（参数写在 -- 之后）')
+    raw.add_argument('compose_args', nargs=argparse.REMAINDER)
+    raw.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/compose.py'), *args.compose_args]))
     precheck = sub.add_parser('upgrade-precheck', help='只读升级兼容预检；不写数据库、不改变运行资源')
     precheck.add_argument('precheck_args', nargs=argparse.REMAINDER)
     precheck.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/upgrade_precheck.py'), *args.precheck_args]))
@@ -450,6 +459,14 @@ def main() -> None:
     reset.add_argument('--timeout', type=positive_integer, default=900)
     reset.set_defaults(func=cmd_script, script='cleanup.py')
 
+    # These hand every remaining argument to another tool, including options argparse would claim for itself.
+    for prefix, script in PASSTHROUGH.items():
+        if tuple(sys.argv[1:1 + len(prefix)]) == prefix:
+            try:
+                _run([sys.executable, str(REPO_ROOT / 'scripts' / script), *sys.argv[1 + len(prefix):]])
+            except subprocess.CalledProcessError as error:
+                raise SystemExit(error.returncode) from error
+            return
     args = parser.parse_args()
     if args.cmd is None:
         parser.print_help()
