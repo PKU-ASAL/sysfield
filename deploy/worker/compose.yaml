@@ -240,5 +240,18 @@ services:
       - "${SYSFIELD_OBSERVATION_LINK_HOST_ADDR:?set the management address}:${SYSFIELD_OBSERVATION_LINK_HOST_PORT:-39883}:39883"
     restart: unless-stopped
 
+  # 服务探测（SLA 页的“外部探测”）：从这台 worker 的宿主机视角探测本机环境网段里的服务。
+  # 环境网段只在各 worker 的宿主机上可达，控制面够不着，所以探测必须在这里发生。host 网络是为了
+  # 贴着宿主机网络；只监听管理地址（缺省取 SYSBOX_API_HOST_ADDR），不监听选手侧网卡。
+  # 无令牌、只读，口径同 resource-exporter：访问控制靠管理网。
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    logging: *bounded-logs
+    profiles: ["observe"]
+    network_mode: host
+    command:
+      - "--web.listen-address=${SYSFIELD_BLACKBOX_HOST_ADDR:-${SYSBOX_API_HOST_ADDR:?set the management address}}:${SYSFIELD_BLACKBOX_HOST_PORT:-9115}"
+    restart: unless-stopped
+
 volumes:
   sysbox-postgres-data:

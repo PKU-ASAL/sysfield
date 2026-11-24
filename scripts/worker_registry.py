@@ -63,6 +63,13 @@ def validate_join(record: dict) -> dict:
         body = record['observation']
         if not isinstance(body, dict) or any(not isinstance(body.get(k), str) or not body[k] for k in ('url', 'token')):
             raise ValueError('join record: observation needs url and token')
+    if 'sla' in record:
+        body = record['sla']
+        if not isinstance(body, dict) or set(body) != {'blackbox_url'} or not isinstance(body['blackbox_url'], str):
+            raise ValueError('join record: sla needs exactly blackbox_url')
+        parts = urlsplit(body['blackbox_url'])
+        if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.path not in ('', '/') or parts.query or parts.fragment:
+            raise ValueError('join record: sla blackbox_url must be a plain http(s) origin')
     if not isinstance(record.get('inventory_url'), str) or not record['inventory_url']:
         raise ValueError('join record: inventory_url is required')
     for url in (record['sysbox']['url'], record['gateway']['url'], record['inventory_url'],
@@ -283,7 +290,8 @@ def probe(entry_: dict, name: str, *, timeout: float = 5.0) -> list[str]:
     except ValueError:
         problems.append('its Sysbox API returned something that is not JSON')
     for label, url in (('access gateway', entry_['gateway']['url']),
-                       *((('observation reader', entry_['observation']['url']),) if 'observation' in entry_ else ())):
+                       *((('observation reader', entry_['observation']['url']),) if 'observation' in entry_ else ()),
+                       *((('service probe (blackbox)', entry_['blackbox_url']),) if entry_.get('blackbox_url') else ())):
         parts = urlsplit(url)
         try:
             with socket.create_connection((parts.hostname, parts.port or (443 if parts.scheme == 'https' else 80)), timeout=timeout):

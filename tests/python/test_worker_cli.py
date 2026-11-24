@@ -546,3 +546,39 @@ def test_a_new_deployment_declares_database_mode_from_the_start_with_no_marker_a
     assert calls and "worker-registry" in calls[0]
     ctx.settings = {"SYSFIELD_WORKER_REGISTRY": "env"}
     assert not cli.database_mode(ctx)
+
+
+def test_a_worker_with_observation_also_gets_a_service_probe_and_says_so_in_its_join_record(tmp_path):
+    record, _ = made_record(tmp_path)
+    env = join.parse_env((tmp_path / "worker-01.env").read_text())
+    assert env["SYSFIELD_BLACKBOX_HOST_ADDR"] == "10.0.0.2", "bound to the management address, never to every interface"
+    assert record["sla"] == {"blackbox_url": "http://10.0.0.2:9115"}
+
+
+def test_without_observation_there_is_no_probe_and_no_sla_section(tmp_path):
+    record, _ = made_record(tmp_path, tetragon_image="", observation_volume_id="")
+    assert "sla" not in record
+    assert "SYSFIELD_BLACKBOX_HOST_ADDR" not in join.parse_env((tmp_path / "worker-01.env").read_text())
+
+
+def test_a_join_record_with_an_sla_section_is_checked_and_an_older_one_is_still_valid(tmp_path):
+    record, _ = made_record(tmp_path)
+    assert reg.validate_join(dict(record))["sla"]["blackbox_url"] == "http://10.0.0.2:9115"
+    older = {k: v for k, v in record.items() if k != "sla"}
+    assert "sla" not in reg.validate_join(older)
+    for bad in ({}, {"blackbox_url": ""}, {"blackbox_url": "http://u:p@10.0.0.2:9115"}, {"blackbox_url": "http://10.0.0.2:9115/x"},
+                {"blackbox_url": "ftp://10.0.0.2:9115"}, {"blackbox_url": "http://10.0.0.2:9115", "token": "x"}):
+        with pytest.raises(ValueError, match="sla"):
+            reg.validate_join({**record, "sla": bad})
+
+
+def test_adding_a_worker_probes_its_blackbox_and_refuses_one_that_does_not_answer(tmp_path):
+    import socket
+    record, _ = made_record(tmp_path)
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+    entry = reg.entry_from_join(record)
+    entry["blackbox_url"] = f"http://127.0.0.1:{port}"
+    problems = [p for p in reg.probe(entry, "worker-01", timeout=0.5) if "blackbox" in p]
+    assert problems and "not reachable" in problems[0]

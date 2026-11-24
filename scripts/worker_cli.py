@@ -99,6 +99,8 @@ def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None
     record = registry.validate_join(json.loads(join_text))
     name = record['name']
     entry = registry.entry_from_join(record)
+    if 'sla' in record:
+        entry['blackbox_url'] = record['sla']['blackbox_url']
     if not args.no_probe:
         problems = registry.probe(entry, name)
         if problems:

@@ -32,6 +32,9 @@ func FromJoin(data []byte) (Entry, error) {
 			Token string `json:"token"`
 		} `json:"observation"`
 		InventoryURL string `json:"inventory_url"`
+		SLA          *struct {
+			BlackboxURL string `json:"blackbox_url"`
+		} `json:"sla"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -46,6 +49,12 @@ func FromJoin(data []byte) (Entry, error) {
 		Reason: "registered from a join record"}
 	if rec.Observation != nil {
 		e.ObservationURL, e.ObservationToken = strings.TrimRight(rec.Observation.URL, "/"), rec.Observation.Token
+	}
+	if rec.SLA != nil {
+		if rec.SLA.BlackboxURL == "" {
+			return Entry{}, errors.New("the join record's sla section needs a blackbox_url")
+		}
+		e.BlackboxURL = strings.TrimRight(rec.SLA.BlackboxURL, "/")
 	}
 	if err := e.Validate(); err != nil {
 		return Entry{}, err

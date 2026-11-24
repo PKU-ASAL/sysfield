@@ -124,6 +124,10 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
   - 可重复运行：已经 `pending` 的同名 worker 会继续（发布是幂等的），已经在服务的则拒绝。join 文件以只读方式挂进一次性容器，令牌不出现在任何命令行或输出里。
   - 二进制文件：运行时的发布接口只收文本，bundle 的 `sysbox/` 下有非 UTF-8 文件时报错。
 
+### 每台 worker 的服务探测（SLA，迁移 044）
+
+SLA 页的“外部探测”必须发生在环境所在的宿主机：环境网段只在各 worker 上可达，控制面够不着。所以启用 `observe` 的 worker 的栈里多一个 `blackbox`（host 网络，**只监听管理地址**，缺省取 `SYSBOX_API_HOST_ADDR`，端口 9115，无令牌、只读，访问控制沿用 `resource-exporter` 的口径：靠管理网）。`worker init` 在启用观测时把 `sla.blackbox_url` 写进 join 文件，`worker add` 探测它是否可达，注册表的 `workers.blackbox_url` 记下它（可空，不是秘密，不进加密的令牌块）。没有这个字段的 worker（没开 `observe`，或在此之前加入）表示没有 SLA 探测，`worker list` 显示 `sla=false`，收集器跳过它。进程存活（`process-exporter`）这次不做。控制面如何用这个地址见 SLA 的后续改动。
+
 ### 子网分配与不可达的 worker
 
 分配新一代的子网前要读各 worker 的库存。数据库登记下，来源按 worker 名保存：某台读不到时，只有它已 `retired`，或有一代已被管理员确认残留且尚未解决，才不再等它；否则分配失败，和以前一样。`cordoned` 的 worker 仍须应答。它名下已占用的子网记录一直保留，不会被借出。手写的地址数组没有名字，永远必须全部应答。

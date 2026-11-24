@@ -170,3 +170,25 @@ func TestOnlyRevisionsOfCampaignsThatCanStillCreateEnvironmentsAreNeeded(t *test
 	require.NoError(t, err)
 	require.False(t, has(f.RevisionID), "a scenario retired from its campaign no longer needs to be on a new worker")
 }
+
+func TestAWorkersBlackboxAddressIsStoredWithoutBeingASecretAndOlderRowsHaveNone(t *testing.T) {
+	store, pool := freshWorkers(t)
+	ctx := t.Context()
+	withSLA := workerEntry("worker-a", "10.0.0.2", workerregistry.Active)
+	withSLA.BlackboxURL = "http://10.0.0.2:9115"
+	require.NoError(t, store.Insert(ctx, withSLA, "admin:1"))
+	require.NoError(t, store.Insert(ctx, workerEntry("worker-b", "10.0.0.3", workerregistry.Active), "admin:1"))
+	snap, err := store.Snapshot(ctx)
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, e := range snap.Entries {
+		got[e.Name] = e.BlackboxURL
+	}
+	require.Equal(t, map[string]string{"worker-a": "http://10.0.0.2:9115", "worker-b": ""}, got)
+	var column *string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT blackbox_url FROM workers WHERE name='worker-b'`).Scan(&column))
+	require.Nil(t, column, "no SLA is NULL, not an empty string")
+	var blob []byte
+	require.NoError(t, pool.QueryRow(ctx, `SELECT secrets FROM workers WHERE name='worker-a'`).Scan(&blob))
+	require.NotContains(t, string(blob), "9115", "the address is not part of the encrypted secrets")
+}

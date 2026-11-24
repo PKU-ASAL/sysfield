@@ -94,7 +94,7 @@ func (s *WorkerStore) Epoch(ctx context.Context) (int64, error) {
 	return epoch, err
 }
 
-const workerColumns = `name,state,capacity,sysbox_url,gateway_id,gateway_url,COALESCE(observation_url,''),inventory_url,secrets,state_reason,version`
+const workerColumns = `name,state,capacity,sysbox_url,gateway_id,gateway_url,COALESCE(observation_url,''),inventory_url,COALESCE(blackbox_url,''),secrets,state_reason,version`
 
 // Snapshot reads every worker and the epoch it was read at in one transaction, so the two always agree.
 func (s *WorkerStore) Snapshot(ctx context.Context) (workerregistry.Snapshot, error) {
@@ -116,7 +116,7 @@ func (s *WorkerStore) Snapshot(ctx context.Context) (workerregistry.Snapshot, er
 		var e workerregistry.Entry
 		var state string
 		var blob []byte
-		if err = rows.Scan(&e.Name, &state, &e.Capacity, &e.RuntimeURL, &e.GatewayID, &e.GatewayURL, &e.ObservationURL, &e.InventoryURL, &blob, &e.Reason, &e.Version); err != nil {
+		if err = rows.Scan(&e.Name, &state, &e.Capacity, &e.RuntimeURL, &e.GatewayID, &e.GatewayURL, &e.ObservationURL, &e.InventoryURL, &e.BlackboxURL, &blob, &e.Reason, &e.Version); err != nil {
 			return snap, err
 		}
 		e.State = workerregistry.State(state)
@@ -145,9 +145,9 @@ func (s *WorkerStore) Insert(ctx context.Context, e workerregistry.Entry, actor 
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO workers(name,state,capacity,sysbox_url,gateway_id,gateway_url,observation_url,inventory_url,secrets,state_changed_by,created_by,state_reason)
- VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9,$10,$10,$11)`,
-		e.Name, string(e.State), e.Capacity, e.RuntimeURL, e.GatewayID, e.GatewayURL, e.ObservationURL, e.InventoryURL, blob, actor, e.Reason)
+	_, err = s.pool.Exec(ctx, `INSERT INTO workers(name,state,capacity,sysbox_url,gateway_id,gateway_url,observation_url,inventory_url,blackbox_url,secrets,state_changed_by,created_by,state_reason)
+ VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,NULLIF($9,''),$10,$11,$11,$12)`,
+		e.Name, string(e.State), e.Capacity, e.RuntimeURL, e.GatewayID, e.GatewayURL, e.ObservationURL, e.InventoryURL, e.BlackboxURL, blob, actor, e.Reason)
 	if err != nil {
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" {
@@ -184,9 +184,9 @@ func (s *WorkerStore) ImportAll(ctx context.Context, entries []workerregistry.En
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO workers(name,state,capacity,sysbox_url,gateway_id,gateway_url,observation_url,inventory_url,secrets,state_changed_by,created_by,state_reason)
- VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9,$10,$10,$11)`,
-			e.Name, string(e.State), e.Capacity, e.RuntimeURL, e.GatewayID, e.GatewayURL, e.ObservationURL, e.InventoryURL, blob, actor, "imported from environment variables"); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO workers(name,state,capacity,sysbox_url,gateway_id,gateway_url,observation_url,inventory_url,blackbox_url,secrets,state_changed_by,created_by,state_reason)
+ VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,NULLIF($9,''),$10,$11,$11,$12)`,
+			e.Name, string(e.State), e.Capacity, e.RuntimeURL, e.GatewayID, e.GatewayURL, e.ObservationURL, e.InventoryURL, e.BlackboxURL, blob, actor, "imported from environment variables"); err != nil {
 			return fmt.Errorf("worker %s: %w", e.Name, err)
 		}
 	}

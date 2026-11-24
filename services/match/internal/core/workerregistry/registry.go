@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -72,8 +73,10 @@ type Entry struct {
 	ObservationURL   string
 	ObservationToken string
 	InventoryURL     string
-	Version          int
-	Reason           string
+	// BlackboxURL is the worker's own service-probe address; empty means the worker has no SLA probe. Not a secret.
+	BlackboxURL string
+	Version     int
+	Reason      string
 }
 
 func (e Entry) String() string { return fmt.Sprintf("worker %s (%s)", e.Name, e.State) }
@@ -90,6 +93,8 @@ func (e Entry) Validate() error {
 		return errors.New("a worker needs sysbox, gateway and inventory endpoints and tokens")
 	case (e.ObservationURL == "") != (e.ObservationToken == ""):
 		return errors.New("observation url and token go together")
+	case e.BlackboxURL != "" && !plainOrigin(e.BlackboxURL):
+		return errors.New("the blackbox address must be a plain http(s) origin")
 	}
 	return nil
 }
@@ -176,4 +181,11 @@ func (s Snapshot) InventoryJSON() string {
 		urls = append(urls, e.InventoryURL)
 	}
 	return compact(urls)
+}
+
+// plainOrigin accepts scheme://host[:port] and nothing else: no path, query, fragment or credentials.
+func plainOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil &&
+		u.Path == "" && u.RawQuery == "" && u.Fragment == "" && !u.ForceQuery && u.Opaque == ""
 }

@@ -59,8 +59,18 @@ def test_unknown_node_role_is_rejected(tmp_path):
 # ── a complete Sysbox per worker ────────────────────────────────────────────
 
 def test_worker_stack_is_an_execution_host_with_its_own_sysbox():
-    assert sorted(stacks()[1]) == ['access', 'observation-consumer', 'observation-reader', 'resource-exporter',
+    assert sorted(stacks()[1]) == ['access', 'blackbox', 'observation-consumer', 'observation-reader', 'resource-exporter',
                                    'sysbox-agent', 'sysbox-api', 'sysbox-host', 'sysbox-postgres', 'tetragon']
+
+
+def test_worker_blackbox_probes_from_the_host_listens_only_on_the_management_address_and_needs_observe():
+    box = stacks()[1]['blackbox']
+    assert box['network_mode'] == 'host' and box['profiles'] == ['observe']
+    assert 'privileged' not in box and 'cap_add' not in box, 'it needs the host network, nothing more'
+    (listen,) = box['command']
+    assert listen.startswith('--web.listen-address=') and 'SYSBOX_API_HOST_ADDR' in listen, \
+        'a missing explicit address falls back to the management address, never to every interface'
+    assert not listen.startswith('--web.listen-address=:') and '0.0.0.0' not in listen
 
 
 @pytest.mark.parametrize('name', ['sysbox-postgres', 'sysbox-host', 'sysbox-agent', 'access'])

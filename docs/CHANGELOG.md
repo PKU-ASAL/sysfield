@@ -1,5 +1,14 @@
 # 重要变化
 
+## 未发布：SLA 多机适配第 2 步（worker 侧 Blackbox 与注册表，迁移 044）
+
+影响 `services/match`（注册表、join 文件、`worker list`）、`scripts/worker_*.py`、`deploy/worker/compose.yaml`。**新增迁移 044（`workers.blackbox_url`，可空），不改 API。兼容：旧 join 文件、旧 worker.env 都照常工作。迁移 044 与 041 到 043 同一口径，1120 联测关闭（2026-11-27 15:55 UTC）前不得上生产。**
+
+- worker 栈新增 `blackbox`（`observe` profile，host 网络，只监听管理地址，缺省取 `SYSBOX_API_HOST_ADDR`，端口 9115）。老的 `worker.env` 没有新变量也能起，监听同一个管理地址。
+- `worker init` 在启用观测时写 `SYSFIELD_BLACKBOX_HOST_ADDR` 并在 join 文件里加 `sla.blackbox_url`；`worker add` 探测它，不可达就不登记。注册表记下它，`worker list` 显示 `sla=true|false`；没有这个字段表示没有 SLA 探测。
+- 这一步不改变任何用户可见的行为：控制面还没有用这个地址，收集器与 Prometheus 的改动是下一个 PR。
+- 验证：join 解析（含坏值、未知字段、旧记录）、PostgreSQL 读写与旧行为空、Python 的 join/校验/探测测试，三处变异检查；worker compose 在“新变量缺省”和“显式设置”两种环境下渲染监听地址正确，不开 `observe` 时不启动。真实栈未验证（需要 `prom/blackbox-exporter` 镜像预装进 worker，并确认它够得着环境网段）。
+
 ## 未发布：按 worker 的剩余容量分配环境
 
 影响 `services/match`（放置、`Fleet` 探测）。**不新增迁移，不改 API，不改赛题。依赖 Sysbox 的 `GET /v1/agents/{agent}/capacity`（Sysbox `dev` #128）；没有它的 Sysbox 行为与以前完全一样。**

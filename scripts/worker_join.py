@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SYSBOX_PORT, GATEWAY_CONTROL_PORT, GATEWAY_DATA_PORT, INVENTORY_PORT, OBSERVATION_LINK_PORT = 39876, 39881, 39820, 39892, 39883
+BLACKBOX_PORT = 9115
 INGEST_PORT_PATH = '/internal/observation-ingest'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,62}\Z')
 SCHEMA = 1
@@ -79,6 +80,8 @@ def worker_env(name: str, secret: WorkerSecrets, *, advertise: str, endpoint: st
             'SYSFIELD_TETRAGON_IMAGE': tetragon_image, 'SYSFIELD_OBS_VOLUME_ID': observation_volume_id,
             'SYSFIELD_OBSERVATION_LINK_TOKEN': secret.link_token, 'SYSFIELD_OBSERVATION_LINK_HOST_ADDR': advertise,
             'SYSFIELD_OBSERVATION_INGEST_URL': ingest_url.rstrip('/') + INGEST_PORT_PATH,
+            # The service probe (SLA) comes with the observe services; it listens only on the management address.
+            'SYSFIELD_BLACKBOX_HOST_ADDR': advertise,
         })
     return {key: value for key, value in values.items() if value != ''}
 
@@ -96,6 +99,8 @@ def join_record(name: str, env: dict[str, str]) -> dict:
     if env.get('SYSFIELD_OBSERVATION_LINK_TOKEN'):
         record['observation'] = {'url': f'http://{advertise}:{OBSERVATION_LINK_PORT}',
                                  'token': env['SYSFIELD_OBSERVATION_LINK_TOKEN']}
+    if env.get('SYSFIELD_BLACKBOX_HOST_ADDR'):
+        record['sla'] = {'blackbox_url': f"http://{env['SYSFIELD_BLACKBOX_HOST_ADDR']}:{BLACKBOX_PORT}"}
     return record
 
 

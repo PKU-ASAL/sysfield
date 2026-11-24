@@ -206,7 +206,7 @@ func listWorkers(ctx context.Context, store workerAdmin, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "epoch %d, %d workers\n", snap.Epoch, len(snap.Entries))
 	for _, e := range snap.Entries {
-		fmt.Fprintf(out, "%s\t%s\tcapacity=%d\tsysbox=%s\tobservation=%t\tversion=%d\t%s\n", e.Name, e.State, e.Capacity, e.RuntimeURL, e.ObservationURL != "", e.Version, e.Reason)
+		fmt.Fprintf(out, "%s\t%s\tcapacity=%d\tsysbox=%s\tobservation=%t\tsla=%t\tversion=%d\t%s\n", e.Name, e.State, e.Capacity, e.RuntimeURL, e.ObservationURL != "", e.BlackboxURL != "", e.Version, e.Reason)
 	}
 	return nil
 }
