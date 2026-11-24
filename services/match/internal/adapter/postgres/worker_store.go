@@ -29,6 +29,7 @@ var (
 	ErrWorkerExists      = errors.New("worker is already registered")
 	ErrWorkerTransition  = errors.New("that state change is not allowed")
 	ErrWorkerVersion     = errors.New("worker changed since it was read; retry")
+	ErrWorkerNotDrained  = errors.New("the worker still holds environments or registered peers")
 	ErrWorkerRegistryOld = errors.New("the worker registry already has workers")
 )
 
@@ -213,6 +214,9 @@ func (s *WorkerStore) SetState(ctx context.Context, name string, to workerregist
 	if expectedVersion != 0 && expectedVersion != version {
 		return ErrWorkerVersion
 	}
+	if to == workerregistry.Retired {
+		return fmt.Errorf("%w: retirement has its own checks; use Retire", ErrWorkerTransition)
+	}
 	if !workerregistry.CanTransition(workerregistry.State(from), to) {
 		return fmt.Errorf("%w: %s -> %s", ErrWorkerTransition, from, to)
 	}
@@ -265,4 +269,82 @@ func (s *WorkerStore) NeededRevisions(ctx context.Context) ([]Revision, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// holdsOnWorker lists, for every topology placed on the worker, whether it still owns resources there (its newest
+// operation is not a completed release, the rule liveLoad uses), whether a peer is still registered on its gateway,
+// and whether an administrator has acknowledged its residue.
+const holdsOnWorker = `
+SELECT p.topology,
+ (latest.intent IS NULL OR latest.intent = 'apply' OR latest.status <> 'succeeded') AS held,
+ EXISTS(SELECT 1 FROM access_leases l WHERE l.topology=p.topology AND l.deregistered_at IS NULL) AS peer,
+ EXISTS(SELECT 1 FROM assignment_generations g WHERE g.topology=p.topology AND g.residue_acknowledged_at IS NOT NULL AND g.residue_resolved_at IS NULL) AS acknowledged
+FROM runtime_placements p
+LEFT JOIN LATERAL (
+    SELECT o.intent, o.status FROM assignment_runtime_operations o
+    WHERE o.topology = p.topology
+    ORDER BY o.intent_revision DESC, o.created_at DESC, o.id DESC LIMIT 1
+) latest ON true
+WHERE p.worker=$1`
+
+// Retire makes a cordoned worker final. It is refused while any topology placed there still owns resources or any
+// peer is still registered on its gateway, because both can only be cleaned through that worker. carryResidue lets
+// the operator retire over generations whose residue an administrator has already acknowledged (the worker is gone
+// for good); it excuses nothing else and does not mark the residue resolved. It returns how many were carried.
+// The placement lock keeps a concurrent placement from landing on the worker while it is checked.
+func (s *WorkerStore) Retire(ctx context.Context, name, reason, actor string, carryResidue bool) (int, error) {
+	if actor == "" || reason == "" {
+		return 0, errors.New("an actor and a reason are required")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, placementLock); err != nil {
+		return 0, err
+	}
+	var from string
+	if err = tx.QueryRow(ctx, `SELECT state FROM workers WHERE name=$1 FOR UPDATE`, name).Scan(&from); errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrWorkerNotFound
+	} else if err != nil {
+		return 0, err
+	}
+	if !workerregistry.CanTransition(workerregistry.State(from), workerregistry.Retired) {
+		return 0, fmt.Errorf("%w: %s -> retired (cordon the worker first)", ErrWorkerTransition, from)
+	}
+	rows, err := tx.Query(ctx, holdsOnWorker, name)
+	if err != nil {
+		return 0, err
+	}
+	blocking, carried := 0, 0
+	for rows.Next() {
+		var topology string
+		var held, peer, acknowledged bool
+		if err = rows.Scan(&topology, &held, &peer, &acknowledged); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		switch {
+		case !held && !peer:
+		case acknowledged && carryResidue:
+			carried++
+		default:
+			blocking++
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return 0, err
+	}
+	if blocking > 0 {
+		return 0, fmt.Errorf("%w: %d topologies or peers must be released first", ErrWorkerNotDrained, blocking)
+	}
+	if carried > 0 {
+		reason = fmt.Sprintf("%s (carried residue of %d generations)", reason, carried)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE workers SET state='retired',state_reason=$2,state_changed_by=$3,state_changed_at=clock_timestamp(),version=version+1 WHERE name=$1`, name, reason, actor); err != nil {
+		return 0, err
+	}
+	return carried, tx.Commit(ctx)
 }

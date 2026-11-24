@@ -1,0 +1,264 @@
+"""A competition whose fleet changes while it runs.
+
+Starts like the three-server guide: every host is brought up with `sysfield worker init` and `sysfield worker up`,
+the control plane learns of them from their join files, and the registry is then moved into the database. A third
+host is racked later and joins through `worker add` without restarting anything. An nginx in front of the stack
+uses the production audit configuration, so every call by a team, an administrator or a service is on record.
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import urllib.request
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from tests.e2e.harness.multihost import GUEST_ENV, GUEST_HOME, MultiHostStack, SYSBOX_PORT
+from tests.e2e.harness.stack import Endpoints, ROOT, _free_port
+from tests.e2e.support.audit import EXAMPLE, LOG_PATH, parse_audit_log, render_audit_conf
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import worker_cli  # noqa: E402
+
+AUDIT_IMAGE = "docker.1ms.run/library/nginx:1.27"
+REGISTRY_VARIABLES = ("SYSFIELD_SYSBOX_WORKERS_JSON", "SYSFIELD_GATEWAYS_JSON", "SYSFIELD_OBSERVATION_WORKERS_JSON",
+                      "SYSFIELD_SUBNET_INVENTORY_URLS")
+
+
+class ElasticStack(MultiHostStack):
+    register_by_cli = True
+    use_worker_up = True
+
+    def __init__(self, lab, artifact_dir: Path, *, worker_capacity: int = 1, audit: bool = True):
+        super().__init__(lab, artifact_dir, web_host_addr="0.0.0.0", worker_capacity=worker_capacity)
+        self.audit = audit
+        self.capacity = worker_capacity
+        self.audit_port = _free_port()
+        self.audit_name = f"{self.stack.project}-audit"
+        self.audit_dir = self.stack.artifact_dir / "audit"
+        self.log_lines: list[str] = []
+        # A new deployment: the registry lives in the database from the first start and starts empty. None of the four
+        # worker variables is set; every worker, the first included, joins with `worker add`.
+        environment = {key: value for key, value in self.stack.extra_environment.items() if key not in REGISTRY_VARIABLES}
+        self.stack.extra_environment = {**environment, "SYSFIELD_WORKER_REGISTRY": "database"}
+        self.joined: list[str] = []
+        # The proxy is the public origin, as the domain is in production: cookies and redirects are bound to it.
+        if audit:
+            self.stack.extra_environment = {**self.stack.extra_environment,
+                                            "SYSFIELD_AUTH_ORIGIN": f"http://127.0.0.1:{self.audit_port}"}
+
+    def log(self, message: str) -> None:
+        line = f"[{time.strftime('%H:%M:%S')}] {message}"
+        self.log_lines.append(line)
+        print(line, flush=True)
+
+    # ── the audit proxy ─────────────────────────────────
+
+    def endpoints(self) -> Endpoints:
+        inner = self.stack.endpoints()
+        if not self.audit:
+            return inner
+        return Endpoints(web=f"http://127.0.0.1:{self.audit_port}", sysbox=inner.sysbox, postgres_port=inner.postgres_port)
+
+    def direct_web(self) -> str:
+        return f"http://127.0.0.1:{self.stack.ports['web']}"
+
+    def start_audit_proxy(self) -> None:
+        self.audit_dir.mkdir(parents=True, exist_ok=True, mode=0o755)
+        (self.audit_dir / "logs").mkdir(exist_ok=True, mode=0o777)
+        (self.audit_dir / "logs").chmod(0o777)
+        conf = render_audit_conf(EXAMPLE.read_text(), listen_port=self.audit_port, upstream_port=self.stack.ports["web"])
+        (self.audit_dir / "default.conf").write_text(conf)
+        subprocess.run(["docker", "run", "-d", "--name", self.audit_name, "--network", "host",
+                        "--label", f"sysfield.e2e.project={self.stack.project}",
+                        "-v", f"{self.audit_dir / 'default.conf'}:/etc/nginx/conf.d/default.conf:ro",
+                        "-v", f"{self.audit_dir / 'logs'}:/var/log/nginx", AUDIT_IMAGE],
+                       check=True, capture_output=True, text=True)
+        # `docker run -d` returns before nginx listens; the first request must not race it.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.audit_port}/health", timeout=3):
+                    break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("the audit proxy did not start answering")
+                time.sleep(0.5)
+        self.log(f"audit proxy on :{self.audit_port} in front of the web entrance :{self.stack.ports['web']}")
+
+    def audit_text(self) -> str:
+        path = self.audit_dir / "logs" / Path(LOG_PATH).name
+        return path.read_text() if path.exists() else ""
+
+    def audit_records(self) -> list[dict]:
+        return parse_audit_log(self.audit_text())
+
+    # ── the registry, in the database ───────────────────
+
+    def registry_run(self):
+        """`worker_cli` runs its one-shot commands through this: the api image of this run's control plane."""
+        def run(*args, input=None):
+            return self.stack._compose(*args, capture_output=True, input=input).stdout
+        return run
+
+    def start(self) -> Endpoints:
+        """The control plane alone, with an empty fleet: no worker exists yet, and none is needed to start."""
+        (self.stack.artifact_dir / "state").mkdir(parents=True, mode=0o700)
+        self.stack._compose("build", "api", "web", "mock-uaaa")
+        self.stack._compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "240")
+        self.log("control plane started with an empty worker registry")
+        return self.stack.endpoints()
+
+    def join_initial_workers(self, admin: str, names: list[str] | None = None) -> None:
+        """Bring the hosts that are up from the start into the fleet: installed in parallel, joined one by one."""
+        from concurrent.futures import ThreadPoolExecutor
+        todo = [w for w in self.lab.workers if names is None or w.name in names]
+        with ThreadPoolExecutor(max_workers=len(todo)) as pool:
+            list(pool.map(self.bring_up_worker, todo))
+        for worker in todo:
+            self.join_worker(worker.name, admin)
+
+    def worker_table(self, admin: str) -> dict[str, dict]:
+        """name -> {state, capacity...} as `worker list` prints it (no tokens)."""
+        listing = worker_cli.registry_command(None, "list", "--admin", admin, run=self.registry_run())
+        table = {}
+        for line in listing.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 3 and parts[0]:
+                table[parts[0]] = {"state": parts[1], "capacity": parts[2], "line": line,
+                                   "observation": "observation=true" in line}
+        return table
+
+    def container_started_at(self, service: str) -> str:
+        result = self.stack._compose("ps", "-q", service, capture_output=True)
+        container = result.stdout.strip().splitlines()[0]
+        return subprocess.run(["docker", "inspect", "-f", "{{.State.StartedAt}}", container], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    # ── a host joining mid-competition ──────────────────
+
+    def add_worker(self, name: str, admin: str) -> dict:
+        """Boot a deferred host, set it up with `worker init` and `worker up`, then `worker add` from the control plane."""
+        started = time.monotonic()
+        worker = next(w for w in self.lab.config.workers if w.name == name)
+        self.lab.boot(name)
+        self.log(f"{name}: host booted in {time.monotonic() - started:.0f}s")
+        self.bring_up_worker(worker)
+        self.log(f"{name}: worker init and worker up finished")
+        return {**self.join_worker(name, admin), "seconds": round(time.monotonic() - started, 1)}
+
+    def join_worker(self, name: str, admin: str) -> dict:
+        """`worker add` for a host that is already set up: the same command for the first worker and for every other."""
+        started = time.monotonic()
+        guest = self.lab.guests[name]
+        join = self.stack.artifact_dir / f"{name}.join.json"
+        join.write_bytes(guest.run(f"cat {GUEST_HOME}/worker.join.json").stdout)
+        join.chmod(0o600)
+        self.wait_agent_online(name)
+        messages: list[str] = []
+        args = SimpleNamespace(join_file=str(join), admin=admin, no_probe=False, scenarios=None, reason=None)
+        worker_cli.add_to_database(args, None, out=lambda text: (messages.append(text), self.log(f"{name}: {text}")),
+                                   run=self.registry_run())
+        if self.capacity:
+            worker_cli.run_database(SimpleNamespace(action="capacity", name=name, value=self.capacity, admin=admin,
+                                                    reason="same limit as the other workers"), None, out=self.log,
+                                    run=self.registry_run())
+        self.joined.append(name)
+        self.wait_registry_applied(len(self.joined))
+        return {"seconds": round(time.monotonic() - started, 1), "messages": messages}
+
+    def wait_registry_applied(self, workers: int, timeout: float = 60) -> None:
+        """`worker add` says the running services pick the worker up within seconds. Placement that happens before
+        they have is not a defect, so a caller that places something next waits until api has applied it."""
+        needle = f"applied epoch"
+        deadline = time.monotonic() + timeout
+        while True:
+            logs = self.stack._compose("logs", "--no-color", "api", capture_output=True).stdout
+            applied = [line for line in logs.splitlines() if needle in line]
+            if applied and f"({workers} workers)" in applied[-1]:
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"api has not applied a registry of {workers} workers: {applied[-1:] }")
+            time.sleep(2)
+
+    def try_register_again(self, name: str, admin: str) -> bool:
+        """Offer a known worker's join file to `worker add` once more; True when the registry refuses it."""
+        guest = self.lab.guests[name]
+        join = self.stack.artifact_dir / f"{name}.again.join.json"
+        join.write_bytes(guest.run(f"cat {GUEST_HOME}/worker.join.json").stdout)
+        join.chmod(0o600)
+        try:
+            worker_cli.registry_command(None, "add", "--join-file", "-", "--admin", admin,
+                                        run=self.registry_run(), stdin=join.read_text())
+        except subprocess.CalledProcessError:
+            return True
+        finally:
+            join.unlink(missing_ok=True)
+        return False
+
+    def wait_agent_online(self, name: str, timeout: float = 120) -> None:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if self.agent(name).get("status") == "online":
+                    return
+            except Exception:  # noqa: BLE001 - polled until the deadline
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"{name} did not come online")
+            time.sleep(2)
+
+    def cordon_worker(self, name: str, admin: str) -> None:
+        args = SimpleNamespace(action="cordon", name=name, admin=admin, reason="E2E: draining")
+        worker_cli.run_database(args, None, out=self.log, run=self.registry_run())
+
+    def retire_is_refused(self, name: str, admin: str) -> bool:
+        """True when `worker retire` refuses (for instance because the worker still holds environments)."""
+        args = SimpleNamespace(action="retire", name=name, admin=admin, reason="E2E: trying early", carry_residue=False)
+        try:
+            worker_cli.run_database(args, None, out=self.log, run=self.registry_run())
+        except subprocess.CalledProcessError:
+            return True
+        return False
+
+    def retire_worker(self, name: str, admin: str, *, carry_residue: bool = False) -> str:
+        run = self.registry_run()
+        already = self.worker_table(admin)[name]["state"] == "cordoned"
+        for action, reason in (("cordon", "leaving the fleet"), ("retire", "hardware returned")):
+            if action == "cordon" and already:
+                continue
+            args = SimpleNamespace(action=action, name=name, admin=admin, reason=reason,
+                                   carry_residue=carry_residue and action == "retire")
+            worker_cli.run_database(args, None, out=self.log, run=run)
+        return self.worker_table(admin)[name]["state"]
+
+    # ── a worker host failing and coming back ───────────
+
+    def worker_stack(self, name: str, action: str) -> None:
+        """Stop or start every container of a worker's stack: the host's services all vanish, or all return.
+
+        The guest itself stays up, so its Docker and the environments' containers survive a `stop` of the worker
+        stack only if they are outside it; the environments belong to that host's Sysbox and keep running."""
+        assert action in ("stop", "start")
+        self.lab.guests[name].run(
+            f"cd {GUEST_HOME} && python3 scripts/compose.py --env-file {GUEST_ENV} -- {action}", timeout=300)
+        self.log(f"{name}: worker stack {action}ped" if action == "stop" else f"{name}: worker stack started")
+
+    # ── teardown and diagnostics ────────────────────────
+
+    def stop(self) -> None:
+        super().stop()
+        subprocess.run(["docker", "rm", "-f", self.audit_name], check=False, capture_output=True)
+
+    def capture_diagnostics(self) -> None:
+        super().capture_diagnostics()
+        target = self.stack.artifact_dir / "diagnostics"
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            (target / "elastic-steps.log").write_text("\n".join(self.log_lines) + "\n")
+            (target / "audit.jsonl").write_text(self.audit_text())
+            logs = subprocess.run(["docker", "logs", "--tail", "300", self.audit_name], capture_output=True, text=True)
+            (target / "audit-proxy.log").write_text(logs.stdout + logs.stderr)
+        except Exception:  # noqa: BLE001 - diagnostics must not mask the failure
+            pass

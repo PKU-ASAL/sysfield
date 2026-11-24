@@ -167,9 +167,38 @@ def cmd_create_service(args: argparse.Namespace) -> None:
         print(token)
 
 
+def worker_up(ctx, args: argparse.Namespace, out=print) -> None:
+    """Start one worker host from its worker.env: the five manual steps of the three-server guide, in order.
+
+    Every step is idempotent (the Sysbox setup stages report "already done" and exit 0, and Compose only changes what
+    differs), so running it again after a failure resumes instead of re-registering anything. A read-only check runs
+    first and stops on conflicts before anything is written."""
+    image = _sysbox_image(ctx)
+    out(f'Sysbox 镜像：{image}')
+    _ensure_sysbox_image(image, pull=not args.no_pull)
+    out('1/5 只读检查本机 Sysbox 状态')
+    _run_sysbox_step(args, 'check')
+    out('2/5 准备签名宿主配置')
+    _run_sysbox_step(args, 'prepare')
+    out('3/5 启动 Sysbox 数据库与 API')
+    compose.preflight(ctx, services=('sysbox-postgres', 'sysbox-api'))
+    compose.run(ctx, 'up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '120', 'sysbox-postgres', 'sysbox-api')
+    out('4/5 注册并安装宿主身份（已有身份不会被覆盖）')
+    _run_sysbox_step(args, 'enroll')
+    _run_sysbox_step(args, 'check')
+    out('5/5 启动本机其余服务（接入、子网库存，以及启用时的观测）')
+    compose.run(ctx, 'up', '-d')
+    out('完成。把 worker.join.json 交给控制面，然后在控制面运行 ./sysfield worker add --from worker.join.json')
+
+
 def cmd_worker(args: argparse.Namespace) -> None:
     if args.action == 'init':
         worker_cli.run_init(args)
+        return
+    if args.action == 'up':
+        ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
+                               environ=os.environ)
+        worker_up(ctx, args)
         return
     ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
                            environ=os.environ)
@@ -324,7 +353,7 @@ def main() -> None:
     service.add_argument('--output', help='写入 token 文件；不指定时只打印一次 token')
     service.add_argument('--force', action='store_true', help='允许覆盖已有 token 文件')
     service.set_defaults(func=cmd_create_service)
-    wk = sub.add_parser('worker', help='登记与管理 worker：init（在 worker 上）、add/list/cordon/uncordon/capacity/adopt（在控制面上）')
+    wk = sub.add_parser('worker', help='登记与管理 worker：init/up（在 worker 上）、add/list/cordon/uncordon/retire/capacity/adopt（在控制面上）')
     wk_actions = wk.add_subparsers(dest='action', required=True)
     init = wk_actions.add_parser('init', help='在 worker 主机上生成秘密、worker.env 和 join 文件')
     init.add_argument('name', help='worker 名，必须等于它的 SYSBOX_AGENT_ID')
@@ -340,8 +369,14 @@ def main() -> None:
     init.add_argument('--env-out', type=Path, default=Path('worker.env'))
     init.add_argument('--join-out', type=Path, default=Path('worker.join.json'))
     init.set_defaults(func=cmd_worker)
+    up = wk_actions.add_parser('up', help='在 worker 主机上一步启动：检查、准备、启动 Sysbox、注册身份、启动其余服务')
+    up.add_argument('--project')
+    up.add_argument('--env-file', type=Path, default=Path('worker.env'), help='worker init 生成的 worker.env（缺省当前目录）')
+    up.add_argument('--no-pull', action='store_true', help='只在镜像已存在时启动；不自动拉取')
+    up.set_defaults(func=cmd_worker)
     for action, description in (('add', '登记一台 worker（读 join 文件，先探测可达性）'), ('list', '列出已登记的 worker'),
                                 ('cordon', '不再向该 worker 放新环境'), ('uncordon', '恢复放置'),
+                                ('retire', '永久退役一台已 cordon 且已清空的 worker（仅数据库模式）'),
                                 ('capacity', '设置该 worker 的环境数上限，0 表示只由 worker 自己准入'),
                                 ('adopt', '把 .env 里手写的四个 worker 变量收进 workers.json'),
                 ('import', '把四个 worker 变量导入数据库（此后数据库是唯一来源，改动对运行中的服务生效）')):
@@ -351,19 +386,21 @@ def main() -> None:
         item.add_argument('--workers-file', type=Path, help='缺省 <数据根>/workers.json')
         item.set_defaults(func=cmd_worker)
         if action == 'add':
-            item.add_argument('--from', dest='join_file', required=True, help='worker init 生成的 join 文件')
+            item.add_argument('--from', dest='join_file', required=True, help='worker init 生成的 join 文件；- 表示从标准输入读（如 ssh worker cat worker.join.json | ./sysfield worker add --from -）')
             item.add_argument('--no-probe', action='store_true', help='不探测 worker 是否可达')
             item.add_argument('--admin', help='已批准的管理员；数据库模式下必填')
             item.add_argument('--scenarios', action='append', type=Path, help='赛题目录（可重复；缺省 campaigns/scenarios 的 prod 与 test）；数据库模式下用来把赛题回填到新 worker')
-        if action in ('cordon', 'uncordon', 'capacity'):
+        if action in ('cordon', 'uncordon', 'retire', 'capacity'):
             item.add_argument('name')
         if action == 'capacity':
             item.add_argument('value', type=int)
         if action == 'adopt':
             item.add_argument('--dry-run', action='store_true')
-        if action in ('import', 'list', 'cordon', 'uncordon', 'capacity'):
+        if action in ('import', 'list', 'cordon', 'uncordon', 'retire', 'capacity'):
             item.add_argument('--admin', help='已批准的管理员（邮箱或用户 ID）；数据库模式下的改动记在其名下')
-        if action in ('cordon', 'uncordon', 'capacity'):
+        if action == 'retire':
+            item.add_argument('--carry-residue', action='store_true', help='带残留退役：只放过已确认残留的世代，不会标记为已解决')
+        if action in ('cordon', 'uncordon', 'retire', 'capacity'):
             item.add_argument('--reason', help='原因（数据库模式下必填，随改动保存）')
 
 

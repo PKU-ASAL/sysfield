@@ -13,7 +13,7 @@ import sys
 
 NETWORK = ipaddress.ip_network('10.203.254.0/28')
 BRIDGE = 'sfw-br01'
-TAPS = ('sfw-tap01', 'sfw-tap02')
+TAPS = ('sfw-tap01', 'sfw-tap02', 'sfw-tap03')
 OWNER_UID = 1000
 ALIAS = 'sysfield-worker-e2e:management-20261116'
 
@@ -56,7 +56,7 @@ def prepare():
     run(ip, 'link', 'set', 'dev', BRIDGE, 'up')
     print(json.dumps({'bridge': BRIDGE, 'taps': TAPS, 'owner_uid': OWNER_UID,
                       'host_address': '10.203.254.1/28',
-                      'guest_addresses': ['10.203.254.2', '10.203.254.3'],
+                      'guest_addresses': ['10.203.254.2', '10.203.254.3', '10.203.254.4'],
                       'firewall_isolation_verified': False}))
 
 

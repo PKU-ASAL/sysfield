@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,6 +194,13 @@ func (f *fakeAdminStore) Insert(_ context.Context, e workerregistry.Entry, actor
 func (f *fakeAdminStore) NeededRevisions(context.Context) ([]postgres.Revision, error) {
 	return []postgres.Revision{{ID: "sha256:aa", RuntimeRef: "rt-1"}}, nil
 }
+func (f *fakeAdminStore) Retire(_ context.Context, name, reason, actor string, carry bool) (int, error) {
+	f.calls = append(f.calls, fmt.Sprintf("retire:%s:%s:%s:%v", name, reason, actor, carry))
+	if carry {
+		return 2, nil
+	}
+	return 0, nil
+}
 func (f *fakeAdminStore) SetCapacity(_ context.Context, name string, n int, reason, actor string) error {
 	f.calls = append(f.calls, "capacity:"+name+":"+reason)
 	return nil
@@ -204,7 +212,7 @@ func TestTheWorkerCommandNeedsAnApprovedAdminAndAReasonAndNeverPrintsTokens(t *t
 	var out bytes.Buffer
 	run := func(args ...string) error {
 		out.Reset()
-		return workerRegistryCommand(t.Context(), args, store, fakeAdmins{}, envOf(nil), &out)
+		return workerRegistryCommand(t.Context(), args, store, fakeAdmins{}, envOf(nil), strings.NewReader(""), &out)
 	}
 	require.NoError(t, run("cordon", "worker-a", "--admin", "ops@example.org", "--reason", "disk replacement"))
 	require.Equal(t, []string{"state:worker-a:cordoned:disk replacement:admin:ops@example.org"}, store.calls)
@@ -213,7 +221,7 @@ func TestTheWorkerCommandNeedsAnApprovedAdminAndAReasonAndNeverPrintsTokens(t *t
 	require.ErrorContains(t, run("capacity", "worker-a", "many", "--admin", "ops", "--reason", "x"), "non-negative")
 	require.NoError(t, run("capacity", "worker-a", "4", "--admin", "ops", "--reason", "x"))
 	require.Error(t, run("cordon", "worker-a"))
-	err := workerRegistryCommand(t.Context(), []string{"cordon", "worker-a", "--admin", "x", "--reason", "y"}, store, fakeAdmins{err: identity.ErrForbidden}, envOf(nil), &out)
+	err := workerRegistryCommand(t.Context(), []string{"cordon", "worker-a", "--admin", "x", "--reason", "y"}, store, fakeAdmins{err: identity.ErrForbidden}, envOf(nil), strings.NewReader(""), &out)
 	require.ErrorContains(t, err, "approved administrator")
 	require.NoError(t, run("list", "--admin", "ops"))
 	require.Contains(t, out.String(), "worker-a")
@@ -228,11 +236,11 @@ func TestImportReadsTheContainersEnvironmentAndRefusesAnInexactRegistry(t *testi
 		"SYSFIELD_OBSERVATION_WORKERS_JSON": src.ObservationJSON(), "SYSFIELD_SUBNET_INVENTORY_URLS": src.InventoryJSON()})
 	store := &fakeAdminStore{}
 	var out bytes.Buffer
-	require.NoError(t, workerRegistryCommand(t.Context(), []string{"import", "--admin", "ops"}, store, fakeAdmins{}, good, &out))
+	require.NoError(t, workerRegistryCommand(t.Context(), []string{"import", "--admin", "ops"}, store, fakeAdmins{}, good, strings.NewReader(""), &out))
 	require.Equal(t, []string{"import:admin:ops:1"}, store.calls)
 	require.Contains(t, out.String(), "recreate api and gateway once")
 	store.calls = nil
-	err := workerRegistryCommand(t.Context(), []string{"import", "--admin", "ops"}, store, fakeAdmins{}, envOf(nil), &out)
+	err := workerRegistryCommand(t.Context(), []string{"import", "--admin", "ops"}, store, fakeAdmins{}, envOf(nil), strings.NewReader(""), &out)
 	require.Error(t, err)
 	require.Empty(t, store.calls)
 }
@@ -243,7 +251,7 @@ func TestAddRegistersAPendingWorkerFromAJoinFileAndActivationNeedsAReason(t *tes
 	var out bytes.Buffer
 	run := func(args ...string) error {
 		out.Reset()
-		return workerRegistryCommand(t.Context(), args, store, fakeAdmins{}, envOf(nil), &out)
+		return workerRegistryCommand(t.Context(), args, store, fakeAdmins{}, envOf(nil), strings.NewReader(""), &out)
 	}
 	require.NoError(t, run("add", "--join-file", join, "--admin", "ops@example.org"))
 	require.Equal(t, []string{"insert:worker-n:pending:admin:ops@example.org"}, store.calls, "a new worker is only ever registered pending")
@@ -265,4 +273,80 @@ func tmpJoin(t *testing.T, name string) string {
 	path := filepath.Join(t.TempDir(), "join.json")
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 	return path
+}
+
+func TestRetireNeedsAReasonAndSaysWhatWasCarried(t *testing.T) {
+	store := &fakeAdminStore{}
+	var out bytes.Buffer
+	run := func(args ...string) error {
+		out.Reset()
+		return workerRegistryCommand(t.Context(), args, store, fakeAdmins{}, envOf(nil), strings.NewReader(""), &out)
+	}
+	require.ErrorContains(t, run("retire", "worker-a", "--admin", "ops"), "--reason is required")
+	require.Empty(t, store.calls)
+	require.NoError(t, run("retire", "worker-a", "--admin", "ops", "--reason", "decommissioned"))
+	require.NotContains(t, out.String(), "carried")
+	require.NoError(t, run("retire", "worker-a", "--admin", "ops", "--reason", "lost", "--carry-residue"))
+	require.Contains(t, out.String(), "2 acknowledged generations were carried")
+	require.Equal(t, []string{"retire:worker-a:decommissioned:admin:ops:false", "retire:worker-a:lost:admin:ops:true"}, store.calls)
+}
+
+func databaseMode() func(string) string {
+	return envOf(map[string]string{workerregistry.ModeVariable: "database", "SYSFIELD_SYSBOX_WORKERS_JSON": `{"stale":{"url":"http://1.1.1.1","token":"x"}}`})
+}
+
+func TestInDatabaseModeAnEmptyOrAllPendingRegistryIsAnEmptyFleetNotAnError(t *testing.T) {
+	for name, entries := range map[string][]workerregistry.Entry{
+		"no worker":    nil,
+		"only pending": {regEntry("worker-a", "10.0.0.2", workerregistry.Pending)},
+	} {
+		f := &fakeSnapshots{}
+		f.set(3, entries...)
+		got, err := resolveRegistry(t.Context(), f, databaseMode())
+		require.NoError(t, err, name)
+		require.Equal(t, registrySettings{epoch: 3, table: true, empty: true}, got, "%s: nothing from the environment variables is used", name)
+		peeked, err := peekRegistry(t.Context(), f, databaseMode())
+		require.NoError(t, err, name)
+		require.Equal(t, got, peeked)
+	}
+}
+
+func TestInDatabaseModeATableThatCannotBeReadYetIsAnEmptyFleetFromEpochZero(t *testing.T) {
+	got, err := peekRegistry(t.Context(), &fakeSnapshots{err: errors.New("relation workers does not exist")}, databaseMode())
+	require.NoError(t, err)
+	require.Equal(t, registrySettings{table: true, empty: true}, got)
+	_, err = peekRegistry(t.Context(), &fakeSnapshots{err: postgres.ErrWorkerSecrets}, databaseMode())
+	require.ErrorIs(t, err, postgres.ErrWorkerSecrets, "a wrong master key is still never skipped")
+}
+
+func TestWithoutTheModeNothingChanges(t *testing.T) {
+	_, err := resolveRegistry(t.Context(), &fakeSnapshots{snap: workerregistry.Snapshot{Entries: []workerregistry.Entry{regEntry("worker-a", "10.0.0.2", workerregistry.Pending)}}}, envOf(nil))
+	require.ErrorIs(t, err, errNoServingWorker)
+	require.True(t, workerregistry.DatabaseMode(envOf(map[string]string{workerregistry.ModeVariable: " database "})))
+	require.False(t, workerregistry.DatabaseMode(envOf(map[string]string{workerregistry.ModeVariable: "env"})))
+}
+
+func TestTheFirstWorkerJoinsAnEmptyFleetWithoutARestart(t *testing.T) {
+	f := &fakeSnapshots{}
+	f.set(1)
+	fleet, gateways, subnets := sysbox.NewEmptyFleet(), wireguard.EmptyRegistry(nil), subnetinventory.NewEmpty()
+	l := newRegistryLoader(f, fleet, gateways, subnets, 1, fleet.Names())
+	l.probe = func(context.Context, sysbox.Worker) error { return nil }
+	require.Empty(t, fleet.Names())
+	_, err := gateways.ForWorker("worker-a")
+	require.Error(t, err)
+	require.NoError(t, l.Reload(t.Context()), "nothing changed")
+
+	f.set(2, regEntry("worker-a", "10.0.0.2", workerregistry.Pending))
+	require.Error(t, l.Reload(t.Context()), "a pending worker is not served yet")
+	require.Empty(t, fleet.Names())
+
+	f.set(3, regEntry("worker-a", "10.0.0.2", workerregistry.Active))
+	require.NoError(t, l.Reload(t.Context()))
+	require.Equal(t, []string{"worker-a"}, fleet.Names())
+	_, err = gateways.ForWorker("worker-a")
+	require.NoError(t, err)
+	indexes, err := subnets.ExcludedIndexes(context.Background())
+	require.Error(t, err, "the new worker's inventory is now a mandatory source (and it does not answer here)")
+	require.Nil(t, indexes)
 }

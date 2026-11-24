@@ -300,7 +300,7 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 	if err := s.rotateFlagInstances(ctx, tx, assignmentID, nextGeneration); err != nil {
 		return false, err
 	}
-	if _, err := claimSubnet(ctx, tx, assignmentID, nextGeneration, s.subnetExclusions); err != nil {
+	if _, err := claimSubnet(ctx, tx, assignmentID, nextGeneration, s.exclusionSource(tx)); err != nil {
 		return false, err
 	}
 	// The cleanup intent and generation transition commit together. A crash after

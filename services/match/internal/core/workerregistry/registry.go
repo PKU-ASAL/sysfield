@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 type State string
@@ -34,13 +35,25 @@ func (s State) Valid() bool {
 	return s == Pending || s == Active || s == Cordoned || s == Retired
 }
 
-// CanTransition reports whether the state machine allows from -> to. Retirement is deliberately absent: it has
-// preconditions (nothing left unreleased on the worker) that are checked where it is implemented.
+// ModeVariable selects where the control plane gets its workers from. "database" means the registry table is the
+// only source from the first start on, including an empty fleet that workers join later with `worker add`; unset
+// keeps the earlier behaviour (environment variables until the table holds workers).
+const ModeVariable = "SYSFIELD_WORKER_REGISTRY"
+
+// DatabaseMode reports whether the registry is declared to live in the database.
+func DatabaseMode(get func(string) string) bool {
+	return strings.TrimSpace(get(ModeVariable)) == "database"
+}
+
+// CanTransition reports whether the state machine allows from -> to. Retirement is allowed only from cordoned, and
+// only through the store's Retire, which also checks that nothing is left unreleased on the worker.
 func CanTransition(from, to State) bool {
 	switch {
 	case from == Pending && to == Active:
 		return true
 	case from == Active && to == Cordoned, from == Cordoned && to == Active:
+		return true
+	case from == Cordoned && to == Retired:
 		return true
 	}
 	return false
@@ -144,6 +157,16 @@ func (s Snapshot) ObservationJSON() string {
 		return ""
 	}
 	return compact(out)
+}
+
+// InventoryNamedJSON renders the same sources as InventoryJSON, keyed by worker name, so that the subnet allocator
+// can tell which worker did not answer.
+func (s Snapshot) InventoryNamedJSON() string {
+	urls := map[string]string{}
+	for _, e := range s.serving() {
+		urls[e.Name] = e.InventoryURL
+	}
+	return compact(urls)
 }
 
 // InventoryJSON renders SYSFIELD_SUBNET_INVENTORY_URLS. Retired workers stay in: their networks may still exist.

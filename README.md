@@ -46,6 +46,7 @@ make health
 | --- | --- |
 | 体检实例（只读，有失败时退出码为 2） | `./sysfield doctor` |
 | 在 worker 上生成秘密、`worker.env` 和 join 文件 | `./sysfield worker init <名字> --advertise <管理地址> ...` |
+| 在 worker 上一步启动 Sysbox 与本机服务 | `./sysfield worker up --env-file worker.env` |
 | 在控制面登记 worker（先探测再写入） | `./sysfield worker add --from worker.join.json`，另有 `list`、`cordon`、`uncordon`、`capacity`、`adopt` |
 | 为一场比赛启动检测与评分（预览模式） | `./sysfield detector up <比赛 ID> --admin <管理员>` |
 | 切到发布、停止 | `./sysfield detector publish <比赛 ID> --confirm <比赛 ID>`、`./sysfield detector down <比赛 ID>` |

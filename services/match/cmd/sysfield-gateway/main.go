@@ -7,6 +7,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/workerregistry"
 	"log"
 	"net/http"
 	"os"
@@ -114,6 +115,16 @@ func observationLinks(ctx context.Context, store *postgres.WorkerStore, cfg conf
 	snap, err := store.Snapshot(ctx)
 	if errors.Is(err, postgres.ErrWorkerSecrets) {
 		return nil, false, 0, err
+	}
+	if workerregistry.DatabaseMode(os.Getenv) {
+		// The registry table is the only source from the first start, however few workers it holds: the links
+		// follow it, and an unreadable table (the api has not migrated yet) is an empty set at epoch 0.
+		if err != nil {
+			log.Printf("worker registry: not readable yet (%v); following it from an empty set", err)
+			return nil, true, 0, nil
+		}
+		links, perr := observationlink.ParseWorkers(snap.ObservationJSON())
+		return links, true, snap.Epoch, perr
 	}
 	if err != nil {
 		// The table may not exist yet (the api migrates the database): use the environment variable, as before.

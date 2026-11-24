@@ -1,5 +1,85 @@
 # 重要变化
 
+## 未发布：两条真实栈 E2E 全部用 `worker add` 建车队，快速版加入检测阶段
+
+只涉及测试与 harness，不改产品行为。依赖空车队启动（`SYSFIELD_WORKER_REGISTRY=database`）。
+
+- 控制面以空车队启动，不再设四个 worker 变量，也不再 `worker import`：每台 worker，第一台也一样，都是 `worker init`、`worker up`、`worker add`。初始两台并行安装、逐台加入。
+- 快速版（`make e2e-multihost-failover`）新增检测阶段：`detector up/publish`、授权矩阵、每个环境被读取、重置后新一代被读取、worker 失联期间检测与榜单仍可读、恢复后重新读取、发布后 B 榜一致、A 榜不下降。参考解题器只拿 flag，不断言每代都有告警。
+- 两条 E2E 都还没有在真实栈上通过。
+
+## 未发布：空车队启动，新部署的 worker 全部用 `worker add` 加入
+
+影响 `services/match`（api 与 gateway 的启动）、`deploy/compose.yaml`、`.env.example`、`./sysfield worker`、部署文档。**不新增迁移，不改 API。兼容：不设新变量时行为完全不变。**
+
+以前控制面启动时必须有至少一台可服务的 worker，否则退回单机默认地址并拒绝启动；`worker add` 又要求已批准的管理员（要先登录平台），所以第一批 worker 只能先写四个环境变量、再 `worker import` 搬进数据库。
+
+- 新变量 `SYSFIELD_WORKER_REGISTRY=database`：登记只在数据库里，控制面以“没有 worker”的状态启动。此时不创建环境，放置得到“没有可用 worker”（队伍等待，同 `waiting_for_worker`）；第一台 worker 被 `worker add` 激活后，运行中的服务在刷新周期内自己开始使用它，不重启。空车队下接入网关映射、子网库存、Sysbox 清单、观测读端都是空的，由原有的 epoch 刷新填入；`gateway` 在该模式下从第一次启动起就跟随登记表。
+- `./sysfield worker` 在该模式下直接走数据库（不再需要 `import` 写的标记文件）。
+- 文档：三机部署指南与快速开始改成“空车队启动 + `worker add`”，不再提 `import`；`worker import` 保留，降级为旧实例的迁移工具，生产迁移完成后删除。
+- 验证：启动解析（空表、全 pending、表尚不可读、错误主密钥仍拒绝、不设变量不变）、第一台 worker 加入空车队的加载、`Fleet`/接入网关/子网库存的空构造的单元测试，三处变异检查；Python 的模式判断测试。真实栈验证见两条 E2E（改为全部用 `worker add`）。
+- 没做：在生产实例上迁移（生产仍是环境变量登记，要等 1120 联测关闭后按计划 `import`）。
+
+## 未发布：一台 worker 失联不再拖住全平台的子网分配
+
+影响 `services/match`（子网分配、重置、worker 注册表）。**不新增迁移，不改 API。兼容：手写的 URL 列表行为完全不变。**
+
+快速故障分流 E2E 首次在真实栈上暴露：给新一代分配子网要先读**每一台** worker 的库存，任何一台读不到就整体失败。一台 worker 整套服务消失后，管理员确认了残留，重置仍卡在“检查已占用子网”，并且所有需要新子网的操作（别的队伍的新建、切换、重置）都会被同样卡住；退役的 worker 也一直留在来源里。
+
+- 数据库登记下，库存来源改为“worker 名 → 地址”；手写的地址数组仍是无名来源，必须全部应答。
+- 一个有名来源读不到时，只有当平台自己的记录说可以不等它才放行：它已 `retired`，或有一代已被管理员确认残留且尚未被它自己的证据解决。`cordoned` 不放行，因为它上面的环境还在跑。判断在分配事务内做。
+- 被放行的 worker 名下仍占用的子网记录不释放，所以新分配不会撞到它们；其他来源照常排除。残留被解决后它必须重新应答。
+- 未覆盖：被放行的 worker 上若有平台没记录的网络，新分配可能与之冲突，会在那台 worker 回来后创建环境时被拒绝，显式报错。
+- 验证：PostgreSQL 集成测试与三处变异检查（全部放行、不要求确认、把 cordoned 当退役）均被捕获；库存客户端与注册表的单元测试。真实栈验证见快速故障分流 E2E。
+
+## 未发布：不用 dsh 的快速故障分流 E2E（`make e2e-multihost-failover`）
+
+只涉及测试与 harness，不改产品行为。用平台自己的参考解题器，覆盖：运行中加入第三台 worker 并承接下一个环境、重置到指定 worker、worker 整套服务消失后重置保持等待、管理员确认残留后在别处完成、旧 flag 被拒新 flag 可用、worker 恢复后残留由它自己的证据解决、仍持有环境的 worker 不能退役、归档后退役且名字不可复用。参考解题器的读 flag 与提交辅助函数移到 `tests/e2e/support/lifecycle.py`。**已写好，尚未在真实栈运行**；未覆盖依赖关系（前置题目）的耦合题目。
+
+## 未发布：SLA 收集器按 worker 汇总（多机适配第 1 步）
+
+影响 `services/match`（控制面 API、`sla-collector`、compose、OpenAPI）。**不新增迁移。兼容：单机输出的目标不变，只多一个 `worker` 标签。**
+
+- 新增只读路由 `GET /v1/sla-targets`（需要内部 sampler 身份的新范围 `sla:targets:read`）：对每台 worker 独立询问它的 `cf-` 环境和节点地址；一台问不到只在它自己的条目里带 `error`，其余照常返回。
+- `sla-collector` 改为只调这个路由，不再持有 Sysbox 地址和令牌，compose 里相应环境变量和 `host.docker.internal` 一并去掉。每个 http_sd 目标带 `worker` 标签；新增 `/metrics`，输出 `sla_collector_worker_error{worker}`，区分“该 worker 问不到”和“该 worker 没有环境”。
+- 多机下收集器此前只查一个 `SYSBOX_URL`，所以多机的 SLA 目标是不全的；这一步让它认得每台 worker。**探测仍从控制面发起，多机下够不着各 worker 的环境网段**，要等下一步（Blackbox 放到 worker 上、迁移 044、Prometheus 按 worker 抓取）。进程存活（`process_alive`）本轮不做，仍没有业务消费者，记 TODO。
+- 验证：Fleet 隔离、路由授权（缺失/错误凭据 401，只有 `scenario:read` 或观测身份 403）、收集器的 worker 标签与单 worker 失败不影响其他，三处变异检查均被捕获。真实栈未验证。
+
+## 未发布：`worker add` 经标准输入传 join 记录（修复）
+
+真实栈首次运行发现：数据库模式下 `./sysfield worker add` 把 join 文件（0600，属主是操作者）挂进容器，容器里的非 root 用户读不了，报 permission denied。单元测试用假执行器，看不出。
+
+- join 记录改经标准输入交给一次性命令（`--join-file -`），不再挂载文件；令牌不上命令行、不进环境变量、不落盘。`./sysfield worker add --from -` 也可直接读标准输入（如 `ssh worker cat worker.join.json | ./sysfield worker add --from -`）。
+- 修复弹性 E2E harness 的 `endpoints()` 调用。
+- 第二个真实栈发现：`worker import` 在 api 镜像里运行，而 compose 没有把 `SYSFIELD_OBSERVATION_WORKERS_JSON` 传给 api（只传给 gateway），导入后每台 worker 都没有观测链接，gateway 读不到它们的观测，检测源一直 `pending`，评分服务报错、`detector publish` 被拒绝。现在 api 也收到该变量（运行时不读，仅供导入）；E2E 在导入后断言每台 worker 的观测链接都在。同时 `worker import` 先做 `--dry-run`：api 容器看到的观测链接数少于环境文件里写的，就在写入前拒绝并说明原因，不再静默丢失。
+
+## 未发布：弹性扩容全流程 E2E（`make e2e-multihost-elastic`）
+
+只涉及测试与 harness，不改产品行为。
+
+- lab 配置可声明 `deferred` worker（开局不启动，运行中再开机）；`WorkerCluster` 支持三台；`deploy/test/worker-vm/prepare-network.py` 多建一个 tap。
+- 新用例 `tests/e2e/cases/multihost/test_multihost_elastic.py`：两台 worker 各 `capacity=1` 起步，三支真实 dsh 队伍放不下，一队等待；第三台经 `worker init`、`worker up`、`worker add` 加入，api 与 gateway 不重启；扩容窗口内每 5 秒读取的 A 榜和检测服务不得失败，A 分不得下降；管理员把环境重置到指定 worker 再重置离开；归档、退役一台 worker；全程经 nginx 容器，使用生产审计配置，事后核对审计日志。
+- 纯函数部分（审计配置渲染与判定、时间线、deferred lab）有单元测试；真实栈尚未运行，结果按实际记录。
+
+## 未发布：`./sysfield worker up` 一步启动 worker 主机
+
+影响 `scripts/sysfield.py` 与部署文档。不改后端，不新增迁移。
+
+- `./sysfield worker up --env-file worker.env [--no-pull]` 把三机指南里手动的五步合成一条：确认 Sysbox 镜像、只读 `check`（有冲突在写任何东西前停下）、`prepare`、启动 `sysbox-postgres`/`sysbox-api` 并等待健康、`enroll` 与再次 `check`、启动其余服务。
+- 每一步本来就幂等（setup 各阶段对已完成的返回 0，Compose 只改变有差异的部分），所以失败后修好再运行即可接着做，不会重复注册；`enroll` 失败时不会启动其余服务。
+- 原来的手动步骤保留在指南里，用于排障。
+- 验证：单元测试覆盖步骤顺序、检查冲突时不写任何东西、注册失败时不启动其余服务。真实栈验证并入最终的弹性扩容 E2E（它会在三台 worker 上使用该命令）。
+
+## 未发布：worker 退役（`worker retire`）
+
+影响 `services/match` 的一次性命令 `worker-registry`、`./sysfield worker`。**不新增迁移**（退役终态与“不删除、不改名”的数据库保护在 042 已有）。
+
+- `./sysfield worker retire NAME --admin <管理员> --reason <原因> [--carry-residue]`，仅数据库登记模式；文件模式明确拒绝，因为文件里没有这台 worker 还占着什么的记录。
+- 只能从 `cordoned` 退役；`worker-registry` 在放置锁内检查：没有尚无释放证明的拓扑（口径同放置的 `liveLoad`）、没有未注销的接入租约。有阻塞项就拒绝并给出数量，没有“强制”。
+- `--carry-residue` 只放过**已被管理员确认残留且尚未解决**的世代，记录里写明“带残留退役”；这些世代仍保持未解决，只有 worker 自己的释放证据能解决。
+- `retired` 行永远保留，同名不能再登记，也不能回到 `active`；通用的状态变更接口拒绝直接设为 `retired`。
+- 验证：PostgreSQL 集成测试（只有 cordoned 可退役、未释放拓扑、残留 peer、残留携带的两个条件、终态、原因与操作者），四处变异检查（忽略 peer、不要求确认就放过、不放过已确认的、不要求先 cordon）均被测试捕获；Go 与 Python 单元测试。真实栈验证并入最终的弹性扩容 E2E。
+
 ## 未发布：管理员可以确认不可达 worker 上的残留，让重置继续（迁移 043）
 
 影响 `services/match`（重置、接入吊销、reconcile、OpenAPI）。**新增迁移 043，不改历史迁移。兼容：没有确认就完全不变。**这是重置核心事务里第一次放宽等待条件，所以逐条列出。

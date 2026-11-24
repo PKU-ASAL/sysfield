@@ -36,8 +36,8 @@ class WorkerProvider(Protocol):
 
 
 def validate_specs(specs: list[WorkerSpec]) -> None:
-    if not 1 <= len(specs) <= 2:
-        raise ValueError("worker cluster supports one or two workers")
+    if not 1 <= len(specs) <= 3:
+        raise ValueError("worker cluster supports one to three workers")
     for attr in ("name", "endpoint", "mac"):
         values = [getattr(s, attr) for s in specs]
         if len(set(values)) != len(values):
@@ -55,11 +55,12 @@ def validate_specs(specs: list[WorkerSpec]) -> None:
 
 
 class WorkerCluster:
-    def __init__(self, provider: WorkerProvider, run_id: str, specs: list[WorkerSpec]):
+    def __init__(self, provider: WorkerProvider, run_id: str, specs: list[WorkerSpec], *, deferred: tuple[str, ...] = ()):
         if not re.fullmatch(r"e2e-worker-[a-f0-9]{12}", run_id):
             raise ValueError("invalid worker run ID")
         validate_specs(specs)
         self.provider, self.run_id, self.specs = provider, run_id, tuple(specs)
+        self._skip = frozenset(deferred)
         self._workers: list[WorkerState] = []
         self._entered = False
 
@@ -72,7 +73,11 @@ class WorkerCluster:
             raise RuntimeError("worker cluster already entered")
         self._entered = True
         try:
+            if not self._skip <= {s.name for s in self.specs}:
+                raise ValueError("deferred workers must be declared workers")
             for spec in self.specs:
+                if spec.name in self._skip:
+                    continue
                 state = self.provider.provision(self.run_id, spec)
                 self._assert_owned(spec, state)
                 self._workers.append(state)
@@ -81,6 +86,18 @@ class WorkerCluster:
             for error in self._destroy_owned():
                 original.add_note(f"worker cleanup: {error}")
             raise
+
+    def add(self, name: str) -> WorkerState:
+        """Provision one of the declared workers after the cluster has started (a host joining mid-run)."""
+        if not self._entered:
+            raise RuntimeError("worker cluster not entered")
+        spec = next((s for s in self.specs if s.name == name), None)
+        if spec is None or any(w.name == name for w in self._workers):
+            raise ValueError(f"{name} is not a declared worker that is still to be provisioned")
+        state = self.provider.provision(self.run_id, spec)
+        self._assert_owned(spec, state)
+        self._workers.append(state)
+        return state
 
     def __exit__(self, exc_type, exc, traceback) -> bool:
         cleanup_errors = self._destroy_owned()

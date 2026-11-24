@@ -27,10 +27,10 @@ def compose_argv(instance: InstanceContext, *, compose_files: tuple[Path, ...] |
 
 
 def run(instance: InstanceContext, *args: str, capture_output: bool = False,
-        check: bool = True, base_env=None, compose_files=None):
+        check: bool = True, base_env=None, compose_files=None, input: str | None = None):
     return subprocess.run(compose_argv(instance, compose_files=compose_files, args=args),
                           cwd=ROOT, env=instance.environment(base_env), check=check,
-                          text=True, capture_output=capture_output)
+                          text=True, capture_output=capture_output, input=input)
 
 
 def preflight(instance: InstanceContext, *, services: tuple[str, ...] = ()) -> None:

@@ -1,6 +1,8 @@
 """Command dispatch for `sysfield worker`; the logic lives in worker_join and worker_registry."""
 from __future__ import annotations
 
+import re
+import sys
 import argparse
 import json
 from pathlib import Path
@@ -35,18 +37,24 @@ DATABASE_MARKER = 'workers.backend'
 def database_mode(ctx) -> bool:
     """True once the registry has been imported into the database (`worker import`); from then on the database is
     the only source and these commands change it there, live, instead of rewriting files."""
+    if (getattr(ctx, 'settings', None) or {}).get('SYSFIELD_WORKER_REGISTRY', '').strip() == 'database':
+        return True  # a new deployment declares it from the start; no import ever happens
     try:
         return (ctx.data_root / DATABASE_MARKER).read_text(encoding='utf-8').strip() == 'database'
     except OSError:
         return False
 
 
-def registry_command(ctx, action: str, *extra: str, run=None, mounts: tuple[str, ...] = ()) -> str:
-    """Run the one-shot `worker-registry` command in the api image, which reads the database directly."""
+def registry_command(ctx, action: str, *extra: str, run=None, stdin: str | None = None) -> str:
+    """Run the one-shot `worker-registry` command in the api image, which reads the database directly.
+
+    `stdin` is how a secret-bearing file reaches the container: not on the command line (visible in `ps`), not in
+    the environment (visible in `docker inspect`), and not as a bind mount, whose owner and mode would have to match
+    the user the image runs as."""
     import compose
-    run = run or (lambda *a: compose.run(ctx, *a, capture_output=True).stdout)
-    volumes = [part for mount in mounts for part in ('-v', mount)]
-    return run('run', '--rm', '--no-deps', '-T', *volumes, 'api', 'worker-registry', action, *extra)
+    run = run or (lambda *a, **k: compose.run(ctx, *a, capture_output=True, **k).stdout)
+    options = {} if stdin is None else {'input': stdin}
+    return run('run', '--rm', '--no-deps', '-T', 'api', 'worker-registry', action, *extra, **options)
 
 
 def run_database(args, ctx, out=print, run=None) -> None:
@@ -55,11 +63,12 @@ def run_database(args, ctx, out=print, run=None) -> None:
         raise ValueError('--admin is required: the change is stored under that administrator')
     if action == 'add':
         return add_to_database(args, ctx, out, run)
-    if action in ('cordon', 'uncordon', 'capacity'):
+    if action in ('cordon', 'uncordon', 'retire', 'capacity'):
         if not (args.reason or '').strip():
             raise ValueError('--reason is required: it is stored with the change')
         positional = [args.name] + ([str(args.value)] if action == 'capacity' else [])
-        out(registry_command(ctx, action, *positional, '--admin', args.admin, '--reason', args.reason, run=run).strip())
+        flags = ['--carry-residue'] if action == 'retire' and getattr(args, 'carry_residue', False) else []
+        out(registry_command(ctx, action, *positional, '--admin', args.admin, '--reason', args.reason, *flags, run=run).strip())
     elif action == 'list':
         out(registry_command(ctx, 'list', '--admin', args.admin, run=run).strip())
     else:
@@ -71,6 +80,13 @@ def default_scenario_dirs() -> list:
     return [lib.SCENARIOS_ROOT / 'prod', lib.SCENARIOS_ROOT / 'test']
 
 
+def read_join(source: str) -> str:
+    """The join record from a file, or from standard input when the source is `-` (for example piped over ssh)."""
+    if source == '-':
+        return sys.stdin.read()
+    return Path(source).read_text(encoding='utf-8')
+
+
 def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None:
     """Register a worker as pending, put the scenario revisions campaigns still need onto it, then activate it.
 
@@ -79,7 +95,8 @@ def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None
     """
     import json
     import worker_backfill
-    record = registry.validate_join(json.loads(Path(args.join_file).read_text(encoding='utf-8')))
+    join_text = read_join(args.join_file)
+    record = registry.validate_join(json.loads(join_text))
     name = record['name']
     entry = registry.entry_from_join(record)
     if not args.no_probe:
@@ -93,8 +110,7 @@ def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None
     elif state is not None:
         raise ValueError(f'{name} is already registered ({state})')
     else:
-        out(registry_command(ctx, 'add', '--join-file', '/join/worker.join.json', '--admin', args.admin,
-                             run=run, mounts=(f'{Path(args.join_file).resolve()}:/join/worker.join.json:ro',)).strip())
+        out(registry_command(ctx, 'add', '--join-file', '-', '--admin', args.admin, run=run, stdin=join_text).strip())
     needed = [json.loads(line) for line in registry_command(ctx, 'revisions', '--admin', args.admin, run=run).splitlines() if line.strip().startswith('{')]
     out(f'{len(needed)} scenario revisions are needed on {name}')
     if needed:
@@ -106,12 +122,33 @@ def add_to_database(args, ctx, out, run=None, publish=None, opener=None) -> None
     out('Running api and gateway will start using it within seconds; no restart is needed.')
 
 
+def check_import_is_complete(ctx, admin, run) -> None:
+    """Refuse to import when the container would see fewer observation links than the operator's file names.
+
+    The import runs in the api image, so it only sees the variables the api service is given. A variable it was
+    not given used to be dropped silently, leaving workers whose observation could never be read."""
+    import json
+    try:
+        values = registry.parse_env_values(ctx.env_file.read_text(encoding='utf-8'))
+    except OSError:
+        return  # no environment file to compare with (variables come from the process environment)
+    raw = values.get('SYSFIELD_OBSERVATION_WORKERS_JSON', '')
+    wanted = len(json.loads(raw)) if raw.strip() else 0
+    seen = registry_command(ctx, 'import', '--admin', admin, '--dry-run', run=run)
+    match = re.search(r'(\d+) with an observation link', seen or '')
+    got = int(match.group(1)) if match else None
+    if got is not None and got != wanted:
+        raise ValueError(f'the import would register {got} observation links but {ctx.env_file} names {wanted}: '
+                         'the api service is not given SYSFIELD_OBSERVATION_WORKERS_JSON. Nothing was imported.')
+
+
 def run_import(args, ctx, out=print, run=None) -> None:
     """Move the registry from the four environment variables into the database. The command runs in the api
     container, so it reads exactly the variables the control plane starts with, and refuses unless they can be
     reproduced exactly."""
     if database_mode(ctx):
         raise ValueError('the registry is already in the database')
+    check_import_is_complete(ctx, args.admin, run)
     out(registry_command(ctx, 'import', '--admin', args.admin, run=run).strip())
     ctx.data_root.mkdir(parents=True, exist_ok=True)
     (ctx.data_root / DATABASE_MARKER).write_text('database\n', encoding='utf-8')
@@ -170,6 +207,8 @@ def run_control(args, ctx, out=print) -> None:
         out(REVISION_HINT)
         return
     name = args.name
+    if action == 'retire':
+        raise ValueError('retire needs the database registry: run `./sysfield worker import` first (a file registry has no record of what the worker still holds)')
     if action == 'cordon':
         registry.set_cordon(reg, name, True)
     elif action == 'uncordon':

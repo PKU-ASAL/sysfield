@@ -309,11 +309,11 @@ def test_import_runs_in_the_api_container_and_switches_the_instance_to_the_datab
     ctx = ctx_for(tmp_path)
     calls, run = calls_recorder()
     cli.run_import(SimpleNamespace(admin="ops@example.org"), ctx, out=lambda *_: None, run=run)
-    assert calls == [("run", "--rm", "--no-deps", "-T", "api", "worker-registry", "import", "--admin", "ops@example.org")]
+    assert calls[-1] == ("run", "--rm", "--no-deps", "-T", "api", "worker-registry", "import", "--admin", "ops@example.org")
     assert cli.database_mode(ctx)
     with pytest.raises(ValueError, match="already in the database"):
         cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=run)
-    assert len(calls) == 1, "a second import must not even reach the database"
+    assert len(calls) == 2, "a second import must not even reach the database"
 
 
 def test_a_failed_import_does_not_switch_the_instance(tmp_path):
@@ -347,6 +347,28 @@ def test_in_database_mode_changes_go_to_the_database_with_an_admin_and_a_reason(
         with pytest.raises(ValueError):
             cli.run_database(args(action="cordon", name="worker-01", **missing), ctx, out=out.append, run=run)
     assert len(calls) == 3, "refused commands never reach the database"
+
+
+def test_retire_goes_to_the_database_with_a_reason_and_only_carries_residue_when_asked(tmp_path):
+    ctx = database_ctx(tmp_path)
+    calls, run = calls_recorder()
+    out = []
+    cli.run_database(args(action="retire", name="worker-02", admin="ops", reason="decommissioned"), ctx, out=out.append, run=run)
+    cli.run_database(args(action="retire", name="worker-02", admin="ops", reason="lost", carry_residue=True), ctx, out=out.append, run=run)
+    assert calls[0][-7:] == ("worker-registry", "retire", "worker-02", "--admin", "ops", "--reason", "decommissioned")
+    assert calls[1][-8:] == ("worker-registry", "retire", "worker-02", "--admin", "ops", "--reason", "lost", "--carry-residue")
+    with pytest.raises(ValueError):
+        cli.run_database(args(action="retire", name="worker-02", admin="ops", reason=" "), ctx, out=out.append, run=run)
+    assert len(calls) == 2
+
+
+def test_retire_is_refused_in_file_mode_because_nothing_records_what_the_worker_holds(tmp_path):
+    ctx = ctx_for(tmp_path)
+    record, _ = made_record(tmp_path)
+    (tmp_path / "w.json").write_text(json.dumps(record))
+    cli.run_control(args(action="add", join_file=str(tmp_path / "w.json")), ctx, out=lambda *_: None)
+    with pytest.raises(ValueError, match="database registry"):
+        cli.run_control(args(action="retire", name="worker-01"), ctx, out=lambda *_: None)
 
 
 def test_file_mode_is_unchanged_until_an_import_has_happened(tmp_path):
@@ -416,10 +438,11 @@ def database_add(tmp_path, listing="", needed=(), publish=None, scenarios=None, 
     record, _ = made_record(tmp_path)
     join = tmp_path / "worker.join.json"
     join.write_text(json.dumps(record))
-    calls = []
+    calls, inputs = [], []
 
-    def run(*argv):
+    def run(*argv, input=None):
         calls.append(argv)
+        inputs.append(input)
         action = argv[argv.index("worker-registry") + 1]
         if action == "list":
             return listing
@@ -428,6 +451,7 @@ def database_add(tmp_path, listing="", needed=(), publish=None, scenarios=None, 
         return "ok\n"
     a = args(action="add", join_file=str(join), admin="ops", scenarios=scenarios, no_probe=True)
     out = []
+    run.inputs = inputs
     return ctx, a, calls, run, out, record
 
 
@@ -449,7 +473,8 @@ def test_a_new_worker_is_registered_pending_backfilled_and_only_then_activated(t
     assert actions(calls) == ["list", "add", "revisions", "activate"], "activation is the last step"
     assert published and published[0][0] == record["sysbox"]["url"] and published[0][2] == {"main.hcl": "# a\n", "files/a.txt": "text"}
     add_call = calls[1]
-    assert "-v" in add_call and add_call[add_call.index("-v") + 1].endswith(":/join/worker.join.json:ro"), "the join file is mounted read-only, not passed on a command line"
+    assert "-v" not in add_call and add_call[add_call.index("--join-file") + 1] == "-", "no mount: the record is not a file the container user has to be able to read"
+    assert json.loads(run.inputs[1]) == record, "the record travels on standard input"
     assert record["sysbox"]["token"] not in " ".join(" ".join(c) for c in calls), "no token on any command line"
     assert record["sysbox"]["token"] not in "\n".join(out)
 
@@ -475,3 +500,49 @@ def test_a_worker_with_nothing_to_backfill_is_activated_without_needing_scenario
     ctx, a, calls, run, out, _ = database_add(tmp_path, needed=[])
     cli.add_to_database(a, ctx, out.append, run=run)
     assert actions(calls) == ["list", "add", "revisions", "activate"]
+
+
+def test_the_join_record_can_come_from_standard_input(tmp_path, monkeypatch):
+    import io
+    ctx, a, calls, run, out, record = database_add(tmp_path, needed=[], scenarios=[tmp_path])
+    a.join_file = "-"
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(record)))
+    cli.add_to_database(a, ctx, out.append, run=run)
+    assert json.loads(run.inputs[1]) == record
+
+
+def test_an_import_that_would_lose_observation_links_is_refused_before_it_writes(tmp_path):
+    ctx = ctx_for(tmp_path)
+    ctx.env_file.write_text('SYSFIELD_OBSERVATION_WORKERS_JSON={"worker-01":{"url":"http://h:1","token":"t"}}\n')
+    calls = []
+
+    def run(*argv):
+        calls.append(argv)
+        return "dry run: 1 workers, 0 with an observation link; nothing written\n"
+    with pytest.raises(ValueError, match="observation links"):
+        cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=run)
+    assert all("--dry-run" in call for call in calls) and not cli.database_mode(ctx), "nothing was imported"
+
+
+def test_an_import_that_keeps_every_observation_link_goes_ahead(tmp_path):
+    ctx = ctx_for(tmp_path)
+    ctx.env_file.write_text('SYSFIELD_OBSERVATION_WORKERS_JSON={"worker-01":{"url":"http://h:1","token":"t"}}\n')
+    calls = []
+
+    def run(*argv):
+        calls.append(argv)
+        return "dry run: 1 workers, 1 with an observation link; nothing written\n" if "--dry-run" in argv else "imported\n"
+    cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=run)
+    assert len(calls) == 2 and cli.database_mode(ctx)
+
+
+def test_a_new_deployment_declares_database_mode_from_the_start_with_no_marker_and_no_import(tmp_path):
+    ctx = ctx_for(tmp_path)
+    assert not cli.database_mode(ctx)
+    ctx.settings = {"SYSFIELD_WORKER_REGISTRY": "database"}
+    assert cli.database_mode(ctx) and not (ctx.data_root / cli.DATABASE_MARKER).exists()
+    calls, run = calls_recorder()
+    cli.run_database(args(action="list", admin="ops"), ctx, out=lambda *_: None, run=run)
+    assert calls and "worker-registry" in calls[0]
+    ctx.settings = {"SYSFIELD_WORKER_REGISTRY": "env"}
+    assert not cli.database_mode(ctx)

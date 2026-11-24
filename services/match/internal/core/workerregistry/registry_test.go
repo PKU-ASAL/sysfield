@@ -17,7 +17,7 @@ func entry(name, host string, state State) Entry {
 }
 
 func TestTransitionsAreExactlyTheAllowedOnes(t *testing.T) {
-	allowed := map[[2]State]bool{{Pending, Active}: true, {Active, Cordoned}: true, {Cordoned, Active}: true}
+	allowed := map[[2]State]bool{{Pending, Active}: true, {Active, Cordoned}: true, {Cordoned, Active}: true, {Cordoned, Retired}: true}
 	all := []State{Pending, Active, Cordoned, Retired}
 	for _, from := range all {
 		for _, to := range all {
@@ -100,5 +100,18 @@ func TestAJoinRecordBecomesAPendingEntryAndNothingUnknownIsDropped(t *testing.T)
 		} else if strings.Contains(err.Error(), tokA) || strings.Contains(err.Error(), tokB) {
 			t.Errorf("%s: the error quotes a token", name)
 		}
+	}
+}
+
+func TestNamedInventoryKeysEveryServingWorkerByNameAndKeepsRetiredOnes(t *testing.T) {
+	s := Snapshot{Entries: []Entry{entry("worker-a", "10.0.0.2", Active), entry("worker-b", "10.0.0.3", Retired), entry("worker-c", "10.0.0.4", Pending)}}
+	got := s.InventoryNamedJSON()
+	for _, want := range []string{`"worker-a":"http://10.0.0.2:39892/network-subnets"`, `"worker-b":"http://10.0.0.3:39892/network-subnets"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s lacks %s", got, want)
+		}
+	}
+	if strings.Contains(got, "worker-c") {
+		t.Errorf("a pending worker is not an inventory source: %s", got)
 	}
 }

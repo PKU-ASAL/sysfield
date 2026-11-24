@@ -72,3 +72,12 @@ func TestRegistryRejectsInvalidAndAmbiguousConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestAnEmptyRegistryHasNoGatewayUntilReplacedWithOne(t *testing.T) {
+	r := EmptyRegistry(nil)
+	_, err := r.ForWorker("worker-a")
+	require.Error(t, err)
+	_, err = r.ForLease("gateway-a", "http://10.0.0.2:39881")
+	require.Error(t, err)
+	require.Error(t, r.Replace(`{}`), "an empty map is still refused as a replacement")
+}

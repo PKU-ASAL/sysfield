@@ -213,7 +213,8 @@ class Stack:
             postgres_port=self.ports["postgres"],
         )
 
-    def _compose(self, *args: str, check: bool = True, capture_output: bool = False) -> subprocess.CompletedProcess[str]:
+    def _compose(self, *args: str, check: bool = True, capture_output: bool = False,
+                 input: str | None = None) -> subprocess.CompletedProcess[str]:
         environment = self.environment()
         instance = resolve_instance(project=self.project, env_file=E2E_ENV, caller_cwd=ROOT,
                                     environ=environment, profiles=self.profiles)
@@ -224,6 +225,7 @@ class Stack:
             text=True,
             check=check,
             capture_output=capture_output,
+            input=input,
         )
 
     def _ensure_dsh_network(self) -> None:
