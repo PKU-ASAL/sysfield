@@ -302,7 +302,7 @@ e2e-multihost-elastic: ## 弹性扩容全流程：2 个 worker 起步、资源�
 	@set -eu; if [ -f .env.dsh ]; then set -a; . ./.env.dsh; set +a; fi; \
 	  E2E_DEPLOY_DRIVER=dsh SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_elastic.py -v -s
 
-e2e-multihost-failover: ## 快速版（不用 dsh 与模型）：运行中扩容、切换落到新 worker、指定 worker 重置、worker 失联后的重置等待与残留确认、恢复后自动解决、退役
+e2e-multihost-failover: ## 快速版：与完整弹性版走同一批动态流程（资源不足、扩容、SLA、检测、gateway 重启、reset require/avoid、审计），区别只是用参考解题器而非 dsh 模型解题，另加 worker 失联与恢复
 	@test -n "$(SYSBOX_IMAGE)" && test -n "$(E2E_OBSERVATION_SOURCE_IMAGE)"
 	@test -f "$(E2E_WORKER_LAB)"
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" E2E_WORKER_LAB="$(E2E_WORKER_LAB)" $(PYTHON) -m pytest tests/e2e/cases/multihost/test_multihost_failover.py -v -s

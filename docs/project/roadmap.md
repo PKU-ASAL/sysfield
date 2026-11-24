@@ -14,7 +14,7 @@ description: 尚未开工的缺口、已开工任务的状态与完成条件。
 | [CI 接入与验证分层](../../tests/ci/adoption-plan.md) | 仓库目前没有可用的 CI runner；普通 runner 连接及本地 smoke 曾在 2026-11-20 验证；CI 文档已建立 | 服务器派发验收、普通 job 迁移、选择规则、E2E 资源与汇总门禁 | 实际提交的完整证据，失败和缺失结果阻止合并；真实套件独占执行 |
 | 运行架构收尾 | 事故链修复、独立 Sysbox、失败重试、状态展示与端到端套件已合入两边 `dev` | 升级演练；多 worker 诊断脚本；未使用的计算；数据库集成测试连续运行；真实 provider 的残留清理验收 | 用目标旧镜像走完升级/回退演练，并把结果写入部署与运维指南 |
 | 1120 联测的检测与评分收尾 | 检测服务与评分服务已在生产运行，评分服务处于发布模式，B 榜按累计口径发布扣分 | 比赛关闭后的整场归档封存与历史告警可读核验；生产负载与故障矩阵验收 | 完成归档封存核验；记录负载参数、观察窗口、失败注入与恢复结果 |
-| 动态 worker | 表与刷新、增加 worker（含回填）、退役、`worker up` 已合入 `dev`；真实栈 `make e2e-multihost-elastic` 于 2026-11-24 通过 | 并入 `e2e-multihost`、`failures`、`worker-admission` 的默认底座；旧 `e2e-multihost-detection`/`deploy` 套件退役 | 旧套件由弹性底座取代，证据可复核 |
+| 动态 worker | 表与刷新、增加 worker（含回填）、退役、`worker up` 已合入 `dev`；真实栈 `make e2e-multihost-elastic` 于 2026-11-24 通过；快速版 `make e2e-multihost-failover` 与它共用动态流程，区别只是不用 dsh 解题（真实栈结果见 PR） | 并入 `e2e-multihost`、`failures`、`worker-admission` 的默认底座；旧 `e2e-multihost-detection`/`deploy` 套件退役 | 旧套件由弹性底座取代，证据可复核 |
 | 重置时指定目标 worker 与放弃残留 | 放置提示与残留确认已合入 `dev`（迁移 041、043）；放置提示与队内重置已被弹性 E2E 覆盖 | 残留确认需要让一台 worker 失联的多宿主失败场景；前端与命令行入口未做 | 残留确认有真实栈证据，入口可用 |
 | SLA 的多机适配 | worker 侧 Blackbox、`/v1/sla-targets`、按 worker 探测与失联告警已合入 `dev`，弹性 E2E 覆盖 | 进程存活探测（`process_alive`）有意未做，仍是 TODO | 决定是否引入进程探测并有使用方 |
 
