@@ -26,13 +26,14 @@ from tests.e2e.harness.package import list_assignments
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.deploy import FIXTURE, ROOT, observer_ring, wait_assignment_ready
+from tests.e2e.support.detection import assert_service_boundaries, detection_stack
 from tests.e2e.support.lifecycle import read_flag, submit
-from tests.e2e.support.elastic import Stages, failover_platform  # noqa: F401  (fixture)
+from tests.e2e.support.elastic import Stages, Timeline, failover_platform, sample_boards  # noqa: F401  (fixture)
 
 LATE = "worker-c"
 
 
-def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
+def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path, request):
     stack, endpoints, evidence = failover_platform
     stage = Stages(stack.log, evidence)
     admin = AdminSession().login(endpoints)
@@ -55,8 +56,9 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         return admin.wait_reset(admin.request("POST", f"/v1/assignments/{aid}/reset", body,
                                               extra_headers={"Idempotency-Key": f"failover-{aid}-{key}"}), timeout)
 
-    with stage("registry in the database"):
-        stack.move_registry_to_database(admin_id)
+    with stage("workers join an empty fleet with worker add"):
+        assert stack.worker_table(admin_id) == {}, "a new deployment starts with no worker"
+        stack.join_initial_workers(admin_id)
         table = stack.worker_table(admin_id)
         assert set(table) == {"worker-a", "worker-b"} and all(row["observation"] for row in table.values()), table
 
@@ -78,6 +80,55 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
             flags[team["team_id"]] = read_flag(team, index, first[team["team_id"]], endpoints, stack, admin,
                                                flow.campaign_id, work / f"first-{index}", 10 + index)
 
+    # The campaign's detector and scorer, brought up as an operator does: `detector up`, then `detector publish`.
+    artifacts = stack.stack.artifact_dir
+    detection_context = detection_stack(admin, endpoints, flow.campaign_id, artifacts / "detection", stack.stack._compose,
+                                       defer_publish=True)
+    detection, _compose, service_tokens = detection_context.__enter__()
+    request.addfinalizer(lambda: detection_context.__exit__(None, None, None))
+
+    def sources() -> dict[tuple[str, int], dict]:
+        found = detection.get("/v1/sources")["sources"]
+        return {(row["assignment_id"], row["generation"]): row for row in found
+                if row["campaign_id"] == flow.campaign_id and row.get("source", "observation") == "observation"}
+
+    def healthy(identities, *, allow=("catching_up",)):
+        """The given (assignment, generation) sources exist and none is in an error."""
+        found = sources()
+        if not set(identities) <= set(found):
+            return None
+        if any(found[i]["error"] not in (None, *allow) for i in identities):
+            return None
+        return found
+
+    def board() -> dict:
+        return admin.get(f"/v1/b-score/snapshot?campaign_id={flow.campaign_id}")
+
+    def board_is_consistent(snapshot: dict) -> bool:
+        """Whatever the scorer has applied adds up: every standing is the sum of its awards' net scores."""
+        for standing in snapshot["standings"]:
+            net = sum(a["net_score"] for t in snapshot["targets"] if t["team_id"] == standing["team_id"] for a in t.get("awards") or [])
+            if net != standing["score"]:
+                return False
+        return True
+
+    def reading():
+        from collections import Counter
+        standings = admin.get(f"/v1/scoreboard/snapshot?campaign_id={flow.campaign_id}")["standings"]
+        return ({row["team_id"]: row["score"] for row in standings}, dict(Counter(r.get("state") for r in sources().values())))
+
+    timeline = Timeline(artifacts / "failover-timeline.jsonl")
+    boards = sample_boards(timeline, reading)
+    boards.__enter__()
+    request.addfinalizer(lambda: boards.__exit__(None, None, None))
+
+    with stage("detector and scorer see the three teams"):
+        assert_service_boundaries(endpoints.web, flow.campaign_id, next(iter(first.values())), service_tokens)
+        first_generations = [(aid, generation(aid)["generation"]) for aid in first.values()]
+        wait_until("every placed environment is read by the detector without error", lambda: healthy(first_generations), timeout=240, interval=3)
+        assert board_is_consistent(board())
+        evidence.passed("detector_reads_every_placed_environment")
+
     with stage("a third worker joins and takes the next environment"):
         joined = stack.add_worker(LATE, admin_id)
         evidence.data["join_seconds"] = joined["seconds"]
@@ -89,6 +140,9 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         flag, token = read_flag(team, 0, second, endpoints, stack, admin, flow.campaign_id, work / "second", 20)
         assert flag and submit(endpoints, token, second, flag)["status"] in ("correct", "already_solved")
         evidence.passed("new_worker_takes_the_next_environment")
+        wait_until("the environment on the new worker is read by the detector", lambda: healthy([(second, generation(second)["generation"])]),
+                   timeout=240, interval=3)
+        evidence.passed("detector_reads_the_environment_on_the_new_worker")
 
     with stage("reset onto a chosen worker"):
         mover = prepared.teams[1]["team_id"]
@@ -103,6 +157,9 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         assert submit(endpoints, new_token, aid, flags[mover][0])["status"] != "correct", "the old generation's flag is wrong"
         flags[mover] = (new_flag, new_token)
         evidence.passed("reset_onto_a_chosen_worker")
+        wait_until("the new generation is read and the old one is kept", lambda: healthy([(aid, before["generation"]), (aid, after["generation"])]),
+                   timeout=240, interval=3)
+        evidence.passed("detector_follows_a_reset_onto_another_worker")
 
     victim_team = prepared.teams[2]["team_id"]
     victim = first[victim_team]
@@ -119,6 +176,12 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         waiting = admin.get(f"/v1/reset-requests/{request['id']}")
         assert waiting["status"] not in ("succeeded", "failed", "rejected"), waiting
         assert generation(victim)["generation"] == old["generation"], "the platform must not move on without proof"
+        # The detector and both boards stay readable while a host is gone; sources of environments that are
+        # still reachable are not disturbed by the one that is not.
+        assert isinstance(sources(), dict) and board_is_consistent(board())
+        still_reachable = [(aid, generation(aid)["generation"]) for tid, aid in first.items()
+                           if tid != victim_team and generation(aid)["worker"] != lost]
+        assert healthy(still_reachable) is not None, "a lost host must not break the other environments' sources"
         evidence.passed("reset_waits_for_a_lost_worker")
 
     with stage("the administrator acknowledges the residue and the reset goes on elsewhere"):
@@ -150,6 +213,23 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         assert submit(endpoints, token, victim, old_flag)["status"] != "correct", "the old generation's flag is wrong"
         assert submit(endpoints, token, victim, flag)["status"] in ("correct", "already_solved")
         evidence.passed("recovered_worker_resolves_residue_and_new_generation_works")
+        wait_until("the detector reads every environment again after the host came back",
+                   lambda: healthy([(aid, generation(aid)["generation"]) for aid in first.values()]), timeout=480, interval=5)
+        evidence.passed("detector_recovers_after_the_host_returns")
+
+    with stage("the scorer publishes and the boards agree"):
+        _compose.publish()
+        snapshot = wait_until("the B board has applied what the scorer accepted",
+                              lambda: (lambda b: b if b["targets"] and all(t["status"] != "pending" and t["accepted_version"] == t["applied_version"]
+                                                                          for t in b["targets"]) else None)(board()),
+                              timeout=300, interval=5)
+        assert board_is_consistent(snapshot), snapshot["standings"]
+        a_board = admin.get(f"/v1/scoreboard/snapshot?campaign_id={flow.campaign_id}")["standings"]
+        assert len(a_board) == 3
+        problems = timeline.problems(max_gap=120)
+        assert not problems, problems
+        evidence.data["timeline_samples"] = len(timeline.samples)
+        evidence.passed("scorer_published_and_boards_consistent")
 
     with stage("archive, then retire"):
         flow.archive()

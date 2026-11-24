@@ -38,6 +38,11 @@ class ElasticStack(MultiHostStack):
         self.audit_name = f"{self.stack.project}-audit"
         self.audit_dir = self.stack.artifact_dir / "audit"
         self.log_lines: list[str] = []
+        # A new deployment: the registry lives in the database from the first start and starts empty. None of the four
+        # worker variables is set; every worker, the first included, joins with `worker add`.
+        environment = {key: value for key, value in self.stack.extra_environment.items() if key not in REGISTRY_VARIABLES}
+        self.stack.extra_environment = {**environment, "SYSFIELD_WORKER_REGISTRY": "database"}
+        self.joined: list[str] = []
         # The proxy is the public origin, as the domain is in production: cookies and redirects are bound to it.
         if audit:
             self.stack.extra_environment = {**self.stack.extra_environment,
@@ -97,15 +102,22 @@ class ElasticStack(MultiHostStack):
             return self.stack._compose(*args, capture_output=True, input=input).stdout
         return run
 
-    def move_registry_to_database(self, admin: str) -> None:
-        """`worker import`, then the one recreate of api and gateway that the guide asks for."""
-        run = self.registry_run()
-        self.log(worker_cli.registry_command(None, "import", "--admin", admin, run=run).strip())
-        self.stack.extra_environment = {key: value for key, value in self.stack.extra_environment.items()
-                                        if key not in REGISTRY_VARIABLES}
-        self.stack._compose("up", "-d", "--force-recreate", "--no-deps", "--pull", "never", "--wait", "--wait-timeout", "240",
-                            "api", "gateway")
-        self.log("api and gateway recreated without the four registry variables; they now follow the database")
+    def start(self) -> Endpoints:
+        """The control plane alone, with an empty fleet: no worker exists yet, and none is needed to start."""
+        (self.stack.artifact_dir / "state").mkdir(parents=True, mode=0o700)
+        self.stack._compose("build", "api", "web", "mock-uaaa")
+        self.stack._compose("up", "-d", "--pull", "never", "--wait", "--wait-timeout", "240")
+        self.log("control plane started with an empty worker registry")
+        return self.stack.endpoints()
+
+    def join_initial_workers(self, admin: str, names: list[str] | None = None) -> None:
+        """Bring the hosts that are up from the start into the fleet: installed in parallel, joined one by one."""
+        from concurrent.futures import ThreadPoolExecutor
+        todo = [w for w in self.lab.workers if names is None or w.name in names]
+        with ThreadPoolExecutor(max_workers=len(todo)) as pool:
+            list(pool.map(self.bring_up_worker, todo))
+        for worker in todo:
+            self.join_worker(worker.name, admin)
 
     def worker_table(self, admin: str) -> dict[str, dict]:
         """name -> {state, capacity...} as `worker list` prints it (no tokens)."""
@@ -127,13 +139,18 @@ class ElasticStack(MultiHostStack):
     # ── a host joining mid-competition ──────────────────
 
     def add_worker(self, name: str, admin: str) -> dict:
-        """Boot the host, set it up with `worker init` and `worker up`, then `worker add` from the control plane."""
+        """Boot a deferred host, set it up with `worker init` and `worker up`, then `worker add` from the control plane."""
         started = time.monotonic()
         worker = next(w for w in self.lab.config.workers if w.name == name)
         self.lab.boot(name)
         self.log(f"{name}: host booted in {time.monotonic() - started:.0f}s")
         self.bring_up_worker(worker)
         self.log(f"{name}: worker init and worker up finished")
+        return {**self.join_worker(name, admin), "seconds": round(time.monotonic() - started, 1)}
+
+    def join_worker(self, name: str, admin: str) -> dict:
+        """`worker add` for a host that is already set up: the same command for the first worker and for every other."""
+        started = time.monotonic()
         guest = self.lab.guests[name]
         join = self.stack.artifact_dir / f"{name}.join.json"
         join.write_bytes(guest.run(f"cat {GUEST_HOME}/worker.join.json").stdout)
@@ -147,7 +164,8 @@ class ElasticStack(MultiHostStack):
             worker_cli.run_database(SimpleNamespace(action="capacity", name=name, value=self.capacity, admin=admin,
                                                     reason="same limit as the other workers"), None, out=self.log,
                                     run=self.registry_run())
-        self.wait_registry_applied(len(self.lab.workers))
+        self.joined.append(name)
+        self.wait_registry_applied(len(self.joined))
         return {"seconds": round(time.monotonic() - started, 1), "messages": messages}
 
     def wait_registry_applied(self, workers: int, timeout: float = 60) -> None:
