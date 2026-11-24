@@ -241,7 +241,7 @@ def test_sysbox_bootstrap_prepares_identity_before_starting_stack(monkeypatch, t
     monkeypatch.setattr(module.compose, 'preflight',
                         lambda instance, *, services: events.append(('preflight', services)))
     monkeypatch.setattr(module.compose, 'run',
-                        lambda instance, *command: events.append(('compose', command)))
+                        lambda instance, *command, **kw: events.append(('compose', command)))
     monkeypatch.setattr(module, '_make_operation',
                         lambda instance, operation: events.append(('make', operation)))
     monkeypatch.setattr(sys, 'argv', [
@@ -260,15 +260,18 @@ def test_sysbox_bootstrap_prepares_identity_before_starting_stack(monkeypatch, t
     ]
 
 
-def _worker_up_events(monkeypatch, tmp_path, fail_at=None):
+def _worker_up_events(monkeypatch, tmp_path, fail_at=None, checks=()):
     from types import SimpleNamespace
 
     module = _load_cli()
     ctx = SimpleNamespace(project='demo', env_file=(tmp_path / 'worker.env').resolve())
     events = []
     monkeypatch.setattr(module, 'resolve_instance', lambda **kwargs: ctx)
-    monkeypatch.setattr(module, '_sysbox_image', lambda instance: 'sysbox:v1')
-    monkeypatch.setattr(module, '_ensure_sysbox_image', lambda image, *, pull: events.append(('image', image, pull)))
+    monkeypatch.setattr(module.worker_preflight, 'compose_images', lambda runner: ['be:1', 'sb:1'])
+    monkeypatch.setattr(module.worker_preflight, 'pull_missing',
+                        lambda run, names, *, pull, out=print: events.append(('pull', tuple(names), pull)))
+    monkeypatch.setattr(module, '_worker_checks',
+                        lambda instance, *, pull: events.append(('checks', pull)) or checks)
 
     def step(args, action):
         events.append(('sysbox', action))
@@ -276,7 +279,7 @@ def _worker_up_events(monkeypatch, tmp_path, fail_at=None):
             raise RuntimeError(f'{action} blocked')
     monkeypatch.setattr(module, '_run_sysbox_step', step)
     monkeypatch.setattr(module.compose, 'preflight', lambda instance, *, services: events.append(('preflight', services)))
-    monkeypatch.setattr(module.compose, 'run', lambda instance, *command: events.append(('compose', command)))
+    monkeypatch.setattr(module.compose, 'run', lambda instance, *command, **kw: events.append(('compose', command)))
     monkeypatch.setattr(sys, 'argv', ['sysfield', 'worker', 'up', '--env-file', str(ctx.env_file), '--no-pull'])
     return module, events
 
@@ -285,14 +288,15 @@ def test_worker_up_runs_the_guides_five_steps_in_order_and_checks_first(monkeypa
     module, events = _worker_up_events(monkeypatch, tmp_path)
     module.main()
     assert events == [
-        ('image', 'sysbox:v1', False),
+        ('pull', ('be:1', 'sb:1'), False),
+        ('checks', False),
         ('sysbox', 'check'),
         ('sysbox', 'prepare'),
         ('preflight', ('sysbox-postgres', 'sysbox-api')),
         ('compose', ('up', '-d', '--pull', 'never', '--wait', '--wait-timeout', '120', 'sysbox-postgres', 'sysbox-api')),
         ('sysbox', 'enroll'),
         ('sysbox', 'check'),
-        ('compose', ('up', '-d')),
+        ('compose', ('up', '-d', '--pull', 'never')),
     ]
 
 
@@ -300,14 +304,23 @@ def test_worker_up_stops_on_a_conflicting_host_before_writing_or_starting_anythi
     module, events = _worker_up_events(monkeypatch, tmp_path, fail_at=('check', 1))
     with pytest.raises(RuntimeError, match='check blocked'):
         module.main()
-    assert events == [('image', 'sysbox:v1', False), ('sysbox', 'check')]
+    assert events == [('pull', ('be:1', 'sb:1'), False), ('checks', False), ('sysbox', 'check')]
+
+
+def test_worker_up_stops_before_writing_anything_when_a_preflight_check_fails(monkeypatch, tmp_path):
+    failing = [__import__('worker_preflight').Check('docker', 'fail', 'daemon down')]
+    module, events = _worker_up_events(monkeypatch, tmp_path, checks=failing)
+    with pytest.raises(SystemExit) as stopped:
+        module.main()
+    assert stopped.value.code == 1
+    assert events == [('pull', ('be:1', 'sb:1'), False), ('checks', False)]
 
 
 def test_worker_up_does_not_start_the_other_services_when_enrollment_fails(monkeypatch, tmp_path):
     module, events = _worker_up_events(monkeypatch, tmp_path, fail_at=('enroll', 1))
     with pytest.raises(RuntimeError):
         module.main()
-    assert ('compose', ('up', '-d')) not in events
+    assert ('compose', ('up', '-d', '--pull', 'never')) not in events
 
 
 def test_create_e2e_service_writes_restricted_token_file(monkeypatch, tmp_path, capsys):

@@ -63,9 +63,9 @@ def test_worker_stack_is_an_execution_host_with_its_own_sysbox():
                                    'sysbox-agent', 'sysbox-api', 'sysbox-host', 'sysbox-postgres', 'tetragon']
 
 
-def test_worker_blackbox_probes_from_the_host_listens_only_on_the_management_address_and_needs_observe():
+def test_worker_blackbox_probes_from_the_host_listens_only_on_the_management_address_and_always_runs():
     box = stacks()[1]['blackbox']
-    assert box['network_mode'] == 'host' and box['profiles'] == ['observe']
+    assert box['network_mode'] == 'host' and 'profiles' not in box, 'the service probe is not an optional tier'
     assert 'privileged' not in box and 'cap_add' not in box, 'it needs the host network, nothing more'
     assert box['command'][0] == '--config.file=/etc/blackbox_exporter/config.yml', \
         'a command replaces the image CMD, so the config path has to be restated or the exporter exits at start'
