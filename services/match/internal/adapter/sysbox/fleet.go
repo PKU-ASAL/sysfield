@@ -150,6 +150,12 @@ func NewFleet(workers []Worker) (*Fleet, error) {
 	return newFleet(connected)
 }
 
+// NewEmptyFleet is a fleet with no worker yet: every lookup fails as "not placed" and placement finds no eligible
+// worker, until Replace gives it the first one. Only a control plane started in database registry mode has one.
+func NewEmptyFleet() *Fleet {
+	return &Fleet{byName: map[string]runtime{}, probeTimeout: 3 * time.Second, probeTTL: 5 * time.Second}
+}
+
 // WithPlacements sets the record of which worker holds each topology.
 func (f *Fleet) WithPlacements(placements Placements) *Fleet {
 	f.placements = placements

@@ -140,6 +140,8 @@ services:
       # 多宿主：按 Sysbox Agent ID 选择 worker 上的接入网关，并汇总各 worker 的已占用子网。
       # 留空即单机模式，使用上面的 SYSFIELD_WG_URL 与本栈的 resource-exporter。见 docs/distributed-runtime.md。
       SYSFIELD_GATEWAYS_JSON: ${SYSFIELD_GATEWAYS_JSON:-}
+      # database: the worker registry table is the only source from the first start, even with no worker yet.
+      SYSFIELD_WORKER_REGISTRY: ${SYSFIELD_WORKER_REGISTRY:-}
       SYSFIELD_SUBNET_INVENTORY_URLS: ${SYSFIELD_SUBNET_INVENTORY_URLS:-}
       # Worker registry: each execution host's own Sysbox. Empty means the single
       # Sysbox at SYSFIELD_SYSBOX_URL. See docs/distributed-runtime.md.
@@ -239,6 +241,7 @@ services:
       # 多宿主：各 worker 的只读归档服务地址与链路令牌（Agent ID -> {url,token}）。设置后
       # 导出从持有归档的宿主读取，并接受这些 worker 上的观测消费者写入在线视图。留空为单机。
       SYSFIELD_OBSERVATION_WORKERS_JSON: ${SYSFIELD_OBSERVATION_WORKERS_JSON:-}
+      SYSFIELD_WORKER_REGISTRY: ${SYSFIELD_WORKER_REGISTRY:-}
       SYSFIELD_EXPORT_ROOT: /data/exports
     ports:
       - "${SYSFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${SYSFIELD_GATEWAY_HOST_PORT:-39882}:39882"

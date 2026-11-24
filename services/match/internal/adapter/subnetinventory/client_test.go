@@ -75,6 +75,15 @@ func TestInventoryConfigurationAndCancellation(t *testing.T) {
 	require.Nil(t, indexes)
 }
 
+func TestAnEmptyInventoryExcludesNothingAndTakesTheFirstSourceLater(t *testing.T) {
+	c := NewEmpty()
+	indexes, err := c.ExcludedIndexes(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, indexes)
+	require.NoError(t, c.Replace(`["http://10.0.0.2:39892/network-subnets"]`))
+	require.Len(t, c.sources, 1)
+}
+
 func TestANamedSourceThatDoesNotAnswerIsReportedByNameAndAnUnnamedOneStaysMandatory(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`["10.204.1.0/24"]`)) }))
 	defer up.Close()

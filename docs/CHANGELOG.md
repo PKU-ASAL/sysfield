@@ -1,5 +1,17 @@
 # 重要变化
 
+## 未发布：空车队启动，新部署的 worker 全部用 `worker add` 加入
+
+影响 `services/match`（api 与 gateway 的启动）、`deploy/compose.yaml`、`.env.example`、`./sysfield worker`、部署文档。**不新增迁移，不改 API。兼容：不设新变量时行为完全不变。**
+
+以前控制面启动时必须有至少一台可服务的 worker，否则退回单机默认地址并拒绝启动；`worker add` 又要求已批准的管理员（要先登录平台），所以第一批 worker 只能先写四个环境变量、再 `worker import` 搬进数据库。
+
+- 新变量 `SYSFIELD_WORKER_REGISTRY=database`：登记只在数据库里，控制面以“没有 worker”的状态启动。此时不创建环境，放置得到“没有可用 worker”（队伍等待，同 `waiting_for_worker`）；第一台 worker 被 `worker add` 激活后，运行中的服务在刷新周期内自己开始使用它，不重启。空车队下接入网关映射、子网库存、Sysbox 清单、观测读端都是空的，由原有的 epoch 刷新填入；`gateway` 在该模式下从第一次启动起就跟随登记表。
+- `./sysfield worker` 在该模式下直接走数据库（不再需要 `import` 写的标记文件）。
+- 文档：三机部署指南与快速开始改成“空车队启动 + `worker add`”，不再提 `import`；`worker import` 保留，降级为旧实例的迁移工具，生产迁移完成后删除。
+- 验证：启动解析（空表、全 pending、表尚不可读、错误主密钥仍拒绝、不设变量不变）、第一台 worker 加入空车队的加载、`Fleet`/接入网关/子网库存的空构造的单元测试，三处变异检查；Python 的模式判断测试。真实栈验证见两条 E2E（改为全部用 `worker add`）。
+- 没做：在生产实例上迁移（生产仍是环境变量登记，要等 1120 联测关闭后按计划 `import`）。
+
 ## 未发布：一台 worker 失联不再拖住全平台的子网分配
 
 影响 `services/match`（子网分配、重置、worker 注册表）。**不新增迁移，不改 API。兼容：手写的 URL 列表行为完全不变。**

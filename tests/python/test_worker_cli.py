@@ -534,3 +534,15 @@ def test_an_import_that_keeps_every_observation_link_goes_ahead(tmp_path):
         return "dry run: 1 workers, 1 with an observation link; nothing written\n" if "--dry-run" in argv else "imported\n"
     cli.run_import(SimpleNamespace(admin="ops"), ctx, out=lambda *_: None, run=run)
     assert len(calls) == 2 and cli.database_mode(ctx)
+
+
+def test_a_new_deployment_declares_database_mode_from_the_start_with_no_marker_and_no_import(tmp_path):
+    ctx = ctx_for(tmp_path)
+    assert not cli.database_mode(ctx)
+    ctx.settings = {"SYSFIELD_WORKER_REGISTRY": "database"}
+    assert cli.database_mode(ctx) and not (ctx.data_root / cli.DATABASE_MARKER).exists()
+    calls, run = calls_recorder()
+    cli.run_database(args(action="list", admin="ops"), ctx, out=lambda *_: None, run=run)
+    assert calls and "worker-registry" in calls[0]
+    ctx.settings = {"SYSFIELD_WORKER_REGISTRY": "env"}
+    assert not cli.database_mode(ctx)

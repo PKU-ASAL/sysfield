@@ -21,6 +21,7 @@ type registrySettings struct {
 	sysbox, gateways, subnets string
 	epoch                     int64
 	table                     bool
+	empty                     bool // database mode with no serving worker yet
 }
 
 func resolveRegistry(ctx context.Context, store workerSnapshots, env func(string) string) (registrySettings, error) {
@@ -32,9 +33,15 @@ func resolveRegistry(ctx context.Context, store workerSnapshots, env func(string
 		return registrySettings{}, fmt.Errorf("read worker registry: %w", err)
 	}
 	if len(snap.Entries) == 0 {
+		if workerregistry.DatabaseMode(env) {
+			return emptyDatabaseRegistry(snap.Epoch), nil
+		}
 		return registrySettings{sysbox: env("SYSFIELD_SYSBOX_WORKERS_JSON"), gateways: env("SYSFIELD_GATEWAYS_JSON"), subnets: env("SYSFIELD_SUBNET_INVENTORY_URLS")}, nil
 	}
 	if !snap.HasServing() {
+		if workerregistry.DatabaseMode(env) {
+			return emptyDatabaseRegistry(snap.Epoch), nil
+		}
 		return registrySettings{}, errNoServingWorker
 	}
 	for _, name := range []string{"SYSFIELD_SYSBOX_WORKERS_JSON", "SYSFIELD_GATEWAYS_JSON", "SYSFIELD_SUBNET_INVENTORY_URLS", "SYSFIELD_OBSERVATION_WORKERS_JSON"} {
@@ -56,7 +63,17 @@ func peekRegistry(ctx context.Context, store workerSnapshots, env func(string) s
 	if errors.Is(err, postgres.ErrWorkerSecrets) || errors.Is(err, errNoServingWorker) {
 		return registrySettings{}, err
 	}
+	if workerregistry.DatabaseMode(env) {
+		// The table is not there yet (the api creates it just after this look): an empty fleet, followed from epoch 0.
+		return emptyDatabaseRegistry(0), nil
+	}
 	return registrySettings{sysbox: env("SYSFIELD_SYSBOX_WORKERS_JSON"), gateways: env("SYSFIELD_GATEWAYS_JSON"), subnets: env("SYSFIELD_SUBNET_INVENTORY_URLS")}, nil
+}
+
+// emptyDatabaseRegistry is a control plane that starts with no worker to serve: environments wait for one, and the
+// registry loader brings the first in when `worker add` activates it.
+func emptyDatabaseRegistry(epoch int64) registrySettings {
+	return registrySettings{epoch: epoch, table: true, empty: true}
 }
 
 var errNoServingWorker = errors.New("the worker registry has workers, but none is serving yet (all are pending)")

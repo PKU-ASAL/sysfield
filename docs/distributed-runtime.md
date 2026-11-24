@@ -95,22 +95,24 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
 
 控制面启动时逐个核对清单里每个 worker 的 Sysbox 能力，任一不满足即拒绝启动。没有 worker 主动注册或发现流程：`sysbox enroll` 只注册 worker 本机的 Sysbox 身份，加入控制面就是上述静态登记。给运行中的实例追加 worker：先在新 worker 上完成第 1 步，再更新清单并重启 `api`，然后重新导入赛题（见下）。
 
-### 登记保存在数据库里（可选，迁移 042）
+### 登记保存在数据库里（迁移 042）
 
-默认仍是四个环境变量，进程启动时读一次。把登记**导入数据库**之后，数据库是唯一来源：
+**新部署**设 `SYSFIELD_WORKER_REGISTRY=database`：数据库里的登记是唯一来源，控制面以“没有 worker”的状态启动，每台 worker 都用 `worker add` 加入，不需要四个环境变量，也不需要重启服务。
 
 ```sh
-./sysfield worker import --admin <已批准管理员>     # 在 api 镜像里一次性运行，读取它当前的四个变量，逐项核对后写入
-# 之后重建一次 api 和 gateway，并从环境文件里删除那四个变量（以及 `worker add` 写的受管区块）
+./sysfield worker add --from worker.join.json --admin <已批准管理员>   # 第一台和以后每一台都一样
 ./sysfield worker list --admin <管理员>             # 不显示令牌
 ./sysfield worker cordon worker-02 --admin <管理员> --reason "更换磁盘"
 ./sysfield worker capacity worker-02 4 --admin <管理员> --reason "按实测容量"
 ```
 
+- **空车队**：没有任何可服务的 worker 时（一个都没登记，或只有 `pending`），`api` 与 `gateway` 照常启动：不创建环境，放置得到“没有可用 worker”，队伍的环境保持等待，第一台 worker 激活后几秒内自动放置。接入网关映射、子网库存、Sysbox 清单、观测读端此时都是空的，由同一个按 epoch 刷新的机制填入。数据库表尚不可读（`api` 还没迁移）时 `gateway` 按空集从 epoch 0 开始跟随。
+- **旧实例迁移**：靠四个环境变量登记 worker、没有设这个开关的实例，用 `./sysfield worker import --admin <已批准管理员>` 一次性迁移：在 api 镜像里运行，读取它当前的四个变量，先核对观测链接数、再逐项核对后写入；之后重建一次 `api` 和 `gateway`，并从环境文件里删除那四个变量（以及旧的 `worker add` 写的受管区块）。`import` 只是迁移工具，生产实例迁完之后会删除它。
+
 - **改动对运行中的服务生效**：`api` 与 `gateway` 每 5 秒比较一次登记的版本号（epoch），有变化就按同一份快照重建 Sysbox 清单、接入网关映射、子网库存和 `gateway` 的观测读端；正在进行的操作用旧的客户端做完。新增的 worker 会先探测，不应答就整体拒绝，旧的继续运行。
 - **令牌加密存库**：一个 AES-256-GCM 密文，密钥由 `SYSFIELD_MASTER_KEY` 派生，worker 名作为附加认证数据（密文不能搬到别的行）。读不开（主密钥与数据库不匹配）时 `api` 与 `gateway` 拒绝启动，不会退回旧变量。**主密钥轮换会使这些密文失效**，轮换流程要包含重新登记令牌；数据库备份与主密钥必须分开保管。
 - **状态**：`pending`（已登记，不放环境、不读）、`active`、`cordoned`（保留已有环境，不再放新的）、`retired`（终态，永不删除、不能同名重新登记）。退役只能从 `cordoned` 进行，用 `worker retire`：同一事务内持有放置锁，检查这台 worker 上没有尚无释放证明的拓扑（口径同放置的 `liveLoad`）、没有未注销的接入租约；有阻塞项就拒绝，没有“强制”。已确认残留的世代只有在加 `--carry-residue` 时才被放过，记录里写明“带残留退役”，且仍保持“未解决”，只有 worker 自己的释放证据才能解决。每次改动保存操作者、原因和时间，数据库里禁止删除和改名。
-- **导入是一次性的、必须精确**：渲染回去的结果与原变量逐项不一致就拒绝，已有 worker 时拒绝，不合并。数据库有 worker 时仍设置的旧变量会被忽略并在日志里提示。
+- **迁移导入是一次性的、必须精确**：渲染回去的结果与原变量逐项不一致就拒绝，已有 worker 时拒绝，不合并。数据库有 worker 时仍设置的旧变量会被忽略并在日志里提示。
 - **新增 worker 不再需要重建任何服务**：
 
   ```sh
