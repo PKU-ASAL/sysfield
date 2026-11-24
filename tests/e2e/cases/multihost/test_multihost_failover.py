@@ -133,6 +133,11 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         assert residue and not residue.get("resolved_at"), residue
         evidence.data["failover"] = {"lost": lost, "moved_to": new["worker"]}
         evidence.passed("reset_continues_after_acknowledged_residue")
+        # The old generation is still unreleased and its peer still registered on the lost worker: the
+        # acknowledgement let the reset go on, it did not make the worker safe to retire.
+        stack.cordon_worker(lost, admin_id)
+        assert stack.retire_is_refused(lost, admin_id), "an acknowledged but unreleased generation must still block retirement"
+        evidence.passed("retirement_refused_while_residue_is_unresolved")
 
     with stage(f"{lost} comes back and resolves its own residue"):
         stack.worker_stack(lost, "start")
@@ -145,15 +150,6 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path):
         assert submit(endpoints, token, victim, old_flag)["status"] != "correct", "the old generation's flag is wrong"
         assert submit(endpoints, token, victim, flag)["status"] in ("correct", "already_solved")
         evidence.passed("recovered_worker_resolves_residue_and_new_generation_works")
-
-    with stage("retiring a worker that still holds environments is refused"):
-        stack.cordon_worker(lost, admin_id)
-        # What is live on the lost worker now: another team's current environment placed there. Retirement would
-        # succeed on a worker with nothing live, so it is only tried when something is, and the refusal is the point.
-        holders = [aid for tid, aid in first.items() if tid != victim_team and generation(aid)["worker"] == lost]
-        evidence.data["held_by_lost_worker"] = len(holders)
-        if holders:
-            assert stack.retire_is_refused(lost, admin_id), "a worker holding environments must not be retired"
 
     with stage("archive, then retire"):
         flow.archive()
