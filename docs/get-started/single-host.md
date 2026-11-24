@@ -22,7 +22,7 @@ description: 在一台宿主机上准备、初始化并启动完整的比赛平�
 agent 使用 UID/GID 32000、只读根文件系统、清空 capabilities 和 no-new-privileges。
 API 保留 issuer 私钥，agent 仅持自己的通信身份、session、公钥与宿主 socket。
 
-新实例填写 `.env` 后执行（Python 需要 PyYAML；镜像不在本机时会按 `SYSBOX_IMAGE` 拉取，离线环境加 `--no-pull`）：
+新实例先 `./sysfield init --mode single --origin <公开地址> --data-dir <数据目录> --image <后端镜像> --web-image <web 镜像>` 生成 `.env`（随机密钥已写好），核对后执行（Python 需要 PyYAML；镜像不在本机时会按 `SYSBOX_IMAGE` 拉取，离线环境加 `--no-pull`）：
 
 ```sh
 ./sysfield sysbox bootstrap

@@ -28,6 +28,7 @@ description: `./sysfield` 的子命令清单；参数以 --help 为准。
 | `./sysfield upgrade-precheck` | 只读升级兼容预检；不写数据库、不改变运行资源 |
 | `./sysfield auth` | 创建受限 API service credential |
 | `./sysfield compose` | 用本实例的项目名与环境文件执行 docker compose（参数写在 -- 之后） |
+| `./sysfield init` | 生成控制面 .env：随机密钥、数据目录、公开地址与镜像；不启动任何东西 |
 | `./sysfield doctor` | 只读体检：配置、密钥强度、磁盘、worker 可达性、检测服务和容器状态 |
 | `./sysfield reset` | 归档本实例比赛并等待资源释放；保留成绩和记录 |
 

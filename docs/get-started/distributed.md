@@ -20,7 +20,9 @@ description: 一台控制面加若干台 worker 的最短路径，以及三机�
 ## 1. 控制面先启动（没有 worker 也可以）
 
 ```sh
-cp .env.example .env && chmod 600 .env     # 编辑：只填没有 # 的行；控制面设 PROFILES= 为空、SYSFIELD_WORKER_REGISTRY=database
+# 生成 .env：随机密钥、数据目录、公开地址、镜像；PROFILES 为空、SYSFIELD_WORKER_REGISTRY=database 已写好
+./sysfield init --mode control --origin https://match.example.edu --data-dir /data/sysfield/sysfield-match \
+  --image <SYSFIELD_IMAGE> --web-image <SYSFIELD_WEB_IMAGE>
 ./sysfield config-check && ./sysfield up && ./sysfield health
 ```
 
@@ -86,7 +88,7 @@ export SYSFIELD_API_URL=http://127.0.0.1:39880 SYSFIELD_COOKIE_FILE=<管理员�
 
 - B 榜发布方 `scorer` 需要管理员在管理端设置。
 - 观测盘的挂载与卷标文件由你准备，见 [3.4](#34-启用观测服务)。
-- 控制面 `.env` 里密钥类变量（主密钥、WireGuard 私钥、密码）仍要自己生成（`openssl rand -hex 32`）。
+- 控制面 `.env` 的密钥由 `./sysfield init` 生成；OIDC 模式的 client 信息和 `SYSFIELD_GATEWAY_HOST_ADDR` 等地址仍需自己填。首个管理员的初始密码在 `.env` 的 `LOCAL_ADMIN_PASSWORD`，首次登录后删除。
 
 ## 三机部署详解（1 台控制面 + 2 台 worker）
 
@@ -195,10 +197,7 @@ worker-02 在自己的主机上另跑一次 `worker init worker-02 …`，得到
 
 在控制面仓库根：
 
-```sh
-cp .env.example .env
-chmod 600 .env
-```
+`./sysfield init --mode control …`（见第 1 节）已经按下面的内容生成了 `.env`，下面列出的是需要核对和补充的项；手写时可 `cp .env.example .env && chmod 600 .env` 后逐项填写。
 
 至少核对：
 
