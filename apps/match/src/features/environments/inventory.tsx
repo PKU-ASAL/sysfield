@@ -8,6 +8,8 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import type { ColumnDef } from "@tanstack/react-table";
+import { DataTable } from "../../components/data-table";
 
 type Inventory = {
   assignment_id: string;
@@ -24,6 +26,39 @@ type Inventory = {
 };
 
 // Admin-only, opt-in endpoint. A default Docker-only deployment returns 404.
+type Node = Inventory["nodes"][number];
+const nodeColumns: ColumnDef<Node>[] = [
+  { id: "name", header: "节点", cell: ({ row }) => row.original.name },
+  {
+    id: "provider",
+    header: "运行类型",
+    cell: ({ row }) => row.original.provider || "未知",
+  },
+  {
+    id: "status",
+    header: "状态",
+    cell: ({ row }) => <Badge variant="secondary">{row.original.status}</Badge>,
+  },
+  {
+    id: "addresses",
+    header: "地址",
+    cell: ({ row }) => (
+      <span className="font-mono">
+        {row.original.addresses.join(", ") || "尚未分配"}
+      </span>
+    ),
+  },
+  {
+    id: "external",
+    header: "资源标识",
+    cell: ({ row }) => (
+      <span className="font-mono text-xs">
+        {row.original.external_id || "尚未创建"}
+      </span>
+    ),
+  },
+];
+
 export default function EnvironmentInventory({
   assignmentId,
 }: {
@@ -63,48 +98,14 @@ export default function EnvironmentInventory({
             资源清单暂不可用，请稍后重试。
           </p>
         ) : resource.data?.nodes.length ? (
-          <div
-            className="overflow-x-auto"
-            tabIndex={0}
-            role="region"
-            aria-label="节点资源表格"
-          >
-            <table
-              className="min-w-[40rem] w-full text-left text-sm"
-              aria-label="节点资源"
-            >
-              <thead>
-                <tr>
-                  {["节点", "运行类型", "状态", "地址", "资源标识"].map(
-                    (label) => (
-                      <th key={label} className="whitespace-nowrap p-2">
-                        {label}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {resource.data.nodes.map((node) => (
-                  <tr key={node.resource} className="border-t">
-                    <td className="whitespace-nowrap p-2">{node.name}</td>
-                    <td className="whitespace-nowrap p-2">
-                      {node.provider || "未知"}
-                    </td>
-                    <td className="p-2">
-                      <Badge variant="secondary">{node.status}</Badge>
-                    </td>
-                    <td className="whitespace-nowrap p-2 font-mono">
-                      {node.addresses.join(", ") || "尚未分配"}
-                    </td>
-                    <td className="max-w-md whitespace-nowrap p-2 font-mono text-xs">
-                      {node.external_id || "尚未创建"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={nodeColumns}
+            data={resource.data.nodes}
+            getRowId={(node) => node.resource}
+            pageSize={25}
+            minTableWidth={640}
+            label="节点资源"
+          />
         ) : (
           <p className="text-muted-foreground">当前没有节点资源。</p>
         )}

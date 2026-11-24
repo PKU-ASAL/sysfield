@@ -15,6 +15,8 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import type { ColumnDef } from "@tanstack/react-table";
+import { CursorPagination, DataTable } from "../../components/data-table";
 import type { CampaignList } from "../../types";
 
 interface ServiceCredential {
@@ -55,7 +57,8 @@ function ServiceCredentialContent({
   const campaigns = useResource("service-credential-campaigns", () =>
     adminApi.get<CampaignList>("/v1/campaigns"),
   );
-  const [after, setAfter] = useState("");
+  const [cursors, setCursors] = useState<string[]>([""]);
+  const after = cursors[cursors.length - 1] ?? "";
   const allowed = superAdmin || !!campaign;
   const list = useResource(
     `managed-services:${campaign}:${after}:${allowed}`,
@@ -77,6 +80,64 @@ function ServiceCredentialContent({
   const [error, setError] = useState("");
   const [revoking, setRevoking] = useState<ServiceCredential | null>(null);
   const [reason, setReason] = useState("");
+  const columns: ColumnDef<ServiceCredential>[] = [
+    { id: "name", header: "名称", cell: ({ row }) => row.original.name },
+    {
+      id: "service",
+      header: "服务 / 范围",
+      cell: ({ row }) => (
+        <div className="flex flex-col whitespace-normal">
+          <span>{row.original.subject_id}</span>
+          <span className="text-xs text-muted-foreground">
+            {row.original.campaign_id || "全局"}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: "scopes",
+      header: "权限",
+      cell: ({ row }) => (
+        <span className="whitespace-normal text-xs">
+          {row.original.scopes.join(", ")}
+        </span>
+      ),
+    },
+    {
+      id: "issuer",
+      header: "签发者",
+      cell: ({ row }) => <span>{row.original.issuer_id}</span>,
+    },
+    {
+      id: "status",
+      header: "状态 / 到期",
+      cell: ({ row }) => (
+        <div className="flex flex-col">
+          <span>{row.original.status}</span>
+          <span className="text-xs text-muted-foreground">
+            {new Date(row.original.expires_at).toLocaleString()}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">操作</span>,
+      cell: ({ row }) => (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={pending || row.original.status === "revoked"}
+          onClick={() => {
+            setRevoking(row.original);
+            setReason("");
+          }}
+        >
+          撤销
+        </Button>
+      ),
+    },
+  ];
   async function issue() {
     setPending(true);
     setError("");
@@ -217,55 +278,33 @@ function ServiceCredentialContent({
         ) : (
           <div className="flex flex-col gap-3">
             {list.data?.credentials.length === 0 && <p>此范围暂无服务凭据。</p>}
-            {list.data?.credentials.map((c) => (
-              <Card key={c.id}>
-                <CardHeader>
-                  <CardTitle>{c.name}</CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-2">
-                  <p>
-                    服务：{c.subject_id} · 范围：{c.campaign_id || "全局"}
-                  </p>
-                  <p>{c.scopes.join(", ")}</p>
-                  <p>
-                    签发者：<span>{c.issuer_id}</span>
-                  </p>
-                  <p>
-                    状态：{c.status} · 到期：
-                    {new Date(c.expires_at).toLocaleString()}
-                  </p>
-                  <Button
-                    variant="outline"
-                    disabled={pending || c.status === "revoked"}
-                    onClick={() => {
-                      setRevoking(c);
-                      setReason("");
-                    }}
-                  >
-                    撤销
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                disabled={!after}
-                onClick={() => setAfter("")}
-              >
-                第一页
-              </Button>
-              <Button
-                variant="outline"
-                disabled={!list.data?.next}
-                onClick={() => setAfter(list.data?.next ?? "")}
-              >
-                下一页
-              </Button>
-              <Button variant="outline" onClick={() => list.refresh()}>
-                刷新
-              </Button>
-            </div>
+            {list.data && list.data.credentials.length > 0 && (
+              <DataTable
+                columns={columns}
+                data={list.data.credentials}
+                getRowId={(c) => c.id}
+                pagination="none"
+                minTableWidth={720}
+                label="服务凭据"
+              />
+            )}
+            <CursorPagination
+              label="服务凭据分页"
+              page={cursors.length}
+              hasNext={!!list.data?.next}
+              onPrevious={() => setCursors((c) => c.slice(0, -1))}
+              onNext={() => setCursors((c) => [...c, list.data?.next ?? ""])}
+              onLatest={() => setCursors([""])}
+              summary={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => list.refresh()}
+                >
+                  刷新
+                </Button>
+              }
+            />
           </div>
         )}
       </ResourceState>

@@ -162,7 +162,7 @@ export function DashboardEntry({
             </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="scores" className="pt-4">
-            <ScoreboardView campaignId={id} trendFirst />
+            <ScoreboardView campaignId={id} interactive />
           </Tabs.Panel>
           <Tabs.Panel value="progress" className="pt-4">
             <TeamProgress key={`${id}:${team}`} initialTeam={team} />

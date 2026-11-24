@@ -9,7 +9,7 @@ interface DashboardProps {
 }
 
 export function ScoreboardView(
-  props: DashboardProps & { trendFirst?: boolean },
+  props: DashboardProps & { interactive?: boolean },
 ) {
   return (
     <Suspense

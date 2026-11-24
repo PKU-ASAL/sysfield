@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useResource } from "../../hooks/use-resource";
 import { api } from "../../lib/api";
 import { Blank, Refresh, ResourceState } from "../../components/page";
-import { Button } from "@/components/ui/button";
 import { BScoreConfig } from "./bscore-config";
 import {
   Card,
@@ -11,14 +10,8 @@ import {
   CardDescription,
   CardContent,
 } from "@/components/ui/card";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableHead,
-  TableRow,
-  TableCell,
-} from "@/components/ui/table";
+import type { ColumnDef } from "@tanstack/react-table";
+import { CursorPagination, DataTable } from "../../components/data-table";
 interface BSnapshot {
   enabled: boolean;
   snapshot_at: string;
@@ -64,6 +57,66 @@ interface BSnapshot {
     }[];
   }[];
 }
+
+type Standing = BSnapshot["standings"][number];
+type Award = BSnapshot["targets"][number]["awards"][number];
+
+function standingColumns(contestant: boolean): ColumnDef<Standing>[] {
+  const number = "text-right tabular-nums";
+  return [
+    {
+      id: "pos",
+      header: "排名",
+      cell: ({ row }) => (
+        <span className="tabular-nums">{row.original.pos}</span>
+      ),
+    },
+    { id: "team", header: "队伍", cell: ({ row }) => row.original.team_name },
+    ...(contestant
+      ? []
+      : ([
+          {
+            id: "base",
+            header: () => <div className="text-right">已处理原分</div>,
+            cell: ({ row }) => (
+              <div className={number}>{row.original.base_score}</div>
+            ),
+          },
+          {
+            id: "deduction",
+            header: () => <div className="text-right">扣减</div>,
+            cell: ({ row }) => (
+              <div className={number}>
+                {row.original.base_score - row.original.score}
+              </div>
+            ),
+          },
+        ] as ColumnDef<Standing>[])),
+    {
+      id: "score",
+      header: () => <div className="text-right">分数</div>,
+      cell: ({ row }) => (
+        <div className={`${number} font-semibold`}>{row.original.score}</div>
+      ),
+    },
+  ];
+}
+
+const awardColumns: ColumnDef<Award>[] = [
+  {
+    id: "objective",
+    header: "计分目标",
+    cell: ({ row }) => row.original.objective_key,
+  },
+  { id: "base", header: "原奖励", cell: ({ row }) => row.original.base_score },
+  {
+    id: "deduction",
+    header: "扣减",
+    cell: ({ row }) => row.original.base_score - row.original.net_score,
+  },
+  { id: "net", header: "净分", cell: ({ row }) => row.original.net_score },
+];
+
 const states: Record<string, string> = {
   current: "已应用",
   pending: "等待更新",
@@ -150,46 +203,13 @@ function BScoreContent({
                   {data.data.standings.length === 0 ? (
                     <Blank title="暂无成绩" />
                   ) : (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>排名</TableHead>
-                          <TableHead>队伍</TableHead>
-                          {!contestant && (
-                            <>
-                              <TableHead className="text-right">
-                                已处理原分
-                              </TableHead>
-                              <TableHead className="text-right">扣减</TableHead>
-                            </>
-                          )}
-                          <TableHead className="text-right">分数</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {data.data.standings.map((t) => (
-                          <TableRow key={t.team_id}>
-                            <TableCell className="tabular-nums">
-                              {t.pos}
-                            </TableCell>
-                            <TableCell>{t.team_name}</TableCell>
-                            {!contestant && (
-                              <>
-                                <TableCell className="text-right tabular-nums">
-                                  {t.base_score}
-                                </TableCell>
-                                <TableCell className="text-right tabular-nums">
-                                  {t.base_score - t.score}
-                                </TableCell>
-                              </>
-                            )}
-                            <TableCell className="text-right font-semibold tabular-nums">
-                              {t.score}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                    <DataTable
+                      columns={standingColumns(contestant)}
+                      data={data.data.standings}
+                      getRowId={(t) => t.team_id}
+                      pageSize={25}
+                      label="B 榜排名"
+                    />
                   )}
                   {!contestant && (
                     <>
@@ -236,56 +256,32 @@ function BScoreContent({
                                 ? new Date(t.calculated_at).toLocaleString()
                                 : "尚未计算"}
                             </p>
-                            <Table>
-                              <TableHeader>
-                                <TableRow>
-                                  <TableHead>计分目标</TableHead>
-                                  <TableHead>原奖励</TableHead>
-                                  <TableHead>扣减</TableHead>
-                                  <TableHead>净分</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {t.awards.map((a) => (
-                                  <TableRow key={a.award_id}>
-                                    <TableCell>{a.objective_key}</TableCell>
-                                    <TableCell>{a.base_score}</TableCell>
-                                    <TableCell>
-                                      {a.base_score - a.net_score}
-                                    </TableCell>
-                                    <TableCell>{a.net_score}</TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
+                            <DataTable
+                              columns={awardColumns}
+                              data={t.awards}
+                              getRowId={(a) => String(a.award_id)}
+                              pagination="none"
+                              capHeight={false}
+                              label="环境计分目标扣减"
+                            />
                           </div>
                         </details>
                       ))}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="mr-auto text-sm text-muted-foreground">
-                          环境明细，第 {cursors.length} 页
-                        </span>
-                        <Button
-                          variant="outline"
-                          disabled={cursors.length === 1 || data.refreshing}
-                          onClick={() =>
-                            setCursors((previous) => previous.slice(0, -1))
-                          }
-                        >
-                          上一页
-                        </Button>
-                        <Button
-                          variant="outline"
-                          disabled={!data.data.next || data.refreshing}
-                          onClick={() => {
-                            const next = data.data?.next;
-                            if (next)
-                              setCursors((previous) => [...previous, next]);
-                          }}
-                        >
-                          下一页
-                        </Button>
-                      </div>
+                      <CursorPagination
+                        label="环境明细分页"
+                        summary="环境明细"
+                        page={cursors.length}
+                        busy={data.refreshing}
+                        hasNext={!!data.data.next}
+                        onPrevious={() =>
+                          setCursors((previous) => previous.slice(0, -1))
+                        }
+                        onNext={() => {
+                          const next = data.data?.next;
+                          if (next)
+                            setCursors((previous) => [...previous, next]);
+                        }}
+                      />
                     </>
                   )}
                 </>

@@ -196,7 +196,11 @@ function ContestantShell({ logout }: { logout: () => void }) {
                       title="排行榜"
                       description="本场比赛的队伍成绩与趋势。"
                     >
-                      <ScoreboardView contestant campaignId={me.campaign_id} />
+                      <ScoreboardView
+                        contestant
+                        interactive
+                        campaignId={me.campaign_id}
+                      />
                     </Page>
                   }
                 />

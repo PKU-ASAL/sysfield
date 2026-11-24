@@ -3,8 +3,6 @@ import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import type { ScoreSeries } from "../types";
 import {
   ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
@@ -94,64 +92,88 @@ export function ScoreTrend({
     new Date(data[data.length - 1].time * 1000).toDateString();
   const formatter = spansDays ? datedTickFormat : tickFormat;
   return (
-    <ChartContainer
-      config={config}
-      className="h-52 w-full min-w-0 sm:h-56"
-      aria-label="得分随时间趋势"
-    >
-      <LineChart
-        accessibilityLayer
-        data={data}
-        margin={{ top: 12, right: 16, left: 0, bottom: 4 }}
+    <div className="flex min-w-0 flex-col gap-3">
+      <ChartContainer
+        config={config}
+        className="aspect-auto h-chart w-full min-w-0"
+        aria-label="得分随时间趋势"
       >
-        <CartesianGrid vertical={false} />
-        <XAxis
-          tick={{ fill: "var(--muted-foreground)" }}
-          dataKey="time"
-          type="number"
-          domain={["dataMin", "dataMax"]}
-          tickFormatter={(time) => formatter.format(new Date(time * 1000))}
-          tickLine={false}
-          axisLine={false}
-          minTickGap={spansDays ? 60 : 40}
-        />
-        <YAxis
-          tick={{ fill: "var(--muted-foreground)" }}
-          width={44}
-          tickLine={false}
-          axisLine={false}
-        />
-        <ChartTooltip
-          content={
-            <ChartTooltipContent
-              labelFormatter={(_, payload) =>
-                detailFormat.format(
-                  new Date(Number(payload[0]?.payload.time) * 1000),
-                )
-              }
-            />
-          }
-        />
-        <ChartLegend content={<ChartLegendContent className="flex-wrap" />} />
-        {lines.map((s, index) => (
-          <Line
-            key={s.key}
-            dataKey={s.key}
-            type="stepAfter"
-            stroke={`var(--color-${s.key})`}
-            strokeWidth={selectedTeam === s.team_id ? 4 : 2}
-            strokeOpacity={
-              selectedTeam && selectedTeam !== s.team_id ? 0.25 : 1
-            }
-            strokeDasharray={
-              index < 5 ? undefined : `${4 + Math.floor(index / 5) * 2} 3`
-            }
-            dot={data.filter((row) => row[s.key] !== undefined).length === 1}
-            activeDot={{ r: 4 }}
-            isAnimationActive={false}
+        <LineChart
+          accessibilityLayer
+          data={data}
+          margin={{ top: 12, right: 16, left: 0, bottom: 4 }}
+        >
+          <CartesianGrid vertical={false} />
+          <XAxis
+            tick={{ fill: "var(--muted-foreground)" }}
+            dataKey="time"
+            type="number"
+            domain={["dataMin", "dataMax"]}
+            tickFormatter={(time) => formatter.format(new Date(time * 1000))}
+            tickLine={false}
+            axisLine={false}
+            minTickGap={spansDays ? 60 : 40}
           />
+          <YAxis
+            tick={{ fill: "var(--muted-foreground)" }}
+            width={44}
+            tickLine={false}
+            axisLine={false}
+          />
+          <ChartTooltip
+            content={
+              <ChartTooltipContent
+                labelFormatter={(_, payload) =>
+                  detailFormat.format(
+                    new Date(Number(payload[0]?.payload.time) * 1000),
+                  )
+                }
+              />
+            }
+          />
+          {lines.map((s, index) => (
+            <Line
+              key={s.key}
+              dataKey={s.key}
+              type="stepAfter"
+              stroke={`var(--color-${s.key})`}
+              strokeWidth={selectedTeam === s.team_id ? 4 : 2}
+              strokeOpacity={
+                selectedTeam && selectedTeam !== s.team_id ? 0.25 : 1
+              }
+              strokeDasharray={
+                index < 5 ? undefined : `${4 + Math.floor(index / 5) * 2} 3`
+              }
+              dot={data.filter((row) => row[s.key] !== undefined).length === 1}
+              activeDot={{ r: 4 }}
+              isAnimationActive={false}
+            />
+          ))}
+        </LineChart>
+      </ChartContainer>
+      {/* 图例放在绘图区之外：队伍多、图例换行时不会挤压曲线。 */}
+      <ul
+        aria-label="图例"
+        className="flex max-h-24 flex-wrap justify-center gap-x-4 gap-y-1.5 overflow-y-auto text-xs"
+      >
+        {lines.map((s, index) => (
+          <li
+            key={s.key}
+            className={
+              selectedTeam && selectedTeam !== s.team_id
+                ? "flex items-center gap-1.5 opacity-40"
+                : "flex items-center gap-1.5"
+            }
+          >
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-[2px]"
+              style={{ background: `var(--chart-${(index % 5) + 1})` }}
+            />
+            {String(config[s.key]?.label ?? s.name)}
+          </li>
         ))}
-      </LineChart>
-    </ChartContainer>
+      </ul>
+    </div>
   );
 }

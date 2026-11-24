@@ -50,6 +50,12 @@ type DataTableProps<TData, TValue> = {
   toolbarActions?: ReactNode | ((table: TableInstance<TData>) => ReactNode);
   minTableWidth?: number;
   fillHeight?: boolean;
+  /** "client": 本地分页与页大小选择（缺省）。"none": 数据由服务端按游标分页，页脚交给 CursorPagination。 */
+  pagination?: "client" | "none";
+  /** 表格本身的可访问名称（屏幕阅读器和按名称查表）。滚动区域固定叫"数据表格"。 */
+  label?: string;
+  /** 页内表格超出 --table-max-h 后在表格内滚动（缺省）；false 时随内容增高。 */
+  capHeight?: boolean;
 };
 
 export function DataTable<TData, TValue>({
@@ -64,6 +70,9 @@ export function DataTable<TData, TValue>({
   toolbarActions,
   minTableWidth,
   fillHeight = false,
+  pagination = "client",
+  label,
+  capHeight = true,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -85,7 +94,9 @@ export function DataTable<TData, TValue>({
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    ...(pagination === "client" && {
+      getPaginationRowModel: getPaginationRowModel(),
+    }),
     enableColumnResizing: resizable,
     columnResizeMode: "onChange",
     initialState: { pagination: { pageSize } },
@@ -169,13 +180,14 @@ export function DataTable<TData, TValue>({
         ref={scrollRegion}
         className={cn(
           "overflow-auto rounded-md border",
-          fillHeight && "min-h-40 flex-1 basis-0",
+          fillHeight ? "min-h-40 flex-1 basis-0" : capHeight && "max-h-table",
         )}
-        tabIndex={minTableWidth || fillHeight ? 0 : undefined}
-        role={minTableWidth || fillHeight ? "region" : undefined}
-        aria-label={minTableWidth || fillHeight ? "数据表格" : undefined}
+        tabIndex={0}
+        role="region"
+        aria-label="数据表格"
       >
         <Table
+          aria-label={label}
           containerClassName={fillHeight ? "overflow-visible" : undefined}
           style={
             resizable
@@ -189,11 +201,7 @@ export function DataTable<TData, TValue>({
                 : undefined
           }
         >
-          <TableHeader
-            className={
-              fillHeight ? "sticky top-0 z-10 bg-background" : undefined
-            }
-          >
+          <TableHeader className="sticky top-0 z-10 bg-background">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
@@ -275,43 +283,45 @@ export function DataTable<TData, TValue>({
           </TableBody>
         </Table>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-        <span>
-          共 {table.getFilteredRowModel().rows.length} 项 · 第{" "}
-          {table.getState().pagination.pageIndex + 1} /{" "}
-          {Math.max(1, table.getPageCount())} 页
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          <span>每页</span>
-          <Choice
-            label="每页记录数"
-            value={String(table.getState().pagination.pageSize)}
-            options={Array.from(new Set([10, 25, 50, 100, pageSize]))
-              .sort((left, right) => left - right)
-              .map((size) => ({ value: String(size), label: `${size} 条` }))}
-            onChange={(value) => {
-              table.setPageSize(Number(value));
-              table.resetPageIndex();
-            }}
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => table.previousPage()}
-            disabled={!table.getCanPreviousPage()}
-          >
-            上一页
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => table.nextPage()}
-            disabled={!table.getCanNextPage()}
-          >
-            下一页
-          </Button>
+      {pagination === "client" && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          <span>
+            共 {table.getFilteredRowModel().rows.length} 项 · 第{" "}
+            {table.getState().pagination.pageIndex + 1} /{" "}
+            {Math.max(1, table.getPageCount())} 页
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span>每页</span>
+            <Choice
+              label="每页记录数"
+              value={String(table.getState().pagination.pageSize)}
+              options={Array.from(new Set([10, 25, 50, 100, pageSize]))
+                .sort((left, right) => left - right)
+                .map((size) => ({ value: String(size), label: `${size} 条` }))}
+              onChange={(value) => {
+                table.setPageSize(Number(value));
+                table.resetPageIndex();
+              }}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => table.previousPage()}
+              disabled={!table.getCanPreviousPage()}
+            >
+              上一页
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => table.nextPage()}
+              disabled={!table.getCanNextPage()}
+            >
+              下一页
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -335,4 +345,71 @@ export function sortableColumn<TData>(
       </Button>
     );
   };
+}
+
+/** 服务端游标分页的页脚：外观和文案与 DataTable 的客户端分页一致（"上一页 / 下一页"，sm 按钮）。
+ *  游标只知道有没有下一页，所以显示"第 n 页"而不是总页数。 */
+export function CursorPagination({
+  page,
+  hasNext,
+  busy = false,
+  onPrevious,
+  onNext,
+  onLatest,
+  label = "分页",
+  summary,
+  nextLabel = "下一页",
+  endNotice,
+}: {
+  page: number;
+  hasNext: boolean;
+  busy?: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+  /** 提供时，在不在第一页时显示"返回最新"。 */
+  onLatest?: () => void;
+  label?: string;
+  summary?: ReactNode;
+  /** 下一步动作的文案；缺省"下一页"。 */
+  nextLabel?: string;
+  /** 没有下一步时显示的说明（替代灰掉的按钮）。 */
+  endNotice?: ReactNode;
+}) {
+  return (
+    <nav
+      aria-label={label}
+      className="flex shrink-0 flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"
+    >
+      <span>
+        {summary ? <>{summary} · </> : null}第 {page} 页
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        {onLatest && page > 1 && (
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onLatest}>
+            返回最新
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy || page <= 1}
+          onClick={onPrevious}
+        >
+          上一页
+        </Button>
+        {!hasNext && endNotice ? (
+          <span>{endNotice}</span>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy || !hasNext}
+            onClick={onNext}
+          >
+            {nextLabel}
+          </Button>
+        )}
+      </div>
+    </nav>
+  );
 }
