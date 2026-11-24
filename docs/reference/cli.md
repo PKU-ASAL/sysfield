@@ -38,6 +38,7 @@ description: `./sysfield` 的子命令清单；参数以 --help 为准。
 | 命令 | 作用 |
 | --- | --- |
 | `./sysfield worker bundle` | 在控制面上打包 worker 需要的文件与 release.json，复制到 worker 即可 |
+| `./sysfield worker preflight` | 在 worker 主机上只读体检：Docker、Compose、时间同步、镜像、与 release.json 是否一致 |
 | `./sysfield worker init` | 在 worker 主机上生成秘密、worker.env 和 join 文件 |
 | `./sysfield worker up` | 在 worker 主机上一步启动：检查、准备、启动 Sysbox、注册身份、启动其余服务 |
 | `./sysfield worker add` | 登记一台 worker（读 join 文件，先探测可达性） |

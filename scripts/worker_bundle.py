@@ -26,7 +26,8 @@ RELEASE_NAME = 'release.json'
 RELEASE_SCHEMA = 'sysfield.worker-release.v1'
 
 
-def release_manifest(*, control_url: str, backend_image: str, sysbox_image: str, observation_image: str) -> dict:
+def release_manifest(*, control_url: str, backend_image: str, sysbox_image: str, observation_image: str,
+                     release: str = 'unknown') -> dict:
     """What the control plane already knows and an operator would otherwise type on every worker. Never a secret."""
     for key, value in (('control_url', control_url), ('backend_image', backend_image),
                        ('sysbox_image', sysbox_image), ('observation_image', observation_image)):
@@ -34,7 +35,7 @@ def release_manifest(*, control_url: str, backend_image: str, sysbox_image: str,
             raise ValueError(f'{key} must be a non-empty value without whitespace')
     if not control_url.startswith(('http://', 'https://')):
         raise ValueError('control_url must be an http(s) URL of the control plane gateway')
-    return {'schema': RELEASE_SCHEMA, 'control_url': control_url.rstrip('/'),
+    return {'schema': RELEASE_SCHEMA, 'release': release, 'control_url': control_url.rstrip('/'),
             'images': {'backend': backend_image, 'sysbox': sysbox_image, 'observation_source': observation_image}}
 
 

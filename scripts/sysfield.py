@@ -18,6 +18,8 @@ import detector
 import doctor
 import import_scenarios
 import worker_cli
+import worker_join
+import worker_preflight
 import lib
 from instance import resolve_instance
 
@@ -167,15 +169,34 @@ def cmd_create_service(args: argparse.Namespace) -> None:
         print(token)
 
 
+def _worker_checks(ctx, *, pull: bool):
+    env = worker_join.parse_env(ctx.env_file.read_text(encoding='utf-8'))
+    return worker_preflight.run_checks(compose_run=lambda *a: compose.run(ctx, *a, capture_output=True), env=env,
+                                       release=worker_cli.load_release(), pull=pull)
+
+
+def worker_preflight_command(ctx, args: argparse.Namespace, out=print) -> None:
+    """Read-only: what `worker up` would need, and what would stop it. Nothing is written or started."""
+    checks = _worker_checks(ctx, pull=not args.no_pull)
+    out(worker_preflight.render(checks))
+    if worker_preflight.failed(checks):
+        raise ValueError('preflight failed: fix the items marked FAIL')
+    _run_sysbox_step(args, 'check')
+
+
 def worker_up(ctx, args: argparse.Namespace, out=print) -> None:
     """Start one worker host from its worker.env: the five manual steps of the three-server guide, in order.
 
     Every step is idempotent (the Sysbox setup stages report "already done" and exit 0, and Compose only changes what
-    differs), so running it again after a failure resumes instead of re-registering anything. A read-only check runs
-    first and stops on conflicts before anything is written."""
-    image = _sysbox_image(ctx)
-    out(f'Sysbox 镜像：{image}')
-    _ensure_sysbox_image(image, pull=not args.no_pull)
+    differs), so running it again after a failure resumes instead of re-registering anything. Read-only checks run
+    first and stop on conflicts, and missing images are pulled, before anything is written."""
+    out('0/5 检查本机前提与镜像')
+    runner = lambda *a: compose.run(ctx, *a, capture_output=True)  # noqa: E731
+    worker_preflight.pull_missing(worker_preflight._run, worker_preflight.compose_images(runner), pull=not args.no_pull, out=out)
+    checks = _worker_checks(ctx, pull=not args.no_pull)
+    out(worker_preflight.render(checks))
+    if worker_preflight.failed(checks):
+        raise ValueError('preflight failed: fix the items marked FAIL, then run `worker up` again')
     out('1/5 只读检查本机 Sysbox 状态')
     _run_sysbox_step(args, 'check')
     out('2/5 准备签名宿主配置')
@@ -186,8 +207,8 @@ def worker_up(ctx, args: argparse.Namespace, out=print) -> None:
     out('4/5 注册并安装宿主身份（已有身份不会被覆盖）')
     _run_sysbox_step(args, 'enroll')
     _run_sysbox_step(args, 'check')
-    out('5/5 启动本机其余服务（接入、子网库存，以及启用时的观测）')
-    compose.run(ctx, 'up', '-d')
+    out('5/5 启动本机其余服务（接入、子网库存、SLA 探测、观测）')
+    compose.run(ctx, 'up', '-d', '--pull', 'never')
     out('完成。把 worker.join.json 交给控制面，然后在控制面运行 ./sysfield worker add --from worker.join.json')
 
 
@@ -198,10 +219,10 @@ def cmd_worker(args: argparse.Namespace) -> None:
     if args.action == 'init':
         worker_cli.run_init(args)
         return
-    if args.action == 'up':
+    if args.action in ('up', 'preflight'):
         ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
                                environ=os.environ)
-        worker_up(ctx, args)
+        (worker_up if args.action == 'up' else worker_preflight_command)(ctx, args)
         return
     ctx = resolve_instance(project=args.project, env_file=_env_file(args.env_file), caller_cwd=Path.cwd(),
                            environ=os.environ)
@@ -332,7 +353,7 @@ def main() -> None:
     bootstrap = sysbox_actions.add_parser('bootstrap', help='首次启动：准备、注册 Sysbox 身份并启动全栈')
     bootstrap.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
     bootstrap.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
-    bootstrap.add_argument('--no-pull', action='store_true', help='只在镜像已存在时启动；不自动拉取')
+    bootstrap.add_argument('--no-pull', action='store_true', help='只在镜像已存在时启动；缺镜像时报错而不是拉取')
     bootstrap.set_defaults(func=cmd_sysbox)
 
     migration = sub.add_parser('migrate-config', help='离线转换旧配置并保留实例/卷身份，不执行部署')
@@ -365,7 +386,7 @@ def main() -> None:
     service.add_argument('--output', help='写入 token 文件；不指定时只打印一次 token')
     service.add_argument('--force', action='store_true', help='允许覆盖已有 token 文件')
     service.set_defaults(func=cmd_create_service)
-    wk = sub.add_parser('worker', help='登记与管理 worker：bundle/add/list/cordon/uncordon/retire/capacity/adopt/import（在控制面上）、init/up（在 worker 上）')
+    wk = sub.add_parser('worker', help='登记与管理 worker：bundle/add/list/cordon/uncordon/retire/capacity/adopt/import（在控制面上）、init/preflight/up（在 worker 上）')
     wk_actions = wk.add_subparsers(dest='action', required=True)
     bundle = wk_actions.add_parser('bundle', help='在控制面上打包 worker 需要的文件与 release.json，复制到 worker 即可')
     bundle.add_argument('--output', type=Path, required=True, help='要创建的归档；必须不存在')
@@ -381,9 +402,10 @@ def main() -> None:
     init.add_argument('--endpoint', help='参赛者访问数据面的地址（缺省同 --advertise）')
     init.add_argument('--sysbox-image', help='缺省取 release.json')
     init.add_argument('--image', help='后端发布镜像 SYSFIELD_IMAGE，与控制面相同；缺省取 release.json')
-    init.add_argument('--tetragon-image', help='启用观测时的固定版本观测源镜像')
-    init.add_argument('--obs-volume-id', help='启用观测时本机观测盘的卷标识')
-    init.add_argument('--control-url', help='控制面 gateway 的管理地址，如 http://10.0.0.1:39882（启用观测时必填）')
+    init.add_argument('--tetragon-image', help='固定版本观测源镜像；缺省取 release.json')
+    init.add_argument('--obs-volume-id', help='本机观测盘的卷标识（观测默认开启，除非 --no-observe）')
+    init.add_argument('--no-observe', action='store_true', help='不运行观测服务（SLA 探测仍然运行）')
+    init.add_argument('--control-url', help='控制面 gateway 的管理地址，如 http://10.0.0.1:39882；缺省取 release.json')
     init.add_argument('--data-dir', default='/var/lib/sysfield-worker')
     init.add_argument('--project')
     init.add_argument('--env-out', type=Path, default=Path('worker.env'))
@@ -394,6 +416,11 @@ def main() -> None:
     up.add_argument('--env-file', type=Path, default=Path('worker.env'), help='worker init 生成的 worker.env（缺省当前目录）')
     up.add_argument('--no-pull', action='store_true', help='只在镜像已存在时启动；不自动拉取')
     up.set_defaults(func=cmd_worker)
+    pre = wk_actions.add_parser('preflight', help='在 worker 主机上只读体检：Docker、Compose、时间同步、镜像、与 release.json 是否一致')
+    pre.add_argument('--project')
+    pre.add_argument('--env-file', type=Path, default=Path('worker.env'), help='worker init 生成的 worker.env（缺省当前目录）')
+    pre.add_argument('--no-pull', action='store_true', help='按“不自动拉取”检查：缺镜像视为失败')
+    pre.set_defaults(func=cmd_worker)
     for action, description in (('add', '登记一台 worker（读 join 文件，先探测可达性）'), ('list', '列出已登记的 worker'),
                                 ('cordon', '不再向该 worker 放新环境'), ('uncordon', '恢复放置'),
                                 ('retire', '永久退役一台已 cordon 且已清空的 worker（仅数据库模式）'),

@@ -85,7 +85,7 @@ Compose 默认值的 Assignment 的部署配置变化，不改变服务二进制
 - worker 的 `/run` 是共享挂载（systemd 宿主的默认状态），host-supervisor 需要它来管理网络命名空间。
 - 赛题镜像由 worker 上的 Docker 按赛题声明的来源拉取，worker 需要能访问对应的镜像仓库，或事先载入镜像。
 
-worker 的环境文件 `worker.env` 由 `./sysfield worker init` 生成（0600，重复运行保留已有秘密），一般不手写；它写入的变量清单与说明见[三机部署详解的 2.2 节](../get-started/distributed.md#22-worker-环境文件)。`init` 不写 `PROFILES`，缺省为 `access observe`。
+worker 的环境文件 `worker.env` 由 `./sysfield worker init` 生成（0600，重复运行保留已有秘密），一般不手写；它写入的变量清单与说明见[三机部署详解的 2.2 节](../get-started/distributed.md#22-worker-环境文件)。观测默认开启：`init` 不写 `PROFILES`（缺省为 `access observe`），并要求 `--obs-volume-id`；`init --no-observe` 写 `PROFILES=access`。SLA 探测（`blackbox`）不属于任何 profile，每台 worker 都运行，监听 `SYSFIELD_BLACKBOX_HOST_ADDR`（`init` 设为管理地址）。
 
 worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值：它能创建和销毁拓扑，不能出现在参赛者可达的地址上。Sysbox 状态库只监听本机回环。专用观测盘的要求与单机相同，见[观测存储](../concepts/observation.md#观测磁盘安全门槛)；不需要观测的 worker 在 `worker.env` 里设 `PROFILES=access`。
 

@@ -74,15 +74,18 @@ def worker_env(name: str, secret: WorkerSecrets, *, advertise: str, endpoint: st
         'SYSFIELD_WG_ENDPOINT': f'{endpoint}:{GATEWAY_DATA_PORT}',
         'SYSFIELD_WG_LISTEN_ADDR': f'{advertise}:{GATEWAY_CONTROL_PORT}',
         'SYSFIELD_INVENTORY_HOST_ADDR': advertise,
+        # The service probe (SLA) runs on every worker; it listens only on the management address.
+        'SYSFIELD_BLACKBOX_HOST_ADDR': advertise,
     }
     if tetragon_image:
         values.update({
             'SYSFIELD_TETRAGON_IMAGE': tetragon_image, 'SYSFIELD_OBS_VOLUME_ID': observation_volume_id,
             'SYSFIELD_OBSERVATION_LINK_TOKEN': secret.link_token, 'SYSFIELD_OBSERVATION_LINK_HOST_ADDR': advertise,
             'SYSFIELD_OBSERVATION_INGEST_URL': ingest_url.rstrip('/') + INGEST_PORT_PATH,
-            # The service probe (SLA) comes with the observe services; it listens only on the management address.
-            'SYSFIELD_BLACKBOX_HOST_ADDR': advertise,
         })
+    else:
+        # Without observation the observe services must not be selected: they need the link token and ingest URL.
+        values['PROFILES'] = 'access'
     return {key: value for key, value in values.items() if value != ''}
 
 

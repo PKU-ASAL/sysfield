@@ -247,7 +247,6 @@ services:
   blackbox:
     image: prom/blackbox-exporter:v0.25.0
     logging: *bounded-logs
-    profiles: ["observe"]
     network_mode: host
     # command 会替换镜像自带的启动参数，所以配置文件路径必须在这里写明（镜像默认 CMD 就是它），
     # 否则 Blackbox 退回相对路径 blackbox.yml、找不到就退出（2026-11-24 真实栈事故）。

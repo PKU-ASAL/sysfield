@@ -557,10 +557,16 @@ def test_a_worker_with_observation_also_gets_a_service_probe_and_says_so_in_its_
     assert record["sla"] == {"blackbox_url": "http://10.0.0.2:9115"}
 
 
-def test_without_observation_there_is_no_probe_and_no_sla_section(tmp_path):
+def test_without_observation_the_probe_still_runs_and_the_observe_services_are_not_selected(tmp_path):
     record, _ = made_record(tmp_path, tetragon_image="", observation_volume_id="")
-    assert "sla" not in record
-    assert "SYSFIELD_BLACKBOX_HOST_ADDR" not in join.parse_env((tmp_path / "worker-01.env").read_text())
+    env = join.parse_env((tmp_path / "worker-01.env").read_text())
+    assert record["sla"]["blackbox_url"] == "http://10.0.0.2:9115" and "observation" not in record
+    assert env["SYSFIELD_BLACKBOX_HOST_ADDR"] == "10.0.0.2" and env["PROFILES"] == "access"
+
+
+def test_with_observation_the_default_profiles_stay(tmp_path):
+    made_record(tmp_path)
+    assert "PROFILES" not in join.parse_env((tmp_path / "worker-01.env").read_text())
 
 
 def test_a_join_record_with_an_sla_section_is_checked_and_an_older_one_is_still_valid(tmp_path):
@@ -627,28 +633,44 @@ RELEASE = {'schema': 'sysfield.worker-release.v1', 'control_url': 'http://10.0.0
 
 def init_args(tmp_path, **over):
     base = dict(name='worker-01', advertise='10.0.0.2', endpoint=None, sysbox_image=None, image=None,
-                tetragon_image=None, obs_volume_id=None, control_url=None, data_dir='/var/lib/sysfield-worker',
+                tetragon_image=None, obs_volume_id=None, no_observe=False, control_url=None, data_dir='/var/lib/sysfield-worker',
                 project=None, env_out=tmp_path / 'worker.env', join_out=tmp_path / 'worker.join.json')
     return SimpleNamespace(**{**base, **over})
 
 
-def test_init_takes_the_images_from_the_release_and_stays_without_observation(tmp_path):
-    cli.run_init(init_args(tmp_path), out=lambda *_: None, release=RELEASE)
-    env = join.parse_env((tmp_path / 'worker.env').read_text())
-    assert env['SYSFIELD_IMAGE'] == 'be:7' and env['SYSBOX_IMAGE'] == 'sb:7'
-    assert 'SYSFIELD_TETRAGON_IMAGE' not in env and 'SYSFIELD_BLACKBOX_HOST_ADDR' not in env
-
-
-def test_init_with_a_volume_id_enables_observation_from_the_release(tmp_path):
+def test_init_takes_everything_shared_from_the_release_and_only_asks_for_the_volume(tmp_path):
     cli.run_init(init_args(tmp_path, obs_volume_id='vol-1'), out=lambda *_: None, release=RELEASE)
     env = join.parse_env((tmp_path / 'worker.env').read_text())
+    assert env['SYSFIELD_IMAGE'] == 'be:7' and env['SYSBOX_IMAGE'] == 'sb:7'
     assert env['SYSFIELD_TETRAGON_IMAGE'] == 'tg:7' and env['SYSFIELD_OBS_VOLUME_ID'] == 'vol-1'
     assert env['SYSFIELD_OBSERVATION_INGEST_URL'].startswith('http://10.0.0.1:39882/')
+    assert env['SYSFIELD_BLACKBOX_HOST_ADDR'] == '10.0.0.2' and 'PROFILES' not in env
+
+
+def test_observation_is_on_by_default_so_init_without_a_volume_stops(tmp_path):
+    with pytest.raises(ValueError, match='--no-observe'):
+        cli.run_init(init_args(tmp_path), out=lambda *_: None, release=RELEASE)
+    assert not (tmp_path / 'worker.env').exists()
+
+
+def test_no_observe_runs_the_probe_only(tmp_path):
+    cli.run_init(init_args(tmp_path, no_observe=True), out=lambda *_: None, release=RELEASE)
+    env = join.parse_env((tmp_path / 'worker.env').read_text())
+    assert env['PROFILES'] == 'access' and 'SYSFIELD_TETRAGON_IMAGE' not in env
+    assert env['SYSFIELD_BLACKBOX_HOST_ADDR'] == '10.0.0.2'
+
+
+def test_no_observe_cannot_be_combined_with_a_volume(tmp_path):
+    with pytest.raises(ValueError, match='cannot be combined'):
+        cli.run_init(init_args(tmp_path, no_observe=True, obs_volume_id='vol-1'), out=lambda *_: None, release=RELEASE)
 
 
 def test_init_flags_beat_the_release(tmp_path):
-    cli.run_init(init_args(tmp_path, image='be:flag'), out=lambda *_: None, release=RELEASE)
-    assert join.parse_env((tmp_path / 'worker.env').read_text())['SYSFIELD_IMAGE'] == 'be:flag'
+    cli.run_init(init_args(tmp_path, image='be:flag', obs_volume_id='vol-1', tetragon_image='tg:flag',
+                           control_url='http://10.9.9.9:1'), out=lambda *_: None, release=RELEASE)
+    env = join.parse_env((tmp_path / 'worker.env').read_text())
+    assert env['SYSFIELD_IMAGE'] == 'be:flag' and env['SYSFIELD_TETRAGON_IMAGE'] == 'tg:flag'
+    assert env['SYSFIELD_OBSERVATION_INGEST_URL'].startswith('http://10.9.9.9:1/')
 
 
 def test_init_without_a_release_still_requires_the_images(tmp_path):
