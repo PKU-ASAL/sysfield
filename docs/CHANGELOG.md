@@ -1,5 +1,15 @@
 # 重要变化
 
+## 未发布：完整弹性 E2E 更新为集成测试所有最新功能
+
+只涉及测试、harness、lab 配置样例与文档，不改产品行为。
+
+- 资源不足改为真实容量：新赛题顺序（`campaign-multihost-elastic.yaml`，重题 `L2-legacy-portal` 在前，3000 mCPU）、`capacity` 为 0、lab 里每台 worker 4 vCPU / 4 GiB。两台 worker 各放一个后只剩 1000 mCPU，第三队没有 worker 有足够余量，保持等待且没有放置记录；断言读两台 worker 的 Sysbox 容量读数，第三台加入后该队落在它上面。
+- 加入 SLA：每台 worker 的 Blackbox 在跑、`probe_success` 按 `worker` 覆盖三台、没有 `unprobed`；停掉一台的 Blackbox 后该 worker 的序列是缺数据而不是 0，对应告警只对它触发，恢复后序列回来。
+- lab 预装列表加入 `prom/blackbox-exporter:v0.25.0`。
+- 标定数据（3 vCPU / 4 GiB 的一台 worker，新 Sysbox 镜像）：总量 3000 mCPU、3.84 GiB，空闲时已用 0；容量读数在 agent 上线后约 5 秒才可读，之前是 409 `inventory_missing`（放置对此按“未知”处理）。赛题需求：struts2 1000 mCPU / 768 MB，records 1000 / 1024 MB，legacy-portal 3000 / 1280 MB。
+- 还没有在真实栈通过。
+
 ## 未发布：SLA 多机适配第 3 步（探测地址进入 Prometheus，三条告警）
 
 影响 `services/match`（注册表渲染、`Fleet`、`/v1/sla-targets`、收集器）、`deploy/config/prometheus`、OpenAPI。**不新增迁移（用第 2 步的 044），不改选手接口。兼容：单机行为完全不变。**

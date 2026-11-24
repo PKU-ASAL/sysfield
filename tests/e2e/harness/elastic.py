@@ -7,6 +7,7 @@ uses the production audit configuration, so every call by a team, an administrat
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import urllib.request
@@ -127,7 +128,7 @@ class ElasticStack(MultiHostStack):
             parts = line.split("\t")
             if len(parts) >= 3 and parts[0]:
                 table[parts[0]] = {"state": parts[1], "capacity": parts[2], "line": line,
-                                   "observation": "observation=true" in line}
+                                   "observation": "observation=true" in line, "sla": "sla=true" in line}
         return table
 
     def container_started_at(self, service: str) -> str:
@@ -232,6 +233,38 @@ class ElasticStack(MultiHostStack):
                                    carry_residue=carry_residue and action == "retire")
             worker_cli.run_database(args, None, out=self.log, run=run)
         return self.worker_table(admin)[name]["state"]
+
+    # ── what the runtimes say they have, and the SLA probes ─────
+
+    def capacity(self, worker: str) -> dict:
+        """The worker's Sysbox's own remaining-capacity reading (the one placement reads)."""
+        return self.sysbox(worker, f"/v1/agents/{worker}/capacity")
+
+    def prometheus_url(self) -> str:
+        out = self.stack._compose("port", "prometheus", "9090", capture_output=True).stdout.strip().splitlines()[-1]
+        return f"http://{out}"
+
+    def prom_query(self, expr: str) -> list[dict]:
+        import urllib.parse
+        url = f"{self.prometheus_url()}/api/v1/query?" + urllib.parse.urlencode({"query": expr})
+        with urllib.request.urlopen(url, timeout=15) as response:
+            body = json.load(response)
+        assert body["status"] == "success", body
+        return body["data"]["result"]
+
+    def prom_alerts(self) -> list[dict]:
+        with urllib.request.urlopen(f"{self.prometheus_url()}/api/v1/alerts", timeout=15) as response:
+            return json.load(response)["data"]["alerts"]
+
+    def blackbox(self, worker: str, action: str) -> str:
+        """Stop or start only the worker's service probe (the rest of the worker keeps running)."""
+        assert action in ("stop", "start", "status")
+        guest = self.lab.guests[worker]
+        if action == "status":
+            return guest.text("docker ps --filter name=blackbox --format '{{.Names}} {{.Status}}'").strip()
+        guest.run(f"cd {GUEST_HOME} && python3 scripts/compose.py --env-file {GUEST_ENV} -- {action} blackbox", timeout=120)
+        self.log(f"{worker}: blackbox {action}")
+        return ""
 
     # ── a worker host failing and coming back ───────────
 
