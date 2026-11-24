@@ -3,6 +3,7 @@ package sysbox
 import (
 	"context"
 	"errors"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/placement"
 	"sync"
 	"testing"
 	"time"
@@ -73,6 +74,22 @@ func (h *fakeHost) ListManaged(_ context.Context, prefix string) ([]string, erro
 func (h *fakeHost) Publish(_ context.Context, _ map[string][]byte) (string, error) {
 	return h.revision, h.record("publish")
 }
+
+// capacityHost is a fakeHost whose runtime can also say how much room it has left.
+type capacityHost struct {
+	*fakeHost
+	room placement.Room
+	err  error
+	asks []string
+}
+
+func (h *capacityHost) Capacity(_ context.Context, agent string) (placement.Room, error) {
+	h.fakeHost.mu.Lock()
+	defer h.fakeHost.mu.Unlock()
+	h.asks = append(h.asks, agent)
+	return h.room, h.err
+}
+
 func (h *fakeHost) CheckRuntimeCapabilities(ctx context.Context) error {
 	h.mu.Lock()
 	h.probes++
@@ -329,4 +346,32 @@ func TestAnEmptyFleetHasNoWorkerUntilTheFirstIsReplacedIn(t *testing.T) {
 	require.Error(t, f.Replace(nil), "an empty set is never swapped in")
 	require.NoError(t, f.Replace([]Worker{{Name: "worker-a", URL: "http://10.0.0.2:39876", Token: "t-token"}}))
 	require.Equal(t, []string{"worker-a"}, f.Names())
+}
+
+func TestPlacementCandidatesCarryTheRoomEachRuntimeReportsAskedUnderTheWorkersOwnName(t *testing.T) {
+	a := &capacityHost{fakeHost: &fakeHost{}, room: placement.Room{CPUMillis: 4000, TotalCPUMillis: 8000, MemoryBytes: 2 << 30, TotalMemoryBytes: 8 << 30}}
+	b := &capacityHost{fakeHost: &fakeHost{}, err: ErrRoomUnknown}
+	c := &fakeHost{} // a runtime that has no capacity reading at all
+	fleet, err := newFleet([]Worker{{Name: "worker-a", runtime: a}, {Name: "worker-b", runtime: b}, {Name: "worker-c", runtime: c}})
+	require.NoError(t, err)
+	got := fleet.Workers(context.Background())
+	require.Len(t, got, 3)
+	require.NotNil(t, got[0].Room)
+	require.Equal(t, int64(4000), got[0].Room.CPUMillis)
+	require.Equal(t, []string{"worker-a"}, a.asks, "each runtime is asked about its own agent, which is named like the worker")
+	require.Nil(t, got[1].Room, "a runtime that cannot say is unknown, not full")
+	require.True(t, got[1].Available, "and not unavailable either")
+	require.Nil(t, got[2].Room)
+}
+
+func TestAWorkerThatIsNotAvailableIsNotAskedForItsRoomAndAFailedReadingNeverMakesItUnavailable(t *testing.T) {
+	down := &capacityHost{fakeHost: &fakeHost{probeErr: errors.New("down")}}
+	odd := &capacityHost{fakeHost: &fakeHost{}, err: errors.New("anything at all")}
+	fleet, err := newFleet([]Worker{{Name: "worker-a", runtime: down}, {Name: "worker-b", runtime: odd}})
+	require.NoError(t, err)
+	got := fleet.Workers(context.Background())
+	require.False(t, got[0].Available)
+	require.Empty(t, down.asks)
+	require.True(t, got[1].Available)
+	require.Nil(t, got[1].Room)
 }
