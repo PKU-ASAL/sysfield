@@ -29,7 +29,34 @@ type Worker struct {
 	// no fresh inventory, a failed read). Unknown room never excludes a worker: the runtime's own admission has the
 	// last word, as it always did.
 	Room *Room
+	// Fit is the runtime's own answer to "would you admit this very environment now": FitUnknown when it could not
+	// say (an older runtime, no fresh inventory, a failed question), never a refusal.
+	Fit Fit
+	// Unsettled counts environments placed on this worker whose Apply its runtime has not accepted yet. What the
+	// runtime says about its room does not include them, so its answer cannot be trusted until they are accepted.
+	Unsettled int
 }
+
+// State is what the placement store reads, inside the lock that serialises decisions, for one placement.
+type State struct {
+	// Load counts live environments per worker (placed and not yet proved released).
+	Load map[string]int
+	// Unsettled counts, per worker, environments placed there whose Apply the runtime has not accepted yet.
+	Unsettled map[string]int
+	// Previous is the worker of the assignment's most recent earlier placement.
+	Previous string
+	// Hint is the administrator's request for this generation, if any.
+	Hint Hint
+}
+
+// Fit is a runtime's answer about one environment.
+type Fit int
+
+const (
+	FitUnknown Fit = iota
+	FitYes
+	FitNo
+)
 
 // Room is a runtime's remaining capacity with the totals it is a part of, as that runtime reports it. It is a
 // reading, not a reservation: another request may be admitted between this reading and the Apply.
@@ -85,7 +112,14 @@ func Choose(workers []Worker, load map[string]int, previous string, hint Hint) (
 	}
 	eligible := make([]Worker, 0, len(workers))
 	for _, worker := range workers {
-		if !worker.Available || worker.Cordoned || (worker.Capacity > 0 && load[worker.Name] >= worker.Capacity) || (worker.Room != nil && worker.Room.None()) {
+		if !worker.Available || worker.Cordoned || (worker.Capacity > 0 && load[worker.Name] >= worker.Capacity) || (worker.Room != nil && worker.Room.None()) || worker.Fit == FitNo {
+			continue
+		}
+		// The runtime's statements (room, fit) are readings of what it has accepted. An environment placed there but
+		// not accepted yet is not in them, so two environments placed in the same moment would both be told "yes" by a
+		// runtime that has room for one. Wait for it to settle instead of guessing. Without any statement there is
+		// nothing to be misled by, and the runtime's own admission decides, as before.
+		if worker.Unsettled > 0 && (worker.Room != nil || worker.Fit != FitUnknown) {
 			continue
 		}
 		if (hint.Mode == HintRequire && worker.Name != hint.Worker) || (hint.Mode == HintAvoid && worker.Name == hint.Worker) {
@@ -101,6 +135,9 @@ func Choose(workers []Worker, load map[string]int, previous string, hint Hint) (
 	}
 	sort.Slice(eligible, func(i, j int) bool {
 		a, b := eligible[i], eligible[j]
+		if (a.Fit == FitYes) != (b.Fit == FitYes) {
+			return a.Fit == FitYes
+		}
 		if (a.Room != nil) != (b.Room != nil) {
 			return a.Room != nil
 		}

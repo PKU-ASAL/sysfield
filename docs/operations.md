@@ -138,8 +138,8 @@ python3 scripts/runtime_recovery.py \
 
 ### 为什么会堵，以及预防
 
-**原因。** 早期控制面按“活跃环境个数最少”选 worker，现在按各 worker 的 Sysbox 报告的**剩余容量**选（读不到时退回按个数），一个拓扑放置后永不更换；worker 的 Sysbox 按自己的 CPU 和内存准入。
-剩余容量是一次读数而不是预留：读数过期（最长 5 秒）、连续放置的环境读到同一份余量、或读不到时，较重的赛题仍可能集中在一台 worker 上；那台 worker 拒绝最后一个环境后，控制面按设计不换 worker，只对同一请求
+**原因。** 早期控制面按“活跃环境个数最少”选 worker，现在放置前直接问各 worker 的 Sysbox“这个环境你现在准入吗”，放不下的不选（见[多宿主运行](distributed-runtime.md)），一个拓扑放置后永不更换；worker 的 Sysbox 按自己的 CPU 和内存准入。
+回答是一次读数而不是预留：旧版 Sysbox 没有这个接口、没有新鲜清点或读取失败时按“未知”处理（退回按剩余容量或个数），较重的赛题仍可能被放到一台已经放不下的 worker 上；那台 worker 拒绝最后一个环境后，控制面按设计不换 worker，只对同一请求
 退避重试，直到它释放 CPU。表现是该队环境一直 `creating`，另一台 worker 却可能是空的。放置规则见[多 worker 运行](distributed-runtime.md#环境如何分配到-worker)。
 
 **证据。** 2026-11-22 真实栈 `e2e-multihost-detection`（两台 6 vCPU/6 GiB 的 worker，三队并发）失败：三个队的第三道题 `L2-legacy-portal` 都被放到

@@ -37,10 +37,39 @@ LEFT JOIN LATERAL (
 WHERE latest.intent IS NULL OR latest.intent = 'apply' OR latest.status <> 'succeeded'
 GROUP BY p.worker`
 
-// Place returns the worker on record for topology, or records the one choose
-// returns. choose receives the live load per worker and the worker of this
-// assignment's most recent earlier placement ("" when there is none).
+// unsettled counts, per worker, the placed topologies whose newest operation is an Apply that the runtime has not
+// accepted yet (still pending, or waiting for its inputs again). What a runtime says about its remaining capacity does
+// not include them, so placement must not trust that statement while any is in flight. An Apply the runtime refuses
+// stays pending and keeps counting: a worker that refused an environment has no room to lend anyway.
+const unsettled = `
+SELECT p.worker, count(*)
+FROM runtime_placements p
+JOIN LATERAL (
+    SELECT o.intent, o.status FROM assignment_runtime_operations o
+    WHERE o.topology = p.topology
+    ORDER BY o.intent_revision DESC, o.created_at DESC, o.id DESC LIMIT 1
+) latest ON true
+WHERE latest.intent = 'apply' AND latest.status IN ('pending','resupply')
+GROUP BY p.worker`
+
+// Existing returns the worker a topology is already placed on.
+func (s *RuntimePlacementStore) Existing(ctx context.Context, topology string) (string, bool, error) {
+	worker, _, placed, err := s.Placement(ctx, topology)
+	return worker, placed, err
+}
+
+// Place is PlaceState for a policy that needs only the load, the previous worker and the hint.
 func (s *RuntimePlacementStore) Place(ctx context.Context, assignmentID, topology string, choose func(map[string]int, string, placement.Hint) (string, error)) (string, error) {
+	return s.PlaceState(ctx, assignmentID, topology, func(state placement.State) (string, error) {
+		return choose(state.Load, state.Previous, state.Hint)
+	})
+}
+
+// PlaceState returns the worker already on record for topology, or records the one choose returns. choose
+// receives, read under the placement lock, the live load per worker, the environments in flight per worker, the
+// worker of this assignment's most recent earlier placement ("" when there is none) and the administrator's hint
+// recorded with this topology's generation.
+func (s *RuntimePlacementStore) PlaceState(ctx context.Context, assignmentID, topology string, choose func(placement.State) (string, error)) (string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -57,21 +86,12 @@ func (s *RuntimePlacementStore) Place(ctx context.Context, assignmentID, topolog
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	load := map[string]int{}
-	rows, err := tx.Query(ctx, liveLoad)
+	load, err := countPerWorker(ctx, tx, liveLoad)
 	if err != nil {
 		return "", err
 	}
-	for rows.Next() {
-		var name string
-		var count int
-		if err = rows.Scan(&name, &count); err != nil {
-			rows.Close()
-			return "", err
-		}
-		load[name] = count
-	}
-	if err = rows.Err(); err != nil {
+	inFlight, err := countPerWorker(ctx, tx, unsettled)
+	if err != nil {
 		return "", err
 	}
 	var previous string
@@ -84,7 +104,7 @@ func (s *RuntimePlacementStore) Place(ctx context.Context, assignmentID, topolog
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	worker, err = choose(load, previous, hint)
+	worker, err = choose(placement.State{Load: load, Unsettled: inFlight, Previous: previous, Hint: hint})
 	if err != nil {
 		return "", err
 	}
@@ -95,6 +115,28 @@ func (s *RuntimePlacementStore) Place(ctx context.Context, assignmentID, topolog
 		return "", fmt.Errorf("postgres: record placement of %s: %w", topology, err)
 	}
 	return worker, tx.Commit(ctx)
+}
+
+type countQuerier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func countPerWorker(ctx context.Context, q countQuerier, query string) (map[string]int, error) {
+	out := map[string]int{}
+	rows, err := q.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var count int
+		if err = rows.Scan(&name, &count); err != nil {
+			return nil, err
+		}
+		out[name] = count
+	}
+	return out, rows.Err()
 }
 
 // Placement reports the worker a topology was placed on and when, if it was.

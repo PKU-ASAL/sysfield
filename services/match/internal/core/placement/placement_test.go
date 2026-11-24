@@ -200,3 +200,77 @@ func TestARequiredWorkerWithNoRoomIsWaitedForNotReplaced(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
+
+func fits(name string, fit Fit, extra ...func(*Worker)) Worker {
+	w := Worker{Name: name, Available: true, Fit: fit}
+	for _, f := range extra {
+		f(&w)
+	}
+	return w
+}
+
+func TestAWorkerThatSaysItCannotAdmitThisEnvironmentIsNotEligible(t *testing.T) {
+	got, err := Choose([]Worker{fits("worker-a", FitNo), fits("worker-b", FitYes)}, map[string]int{"worker-b": 9}, "", Hint{})
+	if err != nil || got != "worker-b" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if got, err := Choose([]Worker{fits("worker-a", FitNo), fits("worker-b", FitNo)}, nil, "", Hint{}); !errors.Is(err, ErrNoEligibleWorker) {
+		t.Fatalf("nowhere to put it must wait, not pick a refusing worker: got %q, %v", got, err)
+	}
+}
+
+func TestAWorkerKnownToHaveRoomForThisEnvironmentComesBeforeOneThatCouldNotSayAndBeatsItsEmptierNeighbour(t *testing.T) {
+	roomy := func(w *Worker) { w.Room = room(100, 8000, 1<<20, 8<<30) } // little headroom, but it fits
+	empty := func(w *Worker) { w.Room = room(7000, 8000, 7<<30, 8<<30) }
+	got, err := Choose([]Worker{fits("worker-a", FitUnknown, empty), fits("worker-b", FitYes, roomy)}, nil, "", Hint{})
+	if err != nil || got != "worker-b" {
+		t.Fatalf("a yes is worth more than an unknown, however empty: got %q, %v", got, err)
+	}
+	got, err = Choose([]Worker{fits("worker-a", FitUnknown)}, nil, "", Hint{})
+	if err != nil || got != "worker-a" {
+		t.Fatalf("unknown alone is still eligible, admission has the last word: got %q, %v", got, err)
+	}
+}
+
+func TestAWorkerThatHasAnEnvironmentTheRuntimeHasNotAcceptedYetIsNotAskedAgainUntilItHas(t *testing.T) {
+	unsettled := func(w *Worker) { w.Unsettled = 1 }
+	// Its answer cannot include what is still in flight: with a statement from it, wait; with none, nothing is lost.
+	for name, tc := range map[string]struct {
+		workers []Worker
+		want    string
+		wait    bool
+	}{
+		"yes but in flight":          {[]Worker{fits("worker-a", FitYes, unsettled)}, "", true},
+		"room reading but in flight": {[]Worker{{Name: "worker-a", Available: true, Room: room(4000, 8000, 4<<30, 8<<30), Unsettled: 1}}, "", true},
+		"another one is settled":     {[]Worker{fits("worker-a", FitYes, unsettled), fits("worker-b", FitYes)}, "worker-b", false},
+		"unknown and in flight":      {[]Worker{fits("worker-a", FitUnknown, unsettled)}, "worker-a", false},
+	} {
+		got, err := Choose(tc.workers, nil, "", Hint{})
+		if tc.wait {
+			if !errors.Is(err, ErrNoEligibleWorker) {
+				t.Errorf("%s: got %q, %v", name, got, err)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Errorf("%s: got %q, %v", name, got, err)
+		}
+	}
+}
+
+func TestAPreviousWorkerThatRefusesOrIsInFlightGivesWay(t *testing.T) {
+	got, err := Choose([]Worker{fits("worker-a", FitNo), fits("worker-b", FitYes)}, nil, "worker-a", Hint{})
+	if err != nil || got != "worker-b" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	got, err = Choose([]Worker{fits("worker-a", FitYes), fits("worker-b", FitYes)}, nil, "worker-a", Hint{})
+	if err != nil || got != "worker-a" {
+		t.Fatalf("a previous worker that fits keeps it: got %q, %v", got, err)
+	}
+}
+
+func TestARequiredWorkerThatCannotAdmitIsWaitedFor(t *testing.T) {
+	if got, err := Choose([]Worker{fits("worker-a", FitNo), fits("worker-b", FitYes)}, nil, "", Hint{Mode: HintRequire, Worker: "worker-a"}); !errors.Is(err, ErrNoEligibleWorker) {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}

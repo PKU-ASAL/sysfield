@@ -263,7 +263,7 @@ func run() error {
 	}
 	assignmentCoordinator := wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, builder)
 	loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
-	loop.WithPlacement(placement.New(sysboxClient, placements))
+	loop.WithPlacement(placement.New(sysboxClient, placements).WithAdmission(sysboxClient))
 	exportService := archivedexport.New(pool, os.Getenv("SYSFIELD_ARCHIVE_ROOT"), os.Getenv("SYSFIELD_EXPORT_ROOT"))
 
 	bscore := postgres.NewBScoreStore(pool)
