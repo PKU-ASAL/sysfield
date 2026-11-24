@@ -15,15 +15,17 @@ import (
 
 // fakeHost stands for one worker's Sysbox. It records what reached it.
 type fakeHost struct {
-	mu        sync.Mutex
-	calls     []string
-	topology  map[string]bool // topologies this host's catalog knows
-	managed   []string
-	revision  string
-	err       error
-	probeErr  error
-	probes    int
-	probeWait time.Duration
+	mu         sync.Mutex
+	calls      []string
+	topology   map[string]bool // topologies this host's catalog knows
+	managed    []string
+	revision   string
+	err        error
+	probeErr   error
+	probes     int
+	probeWait  time.Duration
+	statuses   map[string]*campaign.TopologyStatus // what Observe reports, by topology
+	observeErr map[string]error
 }
 
 func (h *fakeHost) record(call string) error {
@@ -51,6 +53,12 @@ func (h *fakeHost) DeleteMetadata(_ context.Context, topology string) error {
 	return h.record("delete-metadata " + topology)
 }
 func (h *fakeHost) Observe(_ context.Context, topology string) (*campaign.TopologyStatus, error) {
+	if err := h.observeErr[topology]; err != nil {
+		return nil, err
+	}
+	if status, ok := h.statuses[topology]; ok {
+		return status, h.record("observe " + topology)
+	}
 	return &campaign.TopologyStatus{}, h.record("observe " + topology)
 }
 func (h *fakeHost) Resources(_ context.Context, topology string) ([]resourceusage.Resource, error) {

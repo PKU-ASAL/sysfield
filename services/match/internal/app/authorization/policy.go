@@ -16,6 +16,7 @@ const (
 	AccessDownload     = "access:download"
 	EnvironmentReset   = "environment:reset"
 	ScenarioRead       = "scenario:read"
+	SLATargetsRead     = "sla:targets:read"
 	ScenarioPublish    = "scenario:publish"
 	E2ERun             = "e2e:run"
 	PlatformManage     = "platform:manage"

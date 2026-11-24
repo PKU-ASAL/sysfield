@@ -16,6 +16,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/resourceusage"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/slatargets"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/placement"
 )
@@ -319,6 +320,48 @@ func (f *Fleet) ListManaged(ctx context.Context, prefix string) ([]string, error
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+// SLATargets asks every worker, in parallel and independently, for its topologies and their node addresses. A
+// worker that cannot be asked is reported with an error and nothing else; the others are unaffected.
+func (f *Fleet) SLATargets(ctx context.Context, prefix string) []slatargets.Worker {
+	workers, _ := f.members()
+	out := make([]slatargets.Worker, len(workers))
+	var wg sync.WaitGroup
+	for i, worker := range workers {
+		wg.Add(1)
+		go func(i int, name string, host runtime) {
+			defer wg.Done()
+			result := slatargets.Worker{Worker: name, Topologies: []slatargets.Topology{}}
+			names, err := host.ListManaged(ctx, prefix)
+			if err != nil {
+				result.Error = "list topologies: " + err.Error()
+				out[i] = result
+				return
+			}
+			for _, topology := range names {
+				status, err := host.Observe(ctx, topology)
+				if err != nil {
+					// Keep what was read; say the answer is partial.
+					result.Error = "observe " + topology + ": " + err.Error()
+					continue
+				}
+				if status == nil {
+					continue
+				}
+				nodes := map[string]string{}
+				for _, node := range status.Nodes {
+					if node.Address != "" {
+						nodes[node.Name] = node.Address
+					}
+				}
+				result.Topologies = append(result.Topologies, slatargets.Topology{Name: topology, Nodes: nodes})
+			}
+			out[i] = result
+		}(i, worker.Name, worker.runtime)
+	}
+	wg.Wait()
+	return out
 }
 
 // Publish uploads the revision to every worker, since any of them may be

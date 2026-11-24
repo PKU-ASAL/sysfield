@@ -274,6 +274,7 @@ func run() error {
 		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
+		SLATargets:            sysboxClient,
 		Runtime:               &httpapi.RuntimeJournal{Placements: placements, Operations: store, Residues: store},
 		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
