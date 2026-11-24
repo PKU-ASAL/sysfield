@@ -257,6 +257,42 @@ class ElasticStack(MultiHostStack):
         with urllib.request.urlopen(f"{self.prometheus_url()}/api/v1/alerts", timeout=15) as response:
             return json.load(response)["data"]["alerts"]
 
+    def collector_targets(self) -> str:
+        """The SLA collector's current http_sd answer, asked from inside the compose network (through Prometheus's container)."""
+        return self.stack._compose("exec", "-T", "prometheus", "wget", "-qO-", "http://sla-collector:39890/sd",
+                                   capture_output=True).stdout
+
+    def capture_prometheus(self, label: str) -> dict[str, str]:
+        """What Prometheus and the collector showed at this moment, kept for a failure that needs it (never raises)."""
+        from tests.e2e.support.prom_evidence import capture_prometheus
+        slug = "".join(c if c.isalnum() else "-" for c in label.lower()).strip("-")[:60] or "stage"
+        target = self.stack.artifact_dir / "diagnostics" / f"prometheus-{slug}"
+        outcome = capture_prometheus(target, query=self.prom_query, alerts=self.prom_alerts, targets=self.collector_targets)
+        self.log(f"prometheus state saved to {target}: {outcome}")
+        # The control plane's own logs at the moment of failure: the stack is gone by the time diagnostics run.
+        for service in ("gateway", "api"):
+            try:
+                logs = self.stack._compose("logs", "--no-color", "--timestamps", "--tail", "400", service, capture_output=True).stdout
+                text = logs if isinstance(logs, str) else logs.decode(errors="replace")
+            except Exception as error:  # noqa: BLE001
+                text = f"[could not capture: {type(error).__name__}: {error}]"
+            try:
+                (target / f"{service}.log").write_text(text if text.strip() else "[captured, but empty]")
+            except OSError:
+                pass
+        # Each worker's observation services, live: who reads and who writes the archive the detector consumes.
+        for worker in self.lab.workers:
+            try:
+                guest = self.lab.guests.get(worker.name)
+                if guest is None:
+                    continue
+                logs = guest.run("for c in $(docker ps -a --format '{{.Names}}' | grep -E 'observation|tetragon'); do echo \"== $c\"; "
+                                 "docker logs --timestamps --tail 200 $c 2>&1 | grep -v -E 'BPF|kprobe'; done", check=False, timeout=60)
+                (target / f"{worker.name}-observation.log").write_bytes(logs.stdout)
+            except Exception as error:  # noqa: BLE001
+                (target / f"{worker.name}-observation.log").write_text(f"[could not capture: {type(error).__name__}: {error}]")
+        return outcome
+
     def blackbox(self, worker: str, action: str) -> str:
         """Stop or start only the worker's service probe (the rest of the worker keeps running)."""
         assert action in ("stop", "start", "status")
