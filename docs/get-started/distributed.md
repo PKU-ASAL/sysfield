@@ -13,7 +13,7 @@ description: 一台控制面加若干台 worker 的最短路径，以及三机�
 
 | 机器 | 需要 |
 | --- | --- |
-| 每台 worker | Docker 与 Compose 插件、Python 3 与 PyYAML、Sysbox 镜像、后端镜像、观测源镜像（要观测时）、专用观测盘、时间同步；参赛者能访问它的 WireGuard 端口 |
+| 每台 worker | Docker 与 Compose 插件、Python 3 与 PyYAML、Sysbox 镜像、后端镜像、观测源镜像、专用观测盘（不要观测时用 `--no-observe`）、时间同步；参赛者能访问它的 WireGuard 端口 |
 | 控制面 | Docker 与 Compose、Python 3、后端与 web 镜像；能访问每台 worker 的管理地址 |
 | 两者之间 | 一张管理网络；worker 的 Sysbox API 只发布在管理地址上，不对参赛者开放 |
 
@@ -33,12 +33,16 @@ cp .env.example .env && chmod 600 .env     # 编辑：只填没有 # 的行；�
 ./sysfield worker bundle --control-url http://<控制面管理地址>:39882 --output /tmp/sysfield-worker.tgz
 
 # 在 worker 上，解压目录里：生成秘密、worker.env 和 join 文件（只生成，不启动任何东西）
-# 后端镜像、Sysbox 镜像来自包里的 release.json；要观测就加 --obs-volume-id，观测源镜像和 gateway 地址也取自它
+# 后端镜像、Sysbox 镜像、观测源镜像和 gateway 地址都来自包里的 release.json；观测和 SLA 探测默认随 worker 启动，
+# 所以只需要说本机独有的东西：管理地址和观测盘卷标识（不要观测就改用 --no-observe）
 ./sysfield worker init worker-01 \
   --advertise <本机管理地址> --endpoint <参赛者可达的本机地址> \
   --obs-volume-id <观测盘卷标识>
 
-# 启动这台 worker 自己的 Sysbox 与服务（一条命令）
+# （可选）只读体检：Docker、Compose、时间同步、镜像是否齐全、worker.env 与 release.json 是否一致
+./sysfield worker preflight --env-file worker.env
+
+# 启动这台 worker 自己的 Sysbox 与服务（一条命令；缺的镜像先拉取，检查不过就在写任何东西之前停下）
 ./sysfield worker up --env-file worker.env
 
 # 控制面上：把 join 文件交过来（不要贴进对话、工单或仓库），加入
@@ -116,7 +120,7 @@ sysfield-match、PostgreSQL、web、gateway 每台一套完整 Sysbox：状态�
 - `SYSFIELD_IMAGE`：控制面和 worker 共用的后端发布镜像；
 - `SYSFIELD_WEB_IMAGE`：仅控制面使用的前端镜像；
 - `SYSBOX_IMAGE`：worker 上 Sysbox API、host-supervisor、agent 共用的镜像；
-- `SYSFIELD_TETRAGON_IMAGE`：worker 启用 `observe` 时使用的固定版本观测源镜像；
+- `SYSFIELD_TETRAGON_IMAGE`：worker 的观测服务使用的固定版本观测源镜像（`worker bundle` 写进 `release.json`）；
 - 赛题声明的 OCI 镜像、kernel/rootfs 等制品（需要时预载到 worker）。
 
 控制面构建或取得 `SYSFIELD_IMAGE` 后，把它推到 worker 能访问的 registry，或 `docker save`/`docker load` 到两台 worker。worker 不要从控制面的 Compose 项目里“借用”镜像。
@@ -163,7 +167,7 @@ SYSFIELD_OBSERVATION_INGEST_URL=http://<控制面管理地址>:39882/internal/ob
 
 worker-02 在自己的主机上另跑一次 `worker init worker-02 …`，得到各自独立的秘密、地址和观测盘卷标识。`SYSBOX_AGENT_ID` 必须与登记在控制面的 worker 名一致。不要在三台机器之间共享 Sysbox 签名密钥、数据库或 agent 注册。
 
-`init` 不写 `PROFILES`；缺省值是 `access observe`，此时 worker 会启动 Tetragon、`observation-consumer` 和 `observation-reader`。不需要观测的 worker 在 `worker.env` 里设 `PROFILES=access`，并且 `init` 时不带 `--tetragon-image`。观测变量填好只是启用服务的必要条件，专用观测盘、卷标和控制面链路登记见 3.4。
+`init` 默认启用观测：要求 `--obs-volume-id`，不写 `PROFILES`（缺省值是 `access observe`，worker 会启动 Tetragon、`observation-consumer` 和 `observation-reader`）。不需要观测的 worker 用 `init --no-observe`，它会写 `PROFILES=access`。SLA 探测（`blackbox`，只监听管理地址）不属于观测，任何 worker 都会启动，join 文件总是带 `sla`。观测变量填好只是启用服务的必要条件，专用观测盘、卷标和控制面链路登记见 3.4。
 
 #### 2.3 初始化每台 worker
 
