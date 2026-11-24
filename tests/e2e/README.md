@@ -80,7 +80,7 @@
 - **车队**：控制面以空车队启动（`SYSFIELD_WORKER_REGISTRY=database`），三台 worker 都用 `worker init`、`worker up`、`worker add` 加入；lab 配置有三台 worker（每台 4 vCPU / 4 GiB），其中一台标为 `deferred`（样例 `tests/e2e/env/worker-lab-elastic.example.json`，需要第三个 tap），开局只启动两台。
 - **按剩余容量分配**：`capacity` 为 0，不按个数限流；固定使用含容量接口的 Sysbox（`SYSBOX_IMAGE` 要用 `sysbox:dev-1f9861d2` 或更新）。赛题顺序把最重的 `L2-legacy-portal`（3000 mCPU）放在最前（`tests/e2e/fixtures/campaign-multihost-elastic.yaml`）：4000 mCPU 的 worker 放一个后只剩 1000，两台只放得下两队的第一个环境，第三队因为没有 worker 有足够余量而保持 `waiting_for_worker` 且没有任何放置记录（不是被 Sysbox 拒绝），断言直接读两台 worker 的 Sysbox 容量读数。第三台 worker 加入后（不重启 api 与 gateway）该队被放到它上面。
 - **SLA**：每台 worker 的 Blackbox 都在跑，`probe_success` 按 `worker` 标签覆盖三台，没有 `unprobed` 或 `worker_error`；停掉一台 worker 的 Blackbox 后，Prometheus 抓不到它（`up==0`），该 worker 的序列是缺数据而不是一串 0，另外两台不受影响，`sysfieldSLAProbeHostUnreachable` 只对这台 worker 触发，恢复后序列回来。
-- **其余**：扩容窗口内每 5 秒读取的 A 榜和检测服务不得失败、A 分不得下降；之后三队真实 dsh 解题、检测与 A/B 榜核对、管理员把环境重置到指定 worker（`require`）再重置离开它（`avoid`）、归档并核对 worker 清理、退役一台 worker 并确认同名不能再登记；所有请求经 nginx 容器，使用 `deploy/nginx/competition.conf.example` 里的生产审计配置，事后核对审计日志。
+- **其余**：扩容窗口内每 5 秒读取的 A 榜和检测服务不得失败、A 分不得下降；之后三队真实 dsh 解题、每队自己重置当前环境并重新解题（新一代、旧 flag 被拒、分数不重复计、重新提交都是 0 分的审计记录）、检测与 A/B 榜核对、gateway 重启后检测恢复（数据库登记模式下，各 worker 的观测链接随之恢复）、运行证据（事件、告警、归属）落盘、管理员把环境重置到指定 worker（`require`）再重置离开它（`avoid`）、归档并核对 worker 清理、退役一台 worker 并确认同名不能再登记；所有请求经 nginx 容器，使用 `deploy/nginx/competition.conf.example` 里的生产审计配置，事后核对审计日志：每支队伍都有记录、路由里没有路径值或查询串、令牌不出现、没有 5xx、没有只有粗粒度路由 `api` 的行（观测读取由 gateway 处理，它也要说明调用者，见 PR #163）、A 榜读取次数不少于采样次数。
 - 需要宿主机上有 `prom/blackbox-exporter:v0.25.0` 镜像，并列入 lab 的 `preload_images`（虚拟机没有外网）。没有覆盖：`./sysfield doctor`、TLS 与域名、环境数据面的访问日志（审计只记录 API 调用）。**尚未通过**。
 
 `make e2e-multihost-detection` 在相同 deploy lab 上运行三队三题真实 dsh，

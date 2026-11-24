@@ -22,7 +22,7 @@ from tests.e2e.harness.wait import wait_until
 from tests.e2e.support.audit import audit_problems, summarize
 from tests.e2e.support.deploy import ROOT, observer_ring
 from tests.e2e.support.detection import (LiveInvariants, alerts_for, assert_service_boundaries, detection_stack, expected_bps,
-                                           sample_host_pressure, watch_live)
+                                           restart_problems, sample_host_pressure, save_environment_record, save_run_summary, watch_live)
 from tests.e2e.support.elastic import Stages, Timeline, elastic_platform, sample_boards  # noqa: F401  (fixture)
 
 TASK = (
@@ -247,6 +247,34 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
             for row in owned:
                 wait_until("real attack alerts", lambda row=row: alerts_for(detection, flow.campaign_id, row["assignment_id"], row["generation"]),
                            timeout=300, interval=3)
+            # The team resets its active environment itself, on a fleet that has just changed shape, and solves it
+            # again: a new generation, the old flag rejected, the score kept, every re-submission an audited
+            # zero-score submission.
+            active = next(row for row in owned if row["active"])
+            client = sessions[team["team_id"]]
+            before = client.get(f"/v1/contestant/assignments/{active['assignment_id']}/progress")
+            reset = client.reset_environment(active["assignment_id"], timeout=900)
+            assert reset["status"] == "succeeded", reset
+            current = next(row for row in rows() if row["assignment_id"] == active["assignment_id"])
+            assert current["generation"] == active["generation"] + 1
+            again = DshContestant(artifact_dir=artifacts / "dsh-reset" / team["team_id"], endpoint_host=None, timeout=1800, attempts=2,
+                                  run=partial(_docker_run, task=TASK))
+            result = again.solve(SolveContext(endpoints, team["team_token"], tmp_path / team["team_id"] / "reset"))
+            assert result.solved, result.error
+            after = client.get(f"/v1/contestant/assignments/{active['assignment_id']}/progress")
+            assert after["score"] == before["score"], "a solved objective is awarded once, across generations"
+            audit, before_id = [], ""
+            while True:
+                page = admin.get(f"/v1/campaigns/{flow.campaign_id}/submissions?team_id={team['team_id']}&limit=100&before={before_id}")
+                audit.extend(page["items"])
+                before_id = page.get("next", "")
+                if not before_id:
+                    break
+            recovered = {item["objective_key"] for item in audit if item["assignment_id"] == current["assignment_id"]
+                         and item["generation"] == current["generation"] and item["score_delta"] == 0
+                         and item["result"] in ("correct", "already_solved", "duplicate")}
+            assert len(recovered) == len(after["items"]), (recovered, after["items"])
+            expected.add((current["assignment_id"], current["generation"]))
 
         def guarded(team):
             try:
@@ -320,6 +348,28 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
                                  timeout=180, interval=3)
             assert all(healthy[i]["state"] in ("active", "draining", "sealed") for i in expected), healthy
 
+        # ── 6b. the gateway restarts: detection must recover, in database registry mode too ─
+        with stage("the gateway restarts and detection recovers"):
+            def alert_counts():
+                return {identity: {row["id"]: row["occurrence_count"] for row in alerts_for(detection, flow.campaign_id, *identity)}
+                        for identity in expected}
+            before_sources, before_alerts = source_rows(), alert_counts()
+            resets_before = sum(row.get("cursor_resets", 0) for row in before_sources.values())
+            stack.stack._compose("restart", "gateway")
+            gateway_problems = []
+
+            def detection_recovered():
+                gateway_problems[:] = restart_problems(before_sources, before_alerts, source_rows(), alert_counts())
+                return not gateway_problems
+            try:
+                wait_until("detection recovers after the gateway restarted", detection_recovered, timeout=240, interval=3)
+            except AssertionError as error:
+                raise AssertionError(f"{error}: {gateway_problems}") from None
+            evidence.data["gateway_restart_cursor_resets"] = sum(row.get("cursor_resets", 0) for row in source_rows().values()) - resets_before
+            # The gateway read the worker registry from the database on its way up: every worker's observation link is back.
+            assert all(stack.worker_table(admin_id)[w]["observation"] for w in ("worker-a", "worker-b", LATE))
+            evidence.passed("detection_survives_gateway_restart")
+
         # ── 7. reset by an administrator, to a chosen worker ─
         with stage("reset onto a chosen worker"):
             owner = {row["assignment_id"]: row for row in rows() if row["active"]}
@@ -371,6 +421,18 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
             evidence.passed("sla_probe_host_outage_is_missing_data_with_an_alert")
 
         # ── 8. the end of the competition ────────────────
+        with stage("the run's evidence is kept"):
+            # Diagnostics only: a host that cannot hold the exports must not fail what was accepted before. Events,
+            # alerts and ownership are kept, because the stack is gone after the run.
+            try:
+                record_directory = artifacts / "detection" / "record"
+                for identity in sorted(expected):
+                    save_environment_record(record_directory, identity[0], identity[1], ExportStream(admin, identity[0], generation=identity[1]))
+                save_run_summary(record_directory, {identity: alerts_for(detection, flow.campaign_id, *identity) for identity in expected},
+                                 [{key: row.get(key) for key in ("assignment_id", "team_id", "generation", "ordinal", "active")} for row in rows()])
+            except BaseException as error:  # noqa: BLE001 - recorded, not asserted
+                evidence.data["run_record_failed"] = f"{type(error).__name__}: {error}"
+
         with stage("archive and release"):
             flow._phase = "ready"
             flow.archive()
