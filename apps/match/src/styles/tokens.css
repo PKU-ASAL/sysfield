@@ -36,6 +36,15 @@
   --info: #64748b;
   --info-foreground: #ffffff;
   --radius: 0.625rem;
+  /* 版式 token：与明暗主题无关，页面与组件只引用这些名字，不写裸数字。 */
+  --table-head-h: 2.5rem; /* 表头高度 */
+  --table-row-h: 2.75rem; /* 数据行最小高度 */
+  --table-cell-px: 0.75rem; /* 单元格水平内边距 */
+  --table-max-h: 36rem; /* 页内表格的最大高度，超出在表格内滚动 */
+  --chart-h: 18rem; /* 趋势图绘图区高度；图例单独占行，不压缩绘图区 */
+  --content-max-w: 80rem; /* 选手端内容最大宽度 */
+  --section-gap: 1.25rem; /* 页面区块之间 */
+  --card-gap: 1rem; /* 卡片之间、卡片内区块之间 */
   --chart-1: #2563eb;
   --chart-2: #16a34a;
   --chart-3: #dc2626;
@@ -143,6 +152,13 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --spacing-section: var(--section-gap);
+  --spacing-card: var(--card-gap);
+  --max-width-content: var(--content-max-w);
+  --height-table-head: var(--table-head-h);
+  --height-table-row: var(--table-row-h);
+  --max-height-table: var(--table-max-h);
+  --height-chart: var(--chart-h);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
