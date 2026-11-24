@@ -65,6 +65,8 @@
 
 目录：`tests/e2e/cases/multihost/`。
 
+`make e2e-multihost-failover` 是不用 dsh、不用模型的快速版（设计同上，但只测平台功能）：用平台自己的参考解题器，三队放在两台 worker 上，运行中加入第三台并让下一个环境落在它上面；管理员重置到指定 worker（`require`）；一台 worker 的整套服务停掉后，依赖它的重置保持等待、不推进；管理员确认残留后重置在别的 worker 上完成，新 flag 可用、旧 flag 被拒；worker 恢复后由它自己的证据解决残留，旧代不留任何东西；仍持有环境的 worker 不能退役，归档后可以退役且名字不可复用。没有检测、评分和审计，这些在下面的完整流程里。需要同一份三台 worker 的 lab 配置，容量默认每台 2 个。**尚未在真实栈上运行。**
+
 `make e2e-multihost-elastic` 是弹性扩容的全流程（设计见 [docs/ongoing/e2e-elastic-competition.md](../../docs/ongoing/e2e-elastic-competition.md)）：
 lab 配置有三台 worker，其中一台标为 `deferred`（样例 `tests/e2e/env/worker-lab-elastic.example.json`，需要第三个 tap，`deploy/test/worker-vm/prepare-network.py` 已包含），
 开局只启动两台，各 `capacity=1`，所以三支队伍放不下，一队保持 `waiting_for_worker`；随后第三台开机，经 `worker init`、`worker up`、`worker add`（含赛题回填）加入，
