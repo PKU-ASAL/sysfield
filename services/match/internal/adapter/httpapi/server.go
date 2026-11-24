@@ -12,6 +12,7 @@ package httpapi
 import (
 	"context"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/slatargets"
 	"net/http"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
@@ -48,6 +49,7 @@ type Server struct {
 	environmentControl        environmentController
 	generations               generationquery.Reader
 	runtime                   runtimeJournal
+	slaTargets                slatargets.Reader
 	matches                   matches.Reader
 	packageAccess             PackageAccess
 	observationWriter         observationWriter
@@ -109,8 +111,10 @@ type Dependencies struct {
 	Generations        generationquery.Reader
 	// Runtime backs the administrator's view of where an environment runs and
 	// what its newest runtime operation is waiting for.
-	Runtime               *RuntimeJournal
-	Matches               matches.Reader
+	Runtime *RuntimeJournal
+	Matches matches.Reader
+	// SLATargets lets the SLA collector read where each worker's environments answer. Nil leaves the route out.
+	SLATargets            slatargets.Reader
 	PackageAccess         PackageAccess
 	ObservationWriter     observationWriter
 	ObservationHealth     observationHealthSource
@@ -149,6 +153,7 @@ type Dependencies struct {
 func New(d Dependencies) *Server {
 	srv := &Server{bscore: d.BScore, environmentControl: d.EnvironmentControl, observationHealth: d.ObservationHealth, observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.scenarioRelease = d.ScenarioRelease
+	srv.slaTargets = d.SLATargets
 	srv.matches = d.Matches
 	srv.generations = d.Generations
 	if d.Runtime != nil {
@@ -197,6 +202,9 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/scenario", srv.requireAssignment(authorization.EnvironmentRead, srv.handleAssignmentScenario))
 	mux.HandleFunc("POST /v1/scenarios", srv.requirePermission(authorization.ScenarioPublish, srv.handlePublishScenario))
 	mux.HandleFunc("DELETE /v1/scenarios", srv.requireAdmin(srv.handleRemoveScenarios))
+	if srv.slaTargets != nil {
+		mux.HandleFunc("GET /v1/sla-targets", srv.requirePermission(authorization.SLATargetsRead, srv.handleSLATargets))
+	}
 	mux.HandleFunc("GET /v1/scenarios", srv.requirePermission(authorization.ScenarioRead, srv.handleGetScenarioByShort))
 	mux.HandleFunc("GET /v1/scenarios/{revision_id}", srv.requireScenario(srv.handleGetScenario))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/scenarios/import", srv.requireAdmin(srv.handleImportCampaignScenarios))
