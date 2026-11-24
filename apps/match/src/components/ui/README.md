@@ -11,14 +11,14 @@
 
 颜色、圆角、字体、版式尺寸都来自 `../../styles/tokens.css`。页面和业务组件只引用 token 或下面的选用规则，不写裸数字（`w-[36rem]`、`text-[10px]` 之类）；缺一个尺寸时先补 token。
 
-| 场景 | 用什么 |
-| --- | --- |
-| 表格 | 一律 `components/data-table.tsx` 的 `DataTable`，不要直接用 `ui/Table` 或手写 `<table>`。表头高 `--table-head-h`，数据行 `--table-row-h`，单元格水平内边距 `--table-cell-px`，页内最大高度 `--table-max-h` |
-| 分页 | 客户端分页由 `DataTable` 自带；服务端游标分页用 `CursorPagination`。外观和文案相同：“上一页 / 下一页”，按钮 `size="sm"` |
-| 趋势图 | `ScoreTrend`，绘图区高度 `--chart-h`；图例在绘图区之外 |
-| 页面区块间距 | `gap-section`（`--section-gap`）；卡片之间、卡片内区块 `gap-card`（`--card-gap`）；工具栏里的控件 `gap-2` |
-| 圆角 | 卡片、面板、对话框 `rounded-lg`；输入、按钮、徽标 `rounded-md`；不单独写裸 `rounded` |
-| 按钮 | 页面和表格工具栏用 `size="sm"`；仅图标用 `icon-sm`；`lg` 只用于登录和主操作入口；同一行里不混用尺寸 |
-| 选手端内容宽度 | `max-w-content`（`--content-max-w`） |
+| 场景           | 用什么                                                                                                                                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 表格           | 一律 `components/data-table.tsx` 的 `DataTable`，不要直接用 `ui/Table` 或手写 `<table>`。表头高 `--table-head-h`，数据行 `--table-row-h`，单元格水平内边距 `--table-cell-px`，页内最大高度 `--table-max-h` |
+| 分页           | 客户端分页由 `DataTable` 自带；服务端游标分页用 `CursorPagination`。外观和文案相同：“上一页 / 下一页”，按钮 `size="sm"`                                                                                    |
+| 趋势图         | `ScoreTrend`，绘图区高度 `--chart-h`；图例在绘图区之外                                                                                                                                                     |
+| 页面区块间距   | `gap-section`（`--section-gap`）；卡片之间、卡片内区块 `gap-card`（`--card-gap`）；工具栏里的控件 `gap-2`                                                                                                  |
+| 圆角           | 卡片、面板、对话框 `rounded-lg`；输入、按钮、徽标 `rounded-md`；不单独写裸 `rounded`                                                                                                                       |
+| 按钮           | 页面和表格工具栏用 `size="sm"`；仅图标用 `icon-sm`；`lg` 只用于登录和主操作入口；同一行里不混用尺寸                                                                                                        |
+| 选手端内容宽度 | `max-w-content`（`--content-max-w`）                                                                                                                                                                       |
 
 选手端和管理端共用同一个业务组件时，差异用明确命名的能力开关（如 `interactive`）表达，不用一个布尔值同时决定布局和功能。
