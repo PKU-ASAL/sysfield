@@ -53,6 +53,7 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
         table = stack.worker_table(admin_id)
         assert {name: row["state"] for name, row in table.items()} == {"worker-a": "active", "worker-b": "active"}, table
         assert all(f"capacity={stack.capacity}" in row["line"] for row in table.values()), table
+        assert all(row["observation"] for row in table.values()), f"an import must keep every worker's observation link: {table}"
         assert LATE not in table
         started = {service: stack.container_started_at(service) for service in ("api", "gateway")}
         evidence.passed("registry_moved_to_database")

@@ -1,5 +1,13 @@
 # 重要变化
 
+## 未发布：`worker add` 经标准输入传 join 记录（修复）
+
+真实栈首次运行发现：数据库模式下 `./sysfield worker add` 把 join 文件（0600，属主是操作者）挂进容器，容器里的非 root 用户读不了，报 permission denied。单元测试用假执行器，看不出。
+
+- join 记录改经标准输入交给一次性命令（`--join-file -`），不再挂载文件；令牌不上命令行、不进环境变量、不落盘。`./sysfield worker add --from -` 也可直接读标准输入（如 `ssh worker cat worker.join.json | ./sysfield worker add --from -`）。
+- 修复弹性 E2E harness 的 `endpoints()` 调用。
+- 第二个真实栈发现：`worker import` 在 api 镜像里运行，而 compose 没有把 `SYSFIELD_OBSERVATION_WORKERS_JSON` 传给 api（只传给 gateway），导入后每台 worker 都没有观测链接，gateway 读不到它们的观测，检测源一直 `pending`，评分服务报错、`detector publish` 被拒绝。现在 api 也收到该变量（运行时不读，仅供导入）；E2E 在导入后断言每台 worker 的观测链接都在。同时 `worker import` 先做 `--dry-run`：api 容器看到的观测链接数少于环境文件里写的，就在写入前拒绝并说明原因，不再静默丢失。
+
 ## 未发布：弹性扩容全流程 E2E（`make e2e-multihost-elastic`）
 
 只涉及测试与 harness，不改产品行为。

@@ -144,6 +144,10 @@ services:
       # Worker registry: each execution host's own Sysbox. Empty means the single
       # Sysbox at SYSFIELD_SYSBOX_URL. See docs/distributed-runtime.md.
       SYSFIELD_SYSBOX_WORKERS_JSON: ${SYSFIELD_SYSBOX_WORKERS_JSON:-}
+      # Not read by the API at run time (the gateway reads it). It is here so that the one-shot
+      # `worker-registry import`, which runs in this image, sees all four registry variables: without it an
+      # import silently left every worker without its observation link.
+      SYSFIELD_OBSERVATION_WORKERS_JSON: ${SYSFIELD_OBSERVATION_WORKERS_JSON:-}
       SYSFIELD_SERVICE_IDENTITY_PATH: /var/lib/sysfield/service-tokens/sampler
       SYSFIELD_OBSERVATION_IDENTITY_PATH: /var/lib/sysfield/observation-identity/token
       SYSFIELD_MASTER_KEY: ${SYSFIELD_MASTER_KEY:?set SYSFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}

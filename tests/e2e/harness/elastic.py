@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import urllib.request
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -48,7 +49,7 @@ class ElasticStack(MultiHostStack):
     # ── the audit proxy ─────────────────────────────────
 
     def endpoints(self) -> Endpoints:
-        inner = super().endpoints()
+        inner = self.stack.endpoints()
         return Endpoints(web=f"http://127.0.0.1:{self.audit_port}", sysbox=inner.sysbox, postgres_port=inner.postgres_port)
 
     def direct_web(self) -> str:
@@ -65,6 +66,16 @@ class ElasticStack(MultiHostStack):
                         "-v", f"{self.audit_dir / 'default.conf'}:/etc/nginx/conf.d/default.conf:ro",
                         "-v", f"{self.audit_dir / 'logs'}:/var/log/nginx", AUDIT_IMAGE],
                        check=True, capture_output=True, text=True)
+        # `docker run -d` returns before nginx listens; the first request must not race it.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.audit_port}/health", timeout=3):
+                    break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("the audit proxy did not start answering")
+                time.sleep(0.5)
         self.log(f"audit proxy on :{self.audit_port} in front of the web entrance :{self.stack.ports['web']}")
 
     def audit_text(self) -> str:
@@ -78,8 +89,8 @@ class ElasticStack(MultiHostStack):
 
     def registry_run(self):
         """`worker_cli` runs its one-shot commands through this: the api image of this run's control plane."""
-        def run(*args):
-            return self.stack._compose(*args, capture_output=True).stdout
+        def run(*args, input=None):
+            return self.stack._compose(*args, capture_output=True, input=input).stdout
         return run
 
     def move_registry_to_database(self, admin: str) -> None:
@@ -99,7 +110,8 @@ class ElasticStack(MultiHostStack):
         for line in listing.splitlines():
             parts = line.split("\t")
             if len(parts) >= 3 and parts[0]:
-                table[parts[0]] = {"state": parts[1], "capacity": parts[2], "line": line}
+                table[parts[0]] = {"state": parts[1], "capacity": parts[2], "line": line,
+                                   "observation": "observation=true" in line}
         return table
 
     def container_started_at(self, service: str) -> str:
@@ -140,8 +152,8 @@ class ElasticStack(MultiHostStack):
         join.write_bytes(guest.run(f"cat {GUEST_HOME}/worker.join.json").stdout)
         join.chmod(0o600)
         try:
-            worker_cli.registry_command(None, "add", "--join-file", "/join/worker.join.json", "--admin", admin,
-                                        run=self.registry_run(), mounts=(f"{join}:/join/worker.join.json:ro",))
+            worker_cli.registry_command(None, "add", "--join-file", "-", "--admin", admin,
+                                        run=self.registry_run(), stdin=join.read_text())
         except subprocess.CalledProcessError:
             return True
         finally:
