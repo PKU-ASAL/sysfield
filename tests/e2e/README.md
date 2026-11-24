@@ -65,7 +65,7 @@
 
 目录：`tests/e2e/cases/multihost/`。
 
-`make e2e-multihost-failover` 是不用 dsh、不用模型的快速版（设计同上，但只测平台功能）：用平台自己的参考解题器，三队放在两台 worker 上，运行中加入第三台并让下一个环境落在它上面；管理员重置到指定 worker（`require`）；一台 worker 的整套服务停掉后，依赖它的重置保持等待、不推进；管理员确认残留后重置在别的 worker 上完成，新 flag 可用、旧 flag 被拒；worker 恢复后由它自己的证据解决残留，旧代不留任何东西；仍持有环境的 worker 不能退役，归档后可以退役且名字不可复用。没有检测、评分和审计，这些在下面的完整流程里。需要同一份三台 worker 的 lab 配置，容量默认每台 2 个。**尚未在真实栈上运行。**
+`make e2e-multihost-failover` 是不用 dsh、不用模型的快速版（设计同上，但只测平台功能）：控制面以空车队启动（`SYSFIELD_WORKER_REGISTRY=database`），两台 worker 都用 `worker init`、`worker up`、`worker add` 加入（不再用 `worker import`）；用平台自己的参考解题器，三队放在两台 worker 上，运行中加入第三台并让下一个环境落在它上面；管理员重置到指定 worker（`require`）；一台 worker 的整套服务停掉后，依赖它的重置保持等待、不推进；管理员确认残留后重置在别的 worker 上完成，新 flag 可用、旧 flag 被拒；worker 恢复后由它自己的证据解决残留，旧代不留任何东西；仍持有环境的 worker 不能退役，归档后可以退役且名字不可复用。加入检测和评分：`detector up` 与 `detector publish`，核对授权矩阵、每个已放置的环境被检测服务读取且无错误、重置到另一台 worker 后新一代被读取而旧代保留、一台 worker 失联期间检测服务与两个榜单仍可读而其他环境的数据源不受影响、worker 恢复后重新读取、评分服务发布后 B 榜已应用且各队总分等于奖励净分之和、A 榜分数全程不下降。参考解题器只拿 flag，告警数量不可控，所以不断言“每一代都有告警”；告警与扣分的逐项核对仍在下面的完整流程里（审计也在那里）。需要同一份三台 worker 的 lab 配置，容量默认每台 2 个。**尚未在真实栈上运行。**
 
 `make e2e-multihost-elastic` 是弹性扩容的全流程（设计见 [docs/ongoing/e2e-elastic-competition.md](../../docs/ongoing/e2e-elastic-competition.md)）：
 lab 配置有三台 worker，其中一台标为 `deferred`（样例 `tests/e2e/env/worker-lab-elastic.example.json`，需要第三个 tap，`deploy/test/worker-vm/prepare-network.py` 已包含），
@@ -73,7 +73,7 @@ lab 配置有三台 worker，其中一台标为 `deferred`（样例 `tests/e2e/e
 全程不重启 api 与 gateway，等待的那队自动落在它上面。两台起步的机器同样用 `worker init` 与 `worker up` 启动，注册表经 `worker import` 搬进数据库。
 扩容期间每 5 秒读取 A 榜和检测服务的 sources（`elastic-timeline.jsonl`），窗口内不得有读取失败，任何队伍的 A 分不得下降；
 之后三队真实 dsh 解题、检测与 A/B 榜核对、管理员把环境重置到指定 worker（`require`）再重置离开它（`avoid`）、归档并核对 worker 清理、退役一台 worker 并确认同名不能再登记。
-所有请求经一个 nginx 容器进入，使用 `deploy/nginx/competition.conf.example` 里的生产审计配置（只替换 TLS 与域名行），事后核对每支队伍都有审计记录、
+同样用空车队启动，三台都用 `worker add` 加入。所有请求经一个 nginx 容器进入，使用 `deploy/nginx/competition.conf.example` 里的生产审计配置（只替换 TLS 与域名行），事后核对每支队伍都有审计记录、
 路由里没有路径值或查询串、令牌不出现在日志、没有 5xx、A 榜读取次数不少于采样次数，并确认审计头不会到达浏览器。
 没有覆盖：`./sysfield doctor`（需要真实实例的环境文件，本 harness 用 Compose 注入环境）、TLS 与域名、环境数据面的访问日志（审计只记录 API 调用，路由模板不含环境编号）。
 

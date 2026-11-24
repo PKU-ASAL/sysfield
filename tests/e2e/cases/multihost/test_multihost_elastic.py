@@ -46,17 +46,18 @@ def test_elastic_competition(elastic_platform, tmp_path, request):
     admin = AdminSession().login(endpoints)
     admin_id = admin.get("/auth/session")["user"]["id"]
 
-    # ── 1. the fleet, from the database ──────────────────
-    with stage("registry in the database"):
+    # ── 1. the fleet: empty at first, then every worker joins with `worker add` ─
+    with stage("workers join an empty fleet with worker add"):
         direct = stack.direct_web()
-        stack.move_registry_to_database(admin_id)
+        assert stack.worker_table(admin_id) == {}, "a new deployment starts with no worker"
+        stack.join_initial_workers(admin_id)
         table = stack.worker_table(admin_id)
         assert {name: row["state"] for name, row in table.items()} == {"worker-a": "active", "worker-b": "active"}, table
         assert all(f"capacity={stack.capacity}" in row["line"] for row in table.values()), table
-        assert all(row["observation"] for row in table.values()), f"an import must keep every worker's observation link: {table}"
+        assert all(row["observation"] for row in table.values()), f"every worker keeps its observation link: {table}"
         assert LATE not in table
         started = {service: stack.container_started_at(service) for service in ("api", "gateway")}
-        evidence.passed("registry_moved_to_database")
+        evidence.passed("fleet_built_with_worker_add_only")
 
     # ── 2. the audit entrance ────────────────────────────
     with stage("audit entrance"):

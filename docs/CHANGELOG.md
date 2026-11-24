@@ -1,5 +1,13 @@
 # 重要变化
 
+## 未发布：两条真实栈 E2E 全部用 `worker add` 建车队，快速版加入检测阶段
+
+只涉及测试与 harness，不改产品行为。依赖空车队启动（`SYSFIELD_WORKER_REGISTRY=database`）。
+
+- 控制面以空车队启动，不再设四个 worker 变量，也不再 `worker import`：每台 worker，第一台也一样，都是 `worker init`、`worker up`、`worker add`。初始两台并行安装、逐台加入。
+- 快速版（`make e2e-multihost-failover`）新增检测阶段：`detector up/publish`、授权矩阵、每个环境被读取、重置后新一代被读取、worker 失联期间检测与榜单仍可读、恢复后重新读取、发布后 B 榜一致、A 榜不下降。参考解题器只拿 flag，不断言每代都有告警。
+- 两条 E2E 都还没有在真实栈上通过。
+
 ## 未发布：空车队启动，新部署的 worker 全部用 `worker add` 加入
 
 影响 `services/match`（api 与 gateway 的启动）、`deploy/compose.yaml`、`.env.example`、`./sysfield worker`、部署文档。**不新增迁移，不改 API。兼容：不设新变量时行为完全不变。**
