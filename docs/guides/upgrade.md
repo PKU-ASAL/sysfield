@@ -37,7 +37,7 @@ description: 升级、回滚与只读预检，以及旧实例的命名迁移和�
 诊断和迁移校验，不建立第二套 journal，不写数据库，也不启动、停止或修改运行资源：
 
 ```sh
-python3 scripts/upgrade_precheck.py \
+./sysfield upgrade-precheck \
   --project YOUR_INSTANCE_PROJECT \
   --env-file /absolute/path/to/instance.env \
   --sysbox-url http://127.0.0.1:39876 \
@@ -99,7 +99,7 @@ Go 启动准入测试、OpenAPI 能力 schema 与预检脚本共同受其约束�
 与默认 300 秒的 `max_age_seconds`。`--verify-evidence` 可在之后重新校验：
 
 ```sh
-python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
+./sysfield upgrade-precheck --project YOUR_INSTANCE_PROJECT \
   --env-file /absolute/path/to/instance.env --sysbox-url http://127.0.0.1:39876 \
   --verify-evidence /absolute/private/upgrade-precheck.json
 ```

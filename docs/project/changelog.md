@@ -11,6 +11,7 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 ## 2026-11-24（未发布）
 
+- **部署**：新增 `./sysfield worker bundle --control-url … --output …`，打包 worker 需要的文件并附带 `release.json`（后端镜像、Sysbox 镜像、观测源镜像、gateway 地址，不含密钥）；`worker init` 的 `--image`、`--sysbox-image` 缺省取它，给了 `--obs-volume-id` 时观测源镜像和 gateway 地址也取它，不带 `--obs-volume-id` 时行为不变。新增 `./sysfield compose` 与 `./sysfield scenario images`；运维文档只写 `./sysfield`，`tests/python/test_ops_docs_use_sysfield.py` 防止写回 `python3 scripts/` 与运维类 `make`。无迁移，无 API 变化。
 - **文档**：文档按读者重组为 `get-started/`、`concepts/`、`guides/`、`runbooks/`、`reference/`、`development/`、`agents/`、`project/` 八个目录；测试与 CI 文档留在 `tests/`，弹性 E2E 设计在 `tests/e2e/elastic.md`；新增 `reference/migrations.md`；已实现的动态 worker、重置指定 worker、SLA 多机三份设计删除（并入 `concepts/workers-and-placement.md` 与 `guides/workers.md`）；`pnpm check:docs` 也检查 `tests/`，并要求每页有 `title` 与不超过 80 字的 `description`。
 - **行为**：gateway 在三条观测路由和 grafana 入口认证后也说明调用者与路由模板，观测读取进入审计；审计头逻辑抽成 `internal/adapter/auditheaders`。无迁移、无接口变化（#163）。
 - **行为**：放置前向每台候选 worker 的 Sysbox 询问 `POST /v1/topologies/{name}/admission-check`（只读、不预留、3 秒超时）：答“放不下”的不参与，读不到按未知处理；有尚未被 Sysbox 接受的放置时暂不再放新的。依赖 Sysbox #129，没有它行为同 #156。无迁移（#161）。

@@ -21,7 +21,7 @@ description: 一台控制面加若干台 worker 的最短路径，以及三机�
 
 ```sh
 cp .env.example .env && chmod 600 .env     # 编辑：只填没有 # 的行；控制面设 PROFILES= 为空、SYSFIELD_WORKER_REGISTRY=database
-make config-check && make up && make health
+./sysfield config-check && ./sysfield up && ./sysfield health
 ```
 
 `SYSFIELD_WORKER_REGISTRY=database` 表示 worker 登记只在数据库里，控制面以“没有 worker”的状态启动：此时不会创建任何环境，队伍的环境等第一台 worker 加入后自动放置。用 `SYSFIELD_AUTH_ORIGIN` 打开管理端，用管理员登录一次，下面的命令要用这个管理员。
@@ -30,14 +30,13 @@ make config-check && make up && make health
 
 ```sh
 # 控制面上：生成 worker 包，复制到 worker 并解压到固定目录（worker 不需要仓库）
-python3 scripts/worker_bundle.py --output /tmp/sysfield-worker.tgz
+./sysfield worker bundle --control-url http://<控制面管理地址>:39882 --output /tmp/sysfield-worker.tgz
 
 # 在 worker 上，解压目录里：生成秘密、worker.env 和 join 文件（只生成，不启动任何东西）
+# 后端镜像、Sysbox 镜像来自包里的 release.json；要观测就加 --obs-volume-id，观测源镜像和 gateway 地址也取自它
 ./sysfield worker init worker-01 \
   --advertise <本机管理地址> --endpoint <参赛者可达的本机地址> \
-  --sysbox-image <SYSBOX_IMAGE> --image <SYSFIELD_IMAGE> \
-  --tetragon-image <观测源镜像> --obs-volume-id <观测盘卷标识> \
-  --control-url http://<控制面管理地址>:39882
+  --obs-volume-id <观测盘卷标识>
 
 # 启动这台 worker 自己的 Sysbox 与服务（一条命令）
 ./sysfield worker up --env-file worker.env
@@ -128,7 +127,7 @@ sysfield-match、PostgreSQL、web、gateway 每台一套完整 Sysbox：状态�
 
 #### 2.1 生成并分发 worker 包
 
-在控制面的仓库根执行 `python3 scripts/worker_bundle.py --output <新文件>`（输出文件必须不存在），把包复制到每台 worker 并解压到固定目录，例如 `/opt/sysfield-worker`。worker 不需要仓库 checkout。
+在控制面的仓库根执行 `./sysfield worker bundle --control-url http://<控制面管理地址>:39882 --output <新文件>`（输出文件必须不存在），把包复制到每台 worker 并解压到固定目录，例如 `/opt/sysfield-worker`。worker 不需要仓库 checkout。
 
 #### 2.2 worker 环境文件
 
@@ -179,9 +178,9 @@ worker-02 在自己的主机上另跑一次 `worker init worker-02 …`，得到
 ```sh
 ./sysfield sysbox check --env-file worker.env     # 只读，先看冲突
 ./sysfield sysbox prepare --env-file worker.env
-python3 scripts/compose.py --env-file worker.env -- up -d sysbox-postgres sysbox-api
+./sysfield compose --env-file worker.env -- up -d sysbox-postgres sysbox-api
 ./sysfield sysbox enroll --env-file worker.env
-python3 scripts/compose.py --env-file worker.env -- up -d
+./sysfield compose --env-file worker.env -- up -d
 ```
 
 `prepare`/`enroll` 会写本机的 Sysbox 身份；已有完整身份时不要用重装来“修复”，先按[部署指南](single-host.md#新版-sysbox-首次初始化)核对。两台 worker 都完成后，分别在各自机器上确认 Sysbox API 健康，再进入控制面。
@@ -221,14 +220,14 @@ SYSFIELD_WORKER_REGISTRY=database
 #### 3.2 启动与检查
 
 ```sh
-make config-check
-make up
-make health
+./sysfield config-check
+./sysfield up
+./sysfield health
 ```
 
-**不要在纯控制面上执行 `make bootstrap`**：它会初始化本机的 Sysbox 身份；三机形态的控制面没有本地 Sysbox。控制面只需要 `make config-check && make up && make health`。
+**不要在纯控制面上执行 `./sysfield sysbox bootstrap`**：它会初始化本机的 Sysbox 身份；三机形态的控制面没有本地 Sysbox。控制面只需要 `./sysfield config-check && ./sysfield up && ./sysfield health`。
 
-`make health` 通过后，用 `SYSFIELD_AUTH_ORIGIN` 打开管理端并登录。首次登录应看到比赛、队伍、赛题和运行状态。此时还没有 worker，不会创建任何环境；队伍的环境会等到第一台 worker 加入后再放置。
+`./sysfield health` 通过后，用 `SYSFIELD_AUTH_ORIGIN` 打开管理端并登录。首次登录应看到比赛、队伍、赛题和运行状态。此时还没有 worker，不会创建任何环境；队伍的环境会等到第一台 worker 加入后再放置。
 
 控制面启动时不要求有 worker。worker 加入之后控制面不需要重启，见下一节。此前导入的赛题不会自动出现在新 worker 上，`worker add` 会把仍可能创建环境的赛题回填过去。
 
@@ -262,7 +261,7 @@ Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll
     卷标内容必须与 worker.env 的 `SYSFIELD_OBS_VOLUME_ID` 完全一致；空卷标或错误文件系统会让观测源拒绝启动。已有归档的路径先停写、备份、迁移并核对，不能直接覆盖。
 2. **worker 打开 observe。** worker.env 设置 `PROFILES=access observe`、固定版本 `SYSFIELD_TETRAGON_IMAGE`、`SYSFIELD_OBS_VOLUME_ID`、本 worker 专用的 `SYSFIELD_OBSERVATION_LINK_TOKEN`（至少 32 字符）、`SYSFIELD_OBSERVATION_LINK_HOST_ADDR`，以及指向控制面 gateway 的 `SYSFIELD_OBSERVATION_INGEST_URL=http://<控制面管理地址>:39882/internal/observation-ingest`。然后重启 worker 栈：
    ```sh
-    python3 scripts/compose.py --env-file worker.env -- up -d
+    ./sysfield compose --env-file worker.env -- up -d
    ```
 
     确认 `tetragon`、`observation-consumer`、`observation-reader` 都在运行；源健康、磁盘门禁与配额口径见[观测与证据](../concepts/observation.md)。
@@ -282,7 +281,7 @@ Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll
 SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir /opt/sysfield-scenarios/<name>
 ```
 
-预检会核对 HCL 的 SHA-256、镜像架构/固定摘要、kernel/rootfs 摘要；缺失镜像先按赛题的 `build/images.json` 或 `python3 scripts/scenario_images.py` 准备。tag-only 镜像可以通过，但会标为不可复现。
+预检会核对 HCL 的 SHA-256、镜像架构/固定摘要、kernel/rootfs 摘要；缺失镜像先按赛题的 `build/images.json` 或 `./sysfield scenario images` 准备。tag-only 镜像可以通过，但会标为不可复现。
 
 #### 4.2 导入到控制面
 
@@ -335,8 +334,8 @@ SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir /opt/sysfield-
 ### 7. 日常运维与下线
 
 ```sh
-make status
-make health
+./sysfield status
+./sysfield health
 ```
 
 - **worker 容量**：`worker capacity` 限制环境数；`worker cordon` 停止新放置，已有环境清理完再 `worker retire`（退役后同名不能再用）。不要绕过这些命令直接改数据库。
@@ -365,7 +364,7 @@ make health
 - [ ] 三台机器时间同步，管理网络和参赛者网络按预期隔离。
 - [ ] 在控制面运行 `./sysfield doctor`，没有 `FAIL`，每个 `warn` 都有人确认过（含未设置 `capacity` 的 worker）。
 - [ ] 两台 worker 的 Sysbox `check`/`prepare`/`enroll` 完成，API 健康。
-- [ ] 控制面 `make config-check && make up && make health` 通过，管理端可登录。
+- [ ] 控制面 `./sysfield config-check && ./sysfield up && ./sysfield health` 通过，管理端可登录。
 - [ ] `./sysfield worker list --admin <管理员>` 里每台 worker 都是 `active`，名字等于各自 `SYSBOX_AGENT_ID`；`worker add` 的探测（含子网库存）已通过。
 - [ ] 每台 worker 的观测盘精确挂载、卷标与 `SYSFIELD_OBS_VOLUME_ID` 一致，`observe` 服务运行。
 - [ ] 每台 worker 对目标赛题 `scenario preflight` 通过。
