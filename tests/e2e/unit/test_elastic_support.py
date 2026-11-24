@@ -152,3 +152,15 @@ def test_the_stacks_room_reading_is_not_hidden_by_its_capacity_setting():
     assert callable(ElasticStack.room) and not hasattr(ElasticStack, "capacity")
     import inspect
     assert "self.capacity =" in inspect.getsource(ElasticStack.__init__)
+
+
+def test_every_multihost_start_checks_that_the_mounted_configs_are_readable_before_compose():
+    """A 0600 deploy/config (checkout umask) crash-loops Prometheus; the check lives in Stack.start, which the
+    multi-host stacks do not call, so each of their own start methods has to make it."""
+    import inspect
+    from tests.e2e.harness.elastic import ElasticStack
+    from tests.e2e.harness.multihost import MultiHostStack
+    for cls in (MultiHostStack, ElasticStack):
+        source = inspect.getsource(cls.start)
+        assert "_check_mounted_configs()" in source, cls.__name__
+        assert source.index("_check_mounted_configs()") < source.index("_compose("), f"{cls.__name__} must check before compose"

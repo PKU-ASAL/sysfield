@@ -131,6 +131,9 @@ class MultiHostStack:
     # ── lifecycle ───────────────────────────────────────
 
     def start(self) -> Endpoints:
+        # Stack.start does this too, but this path does not go through it: a checkout made under umask 077 leaves
+        # deploy/config at 0600 and Prometheus, Loki and Grafana crash-loop (2026-11-24, found only at the SLA stage).
+        self.stack._check_mounted_configs()
         (self.stack.artifact_dir / "state").mkdir(parents=True, mode=0o700)
         self.stack._compose("build", "api", "web", "mock-uaaa")
         # Workers first: the control plane refuses to start until every registered Sysbox answers.
