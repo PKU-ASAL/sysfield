@@ -206,7 +206,10 @@ class ElasticStack(MultiHostStack):
 
     def retire_worker(self, name: str, admin: str, *, carry_residue: bool = False) -> str:
         run = self.registry_run()
+        already = self.worker_table(admin)[name]["state"] == "cordoned"
         for action, reason in (("cordon", "leaving the fleet"), ("retire", "hardware returned")):
+            if action == "cordon" and already:
+                continue
             args = SimpleNamespace(action=action, name=name, admin=admin, reason=reason,
                                    carry_residue=carry_residue and action == "retire")
             worker_cli.run_database(args, None, out=self.log, run=run)
