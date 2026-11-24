@@ -1,3 +1,8 @@
+---
+title: 代理文档
+description: 编码代理的文档分工、评审清单与更新规则。
+---
+
 # Agent documentation
 
 This directory is the agent-facing layer over the project guides. It does not

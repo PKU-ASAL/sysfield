@@ -11,7 +11,7 @@ import (
 )
 
 // TestAssignmentsTableHasNoPhaseOrStageColumn is schema_test.go's own
-// existence: docs/architecture.md D1 and 第六节 both say assignments carries
+// existence: docs/concepts/architecture.md D1 and 第六节 both say assignments carries
 // no phase or stage column — readiness is projected from sysbox's
 // conditions on every read, never stored. This test inspects
 // migrations/001_init.sql's text directly rather than trusting any Go type

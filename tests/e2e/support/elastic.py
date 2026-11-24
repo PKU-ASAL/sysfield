@@ -1,4 +1,4 @@
-"""Fixture and bookkeeping for the elastic-competition E2E (docs/ongoing/e2e-elastic-competition.md)."""
+"""Fixture and bookkeeping for the elastic-competition E2E (tests/e2e/elastic.md)."""
 from __future__ import annotations
 
 import json

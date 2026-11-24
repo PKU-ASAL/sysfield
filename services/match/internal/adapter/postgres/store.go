@@ -16,7 +16,7 @@ type AssignmentRepository struct {
 
 	// rebuildBudget is attached to every AssignmentRecord LoadActive returns
 	// (reconcile.AssignmentRecord.RebuildBudget). Nothing in
-	// docs/architecture.md 第六节's schema gives it a column — the budget is
+	// docs/concepts/architecture.md 第六节's schema gives it a column — the budget is
 	// operational configuration, not campaign data — so it is supplied once
 	// here rather than invented as a table nothing else asks for.
 	rebuildBudget    int

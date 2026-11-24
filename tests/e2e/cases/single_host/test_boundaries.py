@@ -359,7 +359,7 @@ def test_committed_campaign_creates_no_runtime_resources(platform, request, tmp_
     assignment_id = rows[0]["assignment_id"]
 
     # A team may log in and wait before the campaign opens; only resource
-    # operations require `open` (docs/competition.md).
+    # operations require `open` (docs/concepts/competition-model.md).
     waiting = team_session(endpoints, prepared.teams[0]["team_token"])
     with pytest.raises(APIError) as activate_denied:
         waiting.post(f"/v1/contestant/assignments/{assignment_id}/activate")

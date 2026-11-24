@@ -6,7 +6,7 @@
 
 ## 快速开始
 
-准备 Linux 宿主、Docker/Compose、Python 3 和已验证的 Sysbox API/agent 镜像。默认启用接入与观测，还需要可用的 WireGuard/TUN、Tetragon 镜像及[独立观测盘](docs/observation.md#观测磁盘安全门槛)。完整前提、配置项和认证方式见[部署指南](docs/deployment.md)。
+准备 Linux 宿主、Docker/Compose、Python 3 和已验证的 Sysbox API/agent 镜像。默认启用接入与观测，还需要可用的 WireGuard/TUN、Tetragon 镜像及[独立观测盘](docs/concepts/observation.md#观测磁盘安全门槛)。完整前提、配置项和认证方式见[部署指南](docs/guides/deploy.md)。
 
 在仓库根目录执行：
 
@@ -40,7 +40,7 @@ make health
 
 ## 多机部署与检测评分
 
-生产形态是 1 台控制节点加若干台 worker（每台 worker 带自己的一套 Sysbox），完整步骤见[三机部署](docs/guide/three-server-deployment.md)。`./sysfield` 是控制节点和 worker 上的运维入口：
+生产形态是 1 台控制节点加若干台 worker（每台 worker 带自己的一套 Sysbox），完整步骤见[三机部署](docs/get-started/distributed.md)。`./sysfield` 是控制节点和 worker 上的运维入口：
 
 | 场景 | 命令 |
 | --- | --- |
@@ -51,7 +51,7 @@ make health
 | 为一场比赛启动检测与评分（预览模式） | `./sysfield detector up <比赛 ID> --admin <管理员>` |
 | 切到发布、停止 | `./sysfield detector publish <比赛 ID> --confirm <比赛 ID>`、`./sysfield detector down <比赛 ID>` |
 
-检测服务和评分服务的行为见[检测指南](docs/detection.md)，部署见[检测 Docker 部署](deploy/detector/README.md)。`.env.example` 里没有 `#` 的行是必须确认的项，带 `#` 的是缺省值；数据放在哪里见[部署与配置](docs/deployment.md#数据放在哪里)。
+检测服务和评分服务的行为见[检测指南](docs/concepts/detection.md)，部署见[检测 Docker 部署](deploy/detector/README.md)。`.env.example` 里没有 `#` 的行是必须确认的项，带 `#` 的是缺省值；数据放在哪里见[部署与配置](docs/guides/deploy.md#数据放在哪里)。
 
 ## 开发
 
@@ -59,8 +59,8 @@ make health
 
 ## 进一步阅读
 
-[部署与升级](docs/deployment.md) · [比赛运行](docs/competition.md) · [架构](docs/architecture.md) · [运维](docs/operations.md) · [检测服务](docs/detection.md) · [三机部署](docs/guide/three-server-deployment.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
+[部署与升级](docs/guides/deploy.md) · [比赛运行](docs/concepts/competition-model.md) · [架构](docs/concepts/architecture.md) · [运维](docs/guides/run-a-competition.md) · [检测服务](docs/concepts/detection.md) · [三机部署](docs/get-started/distributed.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
 
 仓库以 `apps/match/`、`services/match/` 分隔比赛前端与后端，详细布局见架构指南。文档以所在分支为准；未来能力、历史资料和[许可状态](CONTRIBUTING.md#许可与来源)分别说明，不等同当前实现。
 
-赛题发布顺序、前置题 AND 解锁与赛中统一开放/关闭见[赛题发布与解锁](docs/competition.md#赛题发布与解锁)。
+赛题发布顺序、前置题 AND 解锁与赛中统一开放/关闭见[赛题发布与解锁](docs/guides/run-a-competition.md#赛题发布与解锁)。

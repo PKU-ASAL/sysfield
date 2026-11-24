@@ -45,4 +45,4 @@ relative to the bundle root, and the steps run on create and after every reset.
 The exact blocks, and how to test the result (apply, verify the collector
 service or ETW session with a root check, reset and verify again, confirm
 `/v1/topologies/{name}/nodes` has no `observation_source`), are in
-[`docs/scenarios.md`](../../../../docs/scenarios.md) under "Guest 采集器安装".
+[`docs/guides/scenarios.md`](../../../../docs/guides/scenarios.md) under "Guest 采集器安装".

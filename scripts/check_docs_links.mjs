@@ -107,6 +107,28 @@ export function checkMarkdownLinks(files) {
   return issues;
 }
 
+/** Every page under docs/ and tests/ (except incident records and the template) states its title and a short description. */
+export function checkFrontMatter(files) {
+  const issues = [];
+  for (const file of files) {
+    const normalized = file.split(path.sep).join("/");
+    if (!/(?:^|\/)(?:docs|tests)\//.test(normalized)) continue;
+    if (/(?:^|\/)docs\/project\/incidents\//.test(normalized)) continue;
+    if (/(?:^|\/)tests\/(?:e2e\/(?:AGENTS|support)|python|fixtures)/.test(normalized)) continue;
+    const match = fs
+      .readFileSync(file, "utf8")
+      .match(/^---\n([\s\S]*?)\n---\n/);
+    const field = (name) =>
+      match?.[1].match(new RegExp(`^${name}:\\s*(.+)$`, "m"))?.[1].trim();
+    if (!field("title")) issues.push(`${file}: front matter needs a title`);
+    const description = field("description");
+    if (!description) issues.push(`${file}: front matter needs a description`);
+    else if ([...description].length > 80)
+      issues.push(`${file}: description longer than 80 characters`);
+  }
+  return issues;
+}
+
 export function checkRepositoryDocs() {
   const files = [
     "README.md",
@@ -115,13 +137,13 @@ export function checkRepositoryDocs() {
     ...[
       "docs",
       "deploy",
-      "tests/e2e",
+      "tests",
       "integrations",
       "apps",
       ".gitea",
     ].flatMap(walk),
   ];
-  const issues = checkMarkdownLinks(files);
+  const issues = [...checkMarkdownLinks(files), ...checkFrontMatter(files)];
   for (const issue of issues) console.log(issue);
   console.log(
     `${files.length} Markdown files checked; ${issues.length} broken local links or headings`,

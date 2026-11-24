@@ -130,7 +130,7 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 }
 
 // CommitReady writes the terminal ready outcome. Terminal outcomes are
-// written once and never changed (docs/architecture.md 第二节 D1): the
+// written once and never changed (docs/concepts/architecture.md 第二节 D1): the
 // "outcome IS NULL" guard is a second line of defense alongside the version
 // CAS, so even a caller that (incorrectly) reused a stale version number
 // cannot flip an already-ready or already-failed assignment.

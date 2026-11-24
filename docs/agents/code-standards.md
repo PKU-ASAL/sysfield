@@ -1,3 +1,8 @@
+---
+title: 代码标准
+description: 变更范围、红测试、Go/Python/TypeScript 规则、提交与 PR。
+---
+
 # Code standards
 
 These standards apply to every change in this repository. The human entry
@@ -94,12 +99,12 @@ For a behavior change, state:
 ## Documentation
 
 - One authoritative guide per topic. Link to it instead of copying.
-- Describe the current branch, not a proposal. Planned work belongs in
-  [ROADMAP](../ROADMAP.md); active work in [ongoing](../ongoing/README.md).
+- Describe the current branch, not a proposal. Planned and in-progress
+  work both belong in the [roadmap](../project/roadmap.md).
 - Describe a PR's semantic change per affected subsystem; see the
   [agent docs](README.md) for the checklist.
 - Update links and anchors; run `pnpm check:docs`.
-- A production incident gets a record in [incidents](../incidents/README.md)
+- A production incident gets a record in [incidents](../project/incidents/README.md)
   and a reproducible regression; a recurring class gets a
   [lesson](lessons.md).
 

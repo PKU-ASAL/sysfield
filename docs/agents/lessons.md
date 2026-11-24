@@ -1,3 +1,8 @@
+---
+title: 经验
+description: 已合并缺陷沉淀出的可检查规则。
+---
+
 # Lessons from merged work
 
 Each entry is a rule extracted from a real bug, incident or review that was
@@ -12,7 +17,7 @@ responses and omit the field for other identities. Test raw JSON presence as
 well as value: decoding a missing field into a Go bool silently produces false.
 Browser fixtures must reflect the serialized API, not just the database state.
 Evidence: `TestCampaignTeamActivationStateVisibility`,
-[team activation incident](../incidents/2026-11-21-team-activation-selection.md).
+[team activation incident](../project/incidents/2026-11-21-team-activation-selection.md).
 
 ## Classification and retry
 
@@ -23,7 +28,7 @@ the apply `pending`, retry the same key and payload, and diagnose
 `waiting_for_worker`. Only an idempotency key bound to a different request is a
 payload conflict.
 Evidence: `ErrApplyAdmissionRefused`, `e2e-worker-admission`,
-[2026-11-19 incident](../incidents/2026-11-19-worker-admission-refused.md).
+[2026-11-19 incident](../project/incidents/2026-11-19-worker-admission-refused.md).
 
 **One HTTP status is not one meaning.**
 Parse the bounded error body or a structured class before choosing a behavior.
@@ -35,7 +40,7 @@ Evidence: `services/match/internal/adapter/sysbox/apply_operations.go`.
 Expired lease, lost response and a missing record do not prove that nothing
 ran. Only a trusted observation, a signed stop receipt or authoritative catalog
 absence may settle the outcome.
-Evidence: [boundaries](../boundaries.md#释放证据).
+Evidence: [boundaries](../concepts/boundaries.md#释放证据).
 
 ## Execution closure and release
 
@@ -44,7 +49,7 @@ A returned failed Apply or Destroy with stopped children closes the Run and
 produces a host stop receipt, even if its actions remain uncertain. Otherwise
 the execution grant stays open and the next cleanup gets a 409 forever.
 Evidence: `FinishReturnedFailure`, `e2e-failure-recovery`,
-[2026-11-16 incident](../incidents/2026-11-16-reset-stuck.md).
+[2026-11-16 incident](../project/incidents/2026-11-16-reset-stuck.md).
 
 **Archive may abandon only a never-admitted apply, and only on catalog absence.**
 A pending apply that a worker never admitted has no Run to observe. Archive
@@ -73,7 +78,7 @@ An existing topology needs a confirmed destroy Run, the matching cleanup
 receipt and empty inventory. A missing topology needs a trusted Sysbox `gone`
 answer (no workspace, state, in-flight Run or placement). Do not mix them, and
 never infer release from a standalone 404.
-Evidence: [boundaries](../boundaries.md#释放证据), `e2e-multihost-failures`.
+Evidence: [boundaries](../concepts/boundaries.md#释放证据), `e2e-multihost-failures`.
 
 **Retry the intent, not the failed row.**
 A failed release keeps its run reference and topology; the next attempt is a
@@ -87,19 +92,19 @@ Evidence: `RetryFailedRelease`, `e2e-failure-recovery`.
 Namespaces and policy records are reused; identify them by namespace lifetime
 and fail closed when legacy evidence lacks it. A topology UID or inode alone
 cannot prove ownership.
-Evidence: Sysbox policy lifetime tests, [2026-11-16 incident](../incidents/2026-11-16-reset-stuck.md).
+Evidence: Sysbox policy lifetime tests, [2026-11-16 incident](../project/incidents/2026-11-16-reset-stuck.md).
 
 **Placement is decided once.**
 Record the worker before the first Apply and send every later operation there.
 A capacity refusal means wait or free space on that worker; it never means
 re-place, and an unrecorded topology with several workers is an error.
-Evidence: [distributed-runtime](../distributed-runtime.md), `e2e-worker-admission`.
+Evidence: [distributed-runtime](../concepts/workers-and-placement.md), `e2e-worker-admission`.
 
 **Switch does not mean the old environment vanished.**
 The switch transaction revokes the old lease and invalidates its package
 immediately; data-plane deletion may lag. Count the old topology as live until
 release is proven, and never reuse an address before peer deregistration.
-Evidence: [architecture](../architecture.md), `e2e-multihost-lifecycle`.
+Evidence: [architecture](../concepts/architecture.md), `e2e-multihost-lifecycle`.
 
 ## Observation
 
@@ -107,13 +112,13 @@ Evidence: [architecture](../architecture.md), `e2e-multihost-lifecycle`.
 Read committed manifests, bind continuation to the manifest prefix and exact
 offset, and treat missing or truncated evidence as an error. `complete` covers
 the whole snapshot, not one chunk.
-Evidence: [observation](../observation.md), `e2e-observation-export`.
+Evidence: [observation](../concepts/observation.md), `e2e-observation-export`.
 
 **Every export chunk is reauthorized.**
 Read/export belongs to the current adversarial blue seat or offensive Match
 observer, against the exact assignment generation. Old credentials and old
 generations do not inherit access.
-Evidence: [observation](../observation.md), `e2e-multihost-lifecycle`.
+Evidence: [observation](../concepts/observation.md), `e2e-multihost-lifecycle`.
 
 **Generation is part of telemetry identity.**
 After a reset, the new generation has a new topology and flag set; export and
@@ -154,7 +159,7 @@ Evidence: `test_progress.py`, `e2e-multihost-deploy`.
 **Real suites are serial and owned-resource only.**
 Never run two real data planes at once; never clean an unidentified instance.
 Skipped or interrupted checks are not passes.
-Evidence: [testing](../testing.md), [E2E map](../../tests/e2e/README.md).
+Evidence: [testing](../../tests/README.md), [E2E map](../../tests/e2e/README.md).
 
 **A test that passes immediately proves nothing.**
 Write the failing test, watch it fail for the reported reason, then fix. A bug
@@ -223,7 +228,7 @@ a daemon before the image foreground process, causing PID1 to exit with
 image primary PID (PID 1) and signal it; fail if the primary never appears
 or signalling never succeeds. A prior PID-file check does not make a
 start-capable reload command a signal-only operation.
-Evidence: [scenario startup](../scenarios.md#docker-主进程与初始化并发),
-[Office incident](../incidents/2026-11-20-office-apache-startup.md),
+Evidence: [scenario startup](../guides/scenarios.md#docker-主进程与初始化并发),
+[Office incident](../project/incidents/2026-11-20-office-apache-startup.md),
 `test_blog_reload_waits_for_the_container_main_apache`,
 `test_blog_reload_fails_if_primary_never_starts`.

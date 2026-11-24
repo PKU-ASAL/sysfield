@@ -1,5 +1,5 @@
 // Package auditheaders is how a process that knows who a request belongs to tells the outermost reverse proxy,
-// which alone knows the real client address and writes the single audit line (docs/deployment.md, "Web 访问审计").
+// which alone knows the real client address and writes the single audit line (docs/guides/deploy.md, "Web 访问审计").
 // The caller is handed over as response headers: the kind of caller, its campaign, team and subject, and the
 // matched route *template*. They never carry path values, query strings, bodies, tokens or flags. The proxy hides
 // them from the browser. The API and the gateway both serve /v1 routes behind the same proxy, so both use this.

@@ -37,7 +37,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation diagnostics are unavailable"
               description: "Cannot infer an empty journal. Check resource-exporter, PostgreSQL and schema readiness."
-              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md"
   - name: missing scrape job
     interval: 1m
     input_series: []
@@ -51,7 +51,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation diagnostics are unavailable"
               description: "Cannot infer an empty journal. Check resource-exporter, PostgreSQL and schema readiness."
-              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md"
   - name: retained blocked ownership and long running operation
     interval: 1m
     input_series:
@@ -72,7 +72,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation retains ownership after failure"
               description: "Inspect the durable journal and provider evidence before resetting or retrying. Never delete journal rows to clear this alert."
-              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md"
       - eval_time: 10m
         alertname: sysfieldRuntimeOperationStalled
         exp_alerts:
@@ -83,7 +83,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation ownership has remained unresolved"
               description: "An operation is older than 15 minutes for 10 minutes. Check controller progress, provider connectivity and the operation deadline. Tune this threshold to the scenario readiness budget."
-              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md"
 
   - name: new sensor loss tetragon_notify_overflowed_events_total
     interval: 1m
@@ -102,7 +102,7 @@ tests:
           summary: Tetragon subscriber events were dropped
           description: A listener queue overflowed in the last five minutes. Kernel lost=0 does not prove complete delivery. Check consumer backpressure and compare
             a fresh controlled marker at the sensor and archive.
-          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
     - eval_time: 10m
       alertname: sysfieldSensorSubscriberEventsLost
       exp_alerts: []
@@ -122,7 +122,7 @@ tests:
         exp_annotations:
           summary: Tetragon kernel perf events were dropped
           description: The perf buffer reported new loss in the last five minutes. Check host event bursts and sensor consumption; archived observations may be incomplete.
-          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
     - eval_time: 10m
       alertname: sysfieldSensorKernelEventsLost
       exp_alerts: []
@@ -143,7 +143,7 @@ tests:
           summary: Tetragon ring reader queue events were dropped
           description: The ring-reader-to-handler queue reported new loss in the last five minutes. Inspect sensor processing pressure separately from subscriber and
             kernel loss.
-          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
     - eval_time: 10m
       alertname: sysfieldSensorRingQueueEventsLost
       exp_alerts: []
@@ -218,7 +218,7 @@ tests:
             exp_annotations:
               summary: Expected observation capture is unavailable
               description: Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit.
-              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md"
   - name: observation profile absent does not page capture
     interval: 1m
     input_series:
@@ -249,7 +249,7 @@ tests:
             exp_annotations:
               summary: Expected observation capture is unavailable
               description: Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit.
-              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
       - eval_time: 3m
         alertname: sysfieldObservationReplayUnavailable
         exp_alerts:
@@ -257,7 +257,7 @@ tests:
             exp_annotations:
               summary: Expected observation replay diagnostics are unavailable
               description: Check consumer process, committed manifests and cursor storage; retained gauges are unknown, not an empty backlog.
-              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
   - name: advancing replay does not erase continuous backlog age
     interval: 1m
     input_series:
@@ -277,7 +277,7 @@ tests:
             exp_annotations:
               summary: Observation replay backlog persists
               description: Committed observations remain continuously pending for Loki for more than five minutes; progress alone does not clear this alert. Check Loki availability, rate limits and the consumer cursor volume; do not delete checkpoints.
-              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
   - name: idle previous commit delay is not current lag
     interval: 1m
     input_series:
@@ -307,7 +307,7 @@ tests:
           summary: Observation JSONL archive is near its retention budget
           description: Expand storage or migrate evidence through the retention procedure.
             Capture will stop at the quota; no automatic evidence deletion occurs.
-          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
     - eval_time: 6m
       alertname: sysfieldObservationArchiveNearQuota
       exp_alerts: []
@@ -330,7 +330,7 @@ tests:
           description: The sensor is still running but committed observations are more
             than 30 seconds behind their event timestamps. Check source pressure, disk
             latency and loss counters.
-          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
     - eval_time: 8m
       alertname: sysfieldObservationCommitLagHigh
       exp_alerts: []
@@ -356,7 +356,7 @@ tests:
             more than five minutes; progress alone does not clear this alert. Check
             Loki availability, rate limits and the consumer cursor volume; do not delete
             checkpoints.
-          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
     - eval_time: 16m
       alertname: sysfieldObservationReplayBacklog
       exp_alerts: []
@@ -378,7 +378,7 @@ tests:
           summary: Observation expectation diagnostics are unavailable
           description: Cannot infer whether observation is intentionally disabled. Restore
             resource-exporter configuration diagnostics.
-          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md
     - eval_time: 6m
       alertname: sysfieldObservationExpectationUnavailable
       exp_alerts: []
@@ -439,7 +439,7 @@ tests:
             exp_annotations:
               summary: "A worker's service probe (Blackbox) cannot be scraped"
               description: "The SLA series of the environments on this worker have no data, which is not the same as the services being down. Check the worker's blackbox container and its management address."
-              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md"
       - eval_time: 12m
         alertname: sysfieldSLAWorkerUnprobed
         exp_alerts:
@@ -447,7 +447,7 @@ tests:
             exp_annotations:
               summary: "A worker is registered without a service probe"
               description: "Its environments are not probed at all. Enable the observe services on the worker or re-run worker init and worker add after upgrading it."
-              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md"
       - eval_time: 6m
         alertname: sysfieldSLAWorkerUnreadable
         exp_alerts:
@@ -455,4 +455,4 @@ tests:
             exp_annotations:
               summary: "The SLA collector could not list a worker's environments"
               description: "That worker's targets are missing from the probe list for now. Its Sysbox does not answer the control plane."
-              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/guides/run-a-competition.md"

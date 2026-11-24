@@ -3,7 +3,7 @@
 Historical pre-bundle scenario fixture. The Python edge-gateway and records-API
 tests load its service scripts; it is not a current `campaigns/scenarios` template
 or a supported deployment recipe. Current authoring rules are in
-[the scenario guide](../../../../docs/scenarios.md).
+[the scenario guide](../../../../docs/guides/scenarios.md).
 
 `campaign-L3-easy` is a five-node Docker-only pilot Scenario for a small realistic competition room.
 

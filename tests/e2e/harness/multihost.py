@@ -3,7 +3,7 @@
 The control plane runs the base stack without the ``access`` and ``observe``
 tiers, so it runs no Sysbox of its own; every worker guest runs the worker
 stack with a complete Sysbox. Setup follows the documented operator procedure
-(docs/distributed-runtime.md) through the same CLI.
+(docs/concepts/workers-and-placement.md) through the same CLI.
 """
 from __future__ import annotations
 

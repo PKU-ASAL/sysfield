@@ -12,7 +12,7 @@ import worker_registry as registry
 
 RESTART_HINT = ('A changed registry takes effect when `api` and `gateway` are recreated. Do that when no environment is '
                 'being created and nobody is submitting: `docker compose --dry-run up -d --no-deps api gateway` first, '
-                'then the same without --dry-run (see docs/operations.md). Nothing was restarted.')
+                'then the same without --dry-run (see docs/guides/workers.md). Nothing was restarted.')
 REVISION_HINT = 'A new worker has no published scenario revisions yet: re-run `./sysfield scenario import` so every worker holds the same ones.'
 
 
@@ -28,7 +28,7 @@ def run_init(args, out=print) -> None:
         raise ValueError('observation needs --obs-volume-id and --control-url (the control plane gateway address)')
     worker_join.init(args.name, env_path=args.env_out, join_path=args.join_out, out=out, **env)
     out('next on this host: ./sysfield sysbox prepare --env-file ' + str(args.env_out) +
-        ', then bring up sysbox-postgres and sysbox-api, ./sysfield sysbox enroll, then the rest (docs/distributed-runtime.md)')
+        ', then bring up sysbox-postgres and sysbox-api, ./sysfield sysbox enroll, then the rest (docs/concepts/workers-and-placement.md)')
 
 
 DATABASE_MARKER = 'workers.backend'

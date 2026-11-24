@@ -1,6 +1,11 @@
+---
+title: E2E 测试地图
+description: 真实套件清单、Makefile 入口与前置条件。
+---
+
 # E2E 测试地图
 
-本页是真实数据面套件的唯一清单：每个套件验证什么、需要什么条件、从哪个命令进入。验证分层与安全约束见[测试与验收](../../docs/testing.md)；生产事故与回归对照见[事故记录](../../docs/incidents/README.md)。
+本页是真实数据面套件的唯一清单：每个套件验证什么、需要什么条件、从哪个命令进入。验证分层与安全约束见[测试与验收](../../tests/README.md)；生产事故与回归对照见[事故记录](../../docs/project/incidents/README.md)。
 
 ## 选择套件
 
@@ -76,7 +81,7 @@
 
 `make e2e-multihost-failover` 是不用 dsh、不用模型的快速版（设计同上，但只测平台功能）：控制面以空车队启动（`SYSFIELD_WORKER_REGISTRY=database`），两台 worker 都用 `worker init`、`worker up`、`worker add` 加入（不再用 `worker import`）；用平台自己的参考解题器，三队放在两台 worker 上，运行中加入第三台并让下一个环境落在它上面；管理员重置到指定 worker（`require`）；一台 worker 的整套服务停掉后，依赖它的重置保持等待、不推进；管理员确认残留后重置在别的 worker 上完成，新 flag 可用、旧 flag 被拒；worker 恢复后由它自己的证据解决残留，旧代不留任何东西；仍持有环境的 worker 不能退役，归档后可以退役且名字不可复用。加入检测和评分：`detector up` 与 `detector publish`，核对授权矩阵、每个已放置的环境被检测服务读取且无错误、重置到另一台 worker 后新一代被读取而旧代保留、一台 worker 失联期间检测服务与两个榜单仍可读而其他环境的数据源不受影响、worker 恢复后重新读取、评分服务发布后 B 榜已应用且各队总分等于奖励净分之和、A 榜分数全程不下降。参考解题器只拿 flag，告警数量不可控，所以不断言“每一代都有告警”；告警与扣分的逐项核对仍在下面的完整流程里（审计也在那里）。需要同一份三台 worker 的 lab 配置，容量默认每台 2 个。**尚未在真实栈上运行。**
 
-`make e2e-multihost-elastic` 是弹性扩容的全流程（设计见 [docs/ongoing/e2e-elastic-competition.md](../../docs/ongoing/e2e-elastic-competition.md)），集成测试所有最新功能：
+`make e2e-multihost-elastic` 是弹性扩容的全流程（设计见 [elastic.md](elastic.md)），集成测试所有最新功能：
 - **车队**：控制面以空车队启动（`SYSFIELD_WORKER_REGISTRY=database`），三台 worker 都用 `worker init`、`worker up`、`worker add` 加入；lab 配置有三台 worker（每台 4 vCPU / 4 GiB），其中一台标为 `deferred`（样例 `tests/e2e/env/worker-lab-elastic.example.json`，需要第三个 tap），开局只启动两台。
 - **按剩余容量分配**：`capacity` 为 0，不按个数限流；固定使用含容量接口的 Sysbox（`SYSBOX_IMAGE` 要用 `sysbox:dev-1f9861d2` 或更新）。赛题顺序把最重的 `L2-legacy-portal`（3000 mCPU）放在最前（`tests/e2e/fixtures/campaign-multihost-elastic.yaml`）：4000 mCPU 的 worker 放一个后只剩 1000，两台只放得下两队的第一个环境，第三队因为没有 worker 有足够余量而保持 `waiting_for_worker` 且没有任何放置记录（不是被 Sysbox 拒绝），断言直接读两台 worker 的 Sysbox 容量读数。第三台 worker 加入后（不重启 api 与 gateway）该队被放到它上面。
 - **SLA**：每台 worker 的 Blackbox 都在跑，`probe_success` 按 `worker` 标签覆盖三台，没有 `unprobed` 或 `worker_error`；停掉一台 worker 的 Blackbox 后，Prometheus 抓不到它（`up==0`），该 worker 的序列是缺数据而不是一串 0，另外两台不受影响，`sysfieldSLAProbeHostUnreachable` 只对这台 worker 触发，恢复后序列回来。
@@ -92,7 +97,7 @@
 三队同时开始解题（线程并发），任一队失败时立刻把平台数据库、两台 worker 各自的拓扑状态和
 带时间戳的容器日志写入 `diagnostics/live-team-<队伍>/`，因为随后的清理会归档并销毁拓扑。
 部署和检测套件的控制面按每台 worker 2 个环境设置放置容量（`E2E_WORKER_CAPACITY` 可覆盖，0 表示只由 worker 自己准入；`e2e-worker-admission` 不设置），
-原因见 [日常运维：为什么会堵](../../docs/operations.md#为什么会堵以及预防)。
+原因见 [日常运维：为什么会堵](../../docs/runbooks/resource-shortage.md#为什么会堵以及预防)。
 还核对已部署的每个代次在检测服务里不是 `pending` 且无错误，归档后的状态写入证据但不作为通过条件。
 证据写入本次 stack 的 detection 和 dsh 目录，跳过不计通过。运行期间每 15 秒把宿主的内存、swap、负载和压力停顿（PSI）追加到 `host-pressure.log`：
 真实栈在随机步骤超时，多半是宿主停滞，没有这份记录就无法与产品故障区分。归档的事件按代次逐个导出并落盘，不再同时持有十二个代次的全部事件。
@@ -104,7 +109,7 @@
 该套件必须使用 `worker-lab-deploy.json`（预载 struts2 与 python 镜像）：worker 没有外网，
 缺镜像时 L2 题会以 `docker pull ... connection refused` 失败并耗尽重建次数。
 
-前置条件相同：已验证的 `SYSBOX_IMAGE`、`E2E_OBSERVATION_SOURCE_IMAGE`、描述两台 worker 的 `E2E_WORKER_LAB`；KVM 与运维预先准备的管理桥/TAP；不需要 root。详见[多宿主运行](../../docs/distributed-runtime.md)。
+前置条件相同：已验证的 `SYSBOX_IMAGE`、`E2E_OBSERVATION_SOURCE_IMAGE`、描述两台 worker 的 `E2E_WORKER_LAB`；KVM 与运维预先准备的管理桥/TAP；不需要 root。详见[多宿主运行](../../docs/concepts/workers-and-placement.md)。
 
 | 命令 | 文件 | 场景 |
 | --- | --- | --- |
@@ -133,7 +138,7 @@
 | `make e2e-vm` | `test_vm.py` | Firecracker VM 后端，显式 VM 配置 |
 | `make e2e-live` | `test_live.py` | 预先配置的真实端点，只使用 `E2E_TOKEN_FILE`，不创建或清理资源 |
 
-Sysbox 仓的同批事故复现是 `make test-incident-e2e`；本机回收/围栏验收在可丢弃宿主上运行，结果记录在[变更记录](../../docs/CHANGELOG.md)。
+Sysbox 仓的同批事故复现是 `make test-incident-e2e`；本机回收/围栏验收在可丢弃宿主上运行，结果记录在[变更记录](../../docs/project/changelog.md)。
 
 ## 目录职责
 
@@ -157,5 +162,5 @@ tests/e2e/
 1. 按上表选择环境；文件名表达主题，不按日期或事故命名。
 2. 只操作本套件创建并带标签的资源；不继承生产状态，不按全局前缀清理。
 3. 在 Makefile 加 target，在本页加一行；真实数据面套件串行运行。
-4. 如果它来自真实事故，在[事故记录](../../docs/incidents/README.md)加一条并互链。
+4. 如果它来自真实事故，在[事故记录](../../docs/project/incidents/README.md)加一条并互链。
 5. 断言控制面状态（apply 状态、诊断、generation、错误码），不要只断言 HTTP 状态码；区分“等待/重试”和“失败”。

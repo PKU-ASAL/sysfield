@@ -79,7 +79,7 @@ func TestCoreImportsOnlyTheStandardLibrary(t *testing.T) {
 }
 
 // TestAppImportsOnlyCoreAndTheStandardLibrary guards the app layer's one-line
-// judgment from docs/architecture.md 第五节: app 知道「要做什么」，不知道
+// judgment from docs/concepts/architecture.md 第五节: app 知道「要做什么」，不知道
 // 「怎么发出去」——it may depend on the core kernel's decisions and the
 // standard library, but never on a concrete adapter, DB driver, HTTP
 // library, or queue. Those belong in internal/adapter, wired in behind the
@@ -177,7 +177,7 @@ func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestCoreAndAppDoNotImportAdapter guards docs/architecture.md 第五节's
+// TestCoreAndAppDoNotImportAdapter guards docs/concepts/architecture.md 第五节's
 // dependency direction: adapter knows protocol details and depends inward on
 // app and core, never the other way around. internal/core and internal/app
 // each have their own "imports only X" test above; this one is the

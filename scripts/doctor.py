@@ -95,7 +95,7 @@ def check_workers(registry: dict, probe=worker_registry.probe) -> list[Result]:
         results.append(fail(f'worker {name}', '; '.join(problems)) if problems else ok(f'worker {name}', 'answers as itself'))
         extra = []
         if not entry.get('capacity'):
-            extra.append('no capacity set (admission is left to the worker; see docs/operations.md)')
+            extra.append('no capacity set (admission is left to the worker; see docs/guides/workers.md)')
         if entry.get('cordoned'):
             extra.append('cordoned: receives no new environments')
         if extra:

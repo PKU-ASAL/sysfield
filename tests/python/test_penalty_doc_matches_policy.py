@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC = (ROOT / "docs/blue-team-penalty-contract.md").read_text()
+DOC = (ROOT / "docs/reference/blue-team-penalty-contract.md").read_text()
 POLICY = json.loads((ROOT / "scripts/blue_team/alert-scoring-policy.v2.json").read_text())
 
 

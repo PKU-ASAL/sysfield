@@ -95,7 +95,7 @@ type ApplyRuntime interface {
 	ObserveApply(context.Context, string, string, string) (OperationObservation, error)
 }
 
-// Runtime error classes are the behavior contract. See docs/boundaries.md.
+// Runtime error classes are the behavior contract. See docs/concepts/boundaries.md.
 const (
 	ErrorClassRetryable     = "retryable"
 	ErrorClassTerminal      = "terminal"
