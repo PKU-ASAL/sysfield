@@ -355,8 +355,8 @@ services:
       - loki-data:/loki
     restart: unless-stopped
 
-  # SLA：按 topology 反查其场景的 sla.yaml（经 sysfield API）+ 查 sysbox
-  # 解析节点地址，暴露 http_sd 供 Prometheus 发现。sla.yaml 不再硬编码挂载，
+  # SLA：按 topology 反查其场景的 sla.yaml，并经控制面 API 读各 worker 上环境的节点地址，
+  # 暴露带 worker 标签的 http_sd 供 Prometheus 发现。sla.yaml 不再硬编码挂载，
   # 而是随场景发布存进 sysfield，由 GET /v1/scenarios?short= 反查。
   sla-collector:
     image: ${SYSFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-sysfield}-sla-collector}
@@ -368,12 +368,9 @@ services:
     volumes:
       - sysfield-service-tokens:/run/service-tokens:ro
     environment:
-      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
-      SYSBOX_URL: ${SYSFIELD_SYSBOX_URL:-http://host.docker.internal:39876}
+      # 不再持有 Sysbox 地址或令牌：环境与节点地址由控制面 API 的 /v1/sla-targets 按 worker 汇总。
       SYSFIELD_URL: http://api:39880
       SYSFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
-    extra_hosts:
-      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     depends_on:
       - api
     restart: unless-stopped

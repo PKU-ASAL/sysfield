@@ -14,11 +14,13 @@ import (
 	"flag"
 	"fmt"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/serviceidentity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/slatargets"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"log"
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -68,23 +70,6 @@ type process struct {
 	Args   string `yaml:"args"`
 }
 
-// sysbox API shapes (only the fields we need).
-type topologyList struct {
-	Topologies []struct {
-		Name string `json:"name"`
-	} `json:"topologies"`
-}
-
-type topologyStatus struct {
-	Name   string `json:"name"`
-	Status struct {
-		Nodes []struct {
-			Name    string `json:"name"`
-			Address string `json:"address"`
-		} `json:"nodes"`
-	} `json:"status"`
-}
-
 // sdTarget is one entry of Prometheus' http_sd contract: the Blackbox target
 // (host:port) plus the labels the scraped metric should carry.
 type sdTarget struct {
@@ -94,7 +79,6 @@ type sdTarget struct {
 
 func main() {
 	configenv.MustUseCurrent()
-	sysboxURL := flag.String("sysbox-url", envOr("SYSBOX_URL", "http://127.0.0.1:39876"), "sysbox API base URL")
 	sysfieldURL := flag.String("sysfield-url", envOr("SYSFIELD_URL", "http://127.0.0.1:39880"), "sysfield API base URL")
 	listen := flag.String("listen", ":39890", "http_sd listen address")
 	flag.Parse()
@@ -103,23 +87,31 @@ func main() {
 	// 永远解析到同一份声明，所以缓存永久有效，无需失效。多队打同一题时避免对
 	// 同一个 short 每 30s 重复反查 sysfield。
 	var slaCache sync.Map
+	state := &workerErrors{}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sd", func(w http.ResponseWriter, r *http.Request) {
-		targets, err := collect(r.Context(), *sysfieldURL, *sysboxURL, &slaCache)
+		workers, err := fetchTargets(r.Context(), *sysfieldURL)
 		if err != nil {
 			log.Printf("collect targets: %v", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		state.record(workers)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(targets)
+		_ = json.NewEncoder(w).Encode(collect(workers, func(short string) (slaConfig, bool) { return loadSLA(*sysfieldURL, short, &slaCache) }))
+	})
+	// /metrics tells Prometheus which workers could not be asked, so a missing target is not mistaken for a
+	// healthy worker with nothing to probe.
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		_, _ = w.Write([]byte(state.render()))
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	log.Printf("sla-collector: serving http_sd on %s (sysbox=%s, sysfield=%s)", *listen, *sysboxURL, *sysfieldURL)
+	log.Printf("sla-collector: serving http_sd on %s (sysfield=%s)", *listen, *sysfieldURL)
 	srv := &http.Server{Addr: *listen, Handler: mux}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -208,98 +200,106 @@ func loadSLA(sysfieldURL, short string, cache *sync.Map) (slaConfig, bool) {
 	return cfg, true
 }
 
-// collect resolves every cf- topology's declared services to a target list.
-// Each topology resolves its own scenario's sla.yaml, so two topologies of
-// different scenarios probe different services. A service whose node name is
-// absent from a topology is skipped for that topology (not every scenario
-// declares the same node set).
-func collect(ctx context.Context, sysfieldURL, sysboxURL string, cache *sync.Map) ([]sdTarget, error) {
-	names, err := fetchTopologies(sysboxURL)
-	if err != nil {
-		return nil, err
-	}
-	var targets []sdTarget
-	for _, topo := range names {
-		short := topologyShort(topo)
-		if short == "" {
-			continue
-		}
-		cfg, ok := loadSLA(sysfieldURL, short, cache)
-		if !ok {
-			continue
-		}
-		nodes, err := fetchNodes(sysboxURL, topo)
-		if err != nil {
-			log.Printf("fetch nodes for %s: %v", topo, err)
-			continue
-		}
-		for _, svc := range cfg.External {
-			addr, ok := nodes[svc.Node]
+// collect resolves every worker's cf- topologies' declared services to a target list. Each topology resolves its
+// own scenario's sla.yaml, so two topologies of different scenarios probe different services. A service whose node
+// name is absent from a topology is skipped for that topology (not every scenario declares the same node set).
+// Every target carries the worker that holds the environment. A worker that could not be asked contributes
+// whatever it did answer and nothing more; it never makes another worker's targets disappear.
+func collect(workers []slatargets.Worker, load func(short string) (slaConfig, bool)) []sdTarget {
+	targets := []sdTarget{}
+	for _, worker := range workers {
+		for _, topo := range worker.Topologies {
+			short := topologyShort(topo.Name)
+			if short == "" {
+				continue
+			}
+			cfg, ok := load(short)
 			if !ok {
 				continue
 			}
-			targets = append(targets, sdTarget{
-				Targets: []string{fmt.Sprintf("%s:%d", addr, svc.Probe.Port)},
-				Labels: map[string]string{
-					"service":  svc.Service,
-					"topology": topo,
-					"node":     svc.Node,
-				},
-			})
+			for _, svc := range cfg.External {
+				addr, ok := topo.Nodes[svc.Node]
+				if !ok {
+					continue
+				}
+				targets = append(targets, sdTarget{
+					Targets: []string{fmt.Sprintf("%s:%d", addr, svc.Probe.Port)},
+					Labels: map[string]string{
+						"service":  svc.Service,
+						"topology": topo.Name,
+						"node":     svc.Node,
+						"worker":   worker.Worker,
+					},
+				})
+			}
 		}
 	}
-	return targets, nil
+	return targets
 }
 
-// fetchTopologies returns the names of every cf- prefixed topology.
-func fetchTopologies(sysboxURL string) ([]string, error) {
-	var list topologyList
-	if err := getJSON(sysboxURL+"/v1/topologies", &list); err != nil {
-		return nil, err
+// workerErrors remembers, from the last round, which workers the control plane could not fully ask.
+type workerErrors struct {
+	mu      sync.Mutex
+	workers map[string]bool
+}
+
+func (e *workerErrors) record(workers []slatargets.Worker) {
+	next := make(map[string]bool, len(workers))
+	for _, w := range workers {
+		next[w.Worker] = w.Error != ""
 	}
-	names := make([]string, 0, len(list.Topologies))
-	for _, t := range list.Topologies {
-		if strings.HasPrefix(t.Name, "cf-") {
-			names = append(names, t.Name)
+	e.mu.Lock()
+	e.workers = next
+	e.mu.Unlock()
+}
+
+func (e *workerErrors) render() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	names := make([]string, 0, len(e.workers))
+	for name := range e.workers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteString("# HELP sla_collector_worker_error 1 when the worker's environments could not be listed completely in the last round.\n")
+	b.WriteString("# TYPE sla_collector_worker_error gauge\n")
+	for _, name := range names {
+		v := 0
+		if e.workers[name] {
+			v = 1
 		}
+		fmt.Fprintf(&b, "sla_collector_worker_error{worker=%q} %d\n", name, v)
 	}
-	return names, nil
+	return b.String()
 }
 
-// fetchNodes returns node name → address for one topology.
-func fetchNodes(sysboxURL, topology string) (map[string]string, error) {
-	var st topologyStatus
-	if err := getJSON(sysboxURL+"/v1/topologies/"+topology, &st); err != nil {
-		return nil, err
-	}
-	nodes := make(map[string]string, len(st.Status.Nodes))
-	for _, n := range st.Status.Nodes {
-		if n.Address != "" {
-			nodes[n.Name] = n.Address
-		}
-	}
-	return nodes, nil
-}
-
-func getJSON(url string, out any) error {
-	// This helper is used only for Sysbox inventory, never sysfield requests.
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+// fetchTargets asks the control plane where every worker's environments answer. The collector holds no runtime
+// credential: it uses the same service identity it already uses to read scenarios.
+func fetchTargets(ctx context.Context, sysfieldURL string) ([]slatargets.Worker, error) {
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sysfieldURL+"/v1/sla-targets", nil)
 	if err != nil {
-		return fmt.Errorf("build Sysbox request: %w", err)
+		return nil, err
 	}
-	if token := os.Getenv("SYSBOX_API_TOKEN"); token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	token, err := serviceidentity.Read(os.Getenv("SYSFIELD_INTERNAL_TOKEN_FILE"))
+	if err != nil {
+		return nil, fmt.Errorf("read service identity: %w", err)
 	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("GET %s: %w", url, err)
+		return nil, fmt.Errorf("GET sla-targets: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("GET %s: status %d", url, resp.StatusCode)
+		return nil, fmt.Errorf("GET sla-targets: status %d", resp.StatusCode)
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	var body struct {
+		Workers []slatargets.Worker `json:"workers"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, fmt.Errorf("decode sla-targets: %w", err)
+	}
+	return body.Workers, nil
 }

@@ -16,6 +16,15 @@
 
 只涉及测试与 harness，不改产品行为。用平台自己的参考解题器，覆盖：运行中加入第三台 worker 并承接下一个环境、重置到指定 worker、worker 整套服务消失后重置保持等待、管理员确认残留后在别处完成、旧 flag 被拒新 flag 可用、worker 恢复后残留由它自己的证据解决、仍持有环境的 worker 不能退役、归档后退役且名字不可复用。参考解题器的读 flag 与提交辅助函数移到 `tests/e2e/support/lifecycle.py`。**已写好，尚未在真实栈运行**；未覆盖依赖关系（前置题目）的耦合题目。
 
+## 未发布：SLA 收集器按 worker 汇总（多机适配第 1 步）
+
+影响 `services/match`（控制面 API、`sla-collector`、compose、OpenAPI）。**不新增迁移。兼容：单机输出的目标不变，只多一个 `worker` 标签。**
+
+- 新增只读路由 `GET /v1/sla-targets`（需要内部 sampler 身份的新范围 `sla:targets:read`）：对每台 worker 独立询问它的 `cf-` 环境和节点地址；一台问不到只在它自己的条目里带 `error`，其余照常返回。
+- `sla-collector` 改为只调这个路由，不再持有 Sysbox 地址和令牌，compose 里相应环境变量和 `host.docker.internal` 一并去掉。每个 http_sd 目标带 `worker` 标签；新增 `/metrics`，输出 `sla_collector_worker_error{worker}`，区分“该 worker 问不到”和“该 worker 没有环境”。
+- 多机下收集器此前只查一个 `SYSBOX_URL`，所以多机的 SLA 目标是不全的；这一步让它认得每台 worker。**探测仍从控制面发起，多机下够不着各 worker 的环境网段**，要等下一步（Blackbox 放到 worker 上、迁移 044、Prometheus 按 worker 抓取）。进程存活（`process_alive`）本轮不做，仍没有业务消费者，记 TODO。
+- 验证：Fleet 隔离、路由授权（缺失/错误凭据 401，只有 `scenario:read` 或观测身份 403）、收集器的 worker 标签与单 worker 失败不影响其他，三处变异检查均被捕获。真实栈未验证。
+
 ## 未发布：`worker add` 经标准输入传 join 记录（修复）
 
 真实栈首次运行发现：数据库模式下 `./sysfield worker add` 把 join 文件（0600，属主是操作者）挂进容器，容器里的非 root 用户读不了，报 permission denied。单元测试用假执行器，看不出。

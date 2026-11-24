@@ -1912,6 +1912,30 @@ paths:
                 - $ref: '#/components/schemas/ScenarioByShortResult'
         '404':
           description: 带 short 但无匹配的赛题 revision
+  /v1/sla-targets:
+    get:
+      operationId: getSlaTargets
+      summary: 每台 worker 上的环境及节点地址（SLA 采集器用）
+      description: "SLA 采集器据此告诉 Prometheus 探测什么。对每台已登记 worker 独立询问其 Sysbox：返回它持有的\n
+        cf- 环境及各节点地址。某台 worker 问不到时只在它自己的条目里写 error，其余 worker 照常返回；\n
+        不会因一台失败而整体 5xx，采集器也不能把有 error 的条目当作“该 worker 没有环境”。\n
+        只读，不含赛题内容、队伍或比赛数据；需要内部 sampler 身份的 sla:targets:read 范围。"
+      parameters:
+      - name: prefix
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 拓扑名前缀，缺省 cf-
+      responses:
+        '200':
+          description: 各 worker 的环境与节点地址
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlaTargets'
+        '401': {description: 未认证}
+        '403': {description: 凭据没有 sla:targets:read}
   /v1/scenarios/{revision_id}:
     get:
       operationId: getScenario
@@ -4459,6 +4483,29 @@ components:
           type: array
           items:
             type: string
+    SlaTargets:
+      type: object
+      required: [workers]
+      properties:
+        workers:
+          type: array
+          items:
+            type: object
+            required: [worker, topologies]
+            properties:
+              worker: {type: string}
+              error: {type: string, description: 该 worker 没能被完整询问时的原因；有它时 topologies 只含已读到的部分}
+              topologies:
+                type: array
+                items:
+                  type: object
+                  required: [name, nodes]
+                  properties:
+                    name: {type: string}
+                    nodes:
+                      type: object
+                      additionalProperties: {type: string}
+                      description: 节点名 → 地址
     ScenarioByShortResult:
       type: object
       required:
