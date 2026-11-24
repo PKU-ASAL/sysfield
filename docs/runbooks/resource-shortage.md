@@ -57,12 +57,12 @@ python3 scripts/runtime_recovery.py \
 - 只有管理员可以带 `placement`（选手带了返回 403）；worker 名必须是已登记的，模式必须是这两个之一（否则 400）。同一个幂等键换了 `placement` 视为不同请求。
 - 提示只对这一代有效，随新一代在同一个事务里写入；下一次重置不继承。放置记录写入后以放置记录为准。
 - 带 `placement` 的重置是管理员在搬环境，**不计入该队的自助重置次数和冷却**。不带 `placement` 的管理员重置沿用原来的行为：不检查配额，但开始后会计入该队已用次数。
-- 状态会丢，和任何重置一样；旧环境所在 worker 不可达时清理证明凭不到，重置会停在清理阶段，见[卡住处置合同](stuck-environments.md#卡住处置合同)（放弃不可达 worker 上残留的确认已实现，见 [worker 管理](../guides/workers.md)；前端与命令行入口尚未做）。
+- 状态会丢，和任何重置一样；旧环境所在 worker 不可达时清理证明凭不到，重置会停在清理阶段，见[卡住处置合同](stuck-environments.md#卡住处置合同)（放弃不可达 worker 上残留的确认已实现，接口见[卡住处置](stuck-environments.md#worker-不可达时的重置)；当前只有 API，没有前端或 `sysfield` 命令入口）。
 
-旧办法（不推荐，影响全局）：给满载 worker 设 `cordoned` 或压低 `capacity` 并重启 `api` 后再重置。
+影响全局的办法（不推荐）：给满载 worker `worker cordon` 或 `worker capacity NAME N` 压低上限后再重置。数据库登记下这两条命令对运行中的服务几秒内生效（需要 `--admin` 与 `--reason`）；仍用环境变量登记 worker 的旧实例要改变量并重建 `api` 与 `gateway`。
 
 不要做：换新的幂等键重试；手工删除任务；直接改 `runtime_placements`；在 worker 上手动杀容器（释放必须有运行完成加权威库存为空
-的证据）；把 worker 从清单里删掉（它上面的拓扑会报错，下线要先 `cordoned`）。
+的证据）；绕过登记命令直接删改 worker 记录（它上面的拓扑会报错；下线要先 `worker cordon`，环境释放后再 `worker retire`）。
 
 #### SLA 探测与它的告警
 
@@ -92,12 +92,12 @@ python3 scripts/runtime_recovery.py \
 **如果要预防，做这三件事（当前未采用）：**
 
 1. 给每台 worker 设置 `capacity`：取这台 worker 在最重赛题组合下能同时准入的环境数（worker 的 vCPU、内存除以最重赛题的占用，Sysbox 拒绝日志里有数字，再留余量），
-   保守起步。超过上限时控制面不选这台、也不记录放置，环境以 `placement_unavailable` 等待，空位出现后放到另一台。已有放置不变。改配置需要重启 `api`，流程同上。
+   保守起步，用 `./sysfield worker capacity NAME N --admin <管理员> --reason <原因>` 设置（数据库登记对运行中的服务几秒内生效，不用重启；旧的环境变量登记要改变量并重建 `api`）。超过上限时控制面不选这台、也不记录放置，环境以 `placement_unavailable` 等待，空位出现后放到另一台。已有放置不变。
 2. 加告警：apply 处于 `worker_admission_refused` 超过 5 分钟。只读查询：
    ```sql
-   SELECT o.topology, o.status, o.error_class, o.attempts, now() - o.updated_at AS since_update
+   SELECT o.topology, o.status, o.last_error, o.attempts, now() - o.updated_at AS since_update
    FROM assignment_runtime_operations o
-   WHERE o.intent = 'apply' AND o.error_class = 'worker_admission_refused'
+   WHERE o.intent = 'apply' AND o.last_error = 'worker_admission_refused'
      AND o.status NOT IN ('succeeded', 'handed_off');
    ```
 3. 容量规划：新增赛题要在每台 worker 上各实测一个环境的 CPU/内存，再回写 `capacity`；赛题变重时重新核对。

@@ -5,7 +5,7 @@ description: 验证分层、真实数据面规则、清理要求，以及改完�
 
 # 测试与验收
 
-本文帮助你在本地选择验证层、准备真实环境并安全清理资源。CI 的触发、证据判定与 runner 运维见 [CI 指南](ci/README.md)；具体套件、前置条件与命令见[E2E 测试地图](../tests/e2e/README.md)，真实事故与回归对照见[事故记录](../docs/project/incidents/README.md)。
+本文帮助你在本地选择验证层、准备真实环境并安全清理资源。CI 的触发、证据判定与 runner 运维见 [CI 指南](ci/README.md)；具体套件、前置条件与命令见[E2E 测试地图](e2e/README.md)，真实事故与回归对照见[事故记录](../docs/project/incidents/README.md)。
 
 ## 原则
 
@@ -24,7 +24,7 @@ description: 验证分层、真实数据面规则、清理要求，以及改完�
 | Go 服务 | `make build-binary`、`make test-unit`；并发代码加 `go test -race` | 数据库、容器、网络 |
 | 数据库与迁移 | `make test-db`；必要时 `make test-integration` | Sysbox、观测源 |
 | OpenAPI/消费端 | `make test-contract` | 适配器对接真实 Sysbox |
-| Python/测试编排 | `python3 -m pytest tests/python tests/e2e/unit -q` | 真实环境 |
+| Python/测试编排 | `python3 -m pytest tests/python tests/e2e/unit -q`（`make test-module` 另含 `services/detection/tests`） | 真实环境 |
 | 真实单机数据面 | 对应的 `make e2e-*` | 多 worker 放置 |
 | 多宿主 | `make e2e-multihost*`、`make e2e-worker-admission` | 生产规模与物理机 provider |
 
@@ -44,11 +44,11 @@ description: 验证分层、真实数据面规则、清理要求，以及改完�
 - **挂载配置可读**：`deploy/config` 会以只读方式挂给 Loki、Prometheus 与 Grafana。检出时若 umask 是 077，文件为 0600，容器用户无法读取并会崩溃重启；套件在 compose 启动前检查并提示 `chmod -R a+rX deploy/config`。
 - **失败保留现场**：调试时设置 `E2E_KEEP_STACK=1` 保留失败栈、比赛和 topology；默认自动归档并删除容器、网络与临时卷。调试完成后必须手动归档/销毁。真实套件失败时先捕获诊断，再决定是否停止栈。
 
-多宿主的 worker 契约、网关、子网库存与清理证据见[多宿主运行](../docs/concepts/workers-and-placement.md)。
+多宿主的 worker 契约、网关、子网库存与清理证据见[多宿主运行](../docs/concepts/workers-and-placement.md)；弹性扩容全流程的设计见 [elastic.md](e2e/elastic.md)。
 
 ## 套件与事故
 
-套件按“跑它需要什么”分为单机、多宿主、私有/压力、外部端点；完整清单、命令和前置条件见[E2E 测试地图](../tests/e2e/README.md)。新增套件时：
+套件按“跑它需要什么”分为单机、多宿主、私有/压力、外部端点；完整清单、命令和前置条件见[E2E 测试地图](e2e/README.md)。新增套件时：
 
 1. 选择环境类别；文件名表达主题，不按事故或日期命名。
 2. 在 Makefile 加 target，在测试地图加一行；真实套件串行运行。

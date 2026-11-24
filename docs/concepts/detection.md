@@ -8,7 +8,7 @@ description: 独立检测服务的架构、数据源状态、游标与增量读�
 `services/detection/src/detection` 是独立 Python 服务。使用比赛级
 `analysis:observations:read` 凭据发现 Assignment 和历史 generation，经
 gateway 读取规范归档。`core` 包含规则与告警模型，`app` 编排逐代消费，
-`adapter` 提供 HTTP、归档客户端、业务日志和 SQLite。入口为 `python -m detection`。
+`adapter` 提供 HTTP、归档客户端、业务日志和 SQLite。入口为 `python -m detection`。每场比赛部署一套，部署与运维见[检测与评分](../guides/detector-and-scorer.md)。
 
 ## 输入与恢复
 
@@ -67,7 +67,7 @@ generation 和规则身份。不同代次即使容器名相同也保持独立。
 
 ## 业务日志
 
-设置 `DETECTOR_BUSINESS_ROOT`，只读挂载规范化 JSONL，路径为
+设置 `DETECTOR_BUSINESS_ROOT`（Compose 叠加 `deploy/detector/compose.business.yaml` 时由 `DETECTOR_BUSINESS_DIR` 指向宿主目录并挂到 `/business`），只读挂载规范化 JSONL，路径为
 `<root>/<campaign>/<assignment>/<generation>/*.jsonl`。记录包含稳定
 `event_id`、带时区 `time` 和 `record`。源采集器在容器删除前保存日志。
 每个文件独立游标，只提交完整行。截断或读取期间轮转报错；新 inode 从头

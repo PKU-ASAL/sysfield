@@ -29,6 +29,12 @@ description: 多台 worker 的登记模型、环境放置策略、子网库存�
 
 单机部署是同一模型的特例：不配置清单时，`SYSFIELD_SYSBOX_URL` 指向的那一套 Sysbox 就是唯一的 worker，名为 `local`。
 
+### 清单的来源：数据库登记
+
+“worker 清单”的权威来源是数据库表 `workers`（迁移 `042`）：设 `SYSFIELD_WORKER_REGISTRY=database` 后，登记只存在数据库里，用 `./sysfield worker add/list/cordon/uncordon/retire/capacity/adopt` 管理，`api` 与 `gateway` 按登记版本号（epoch）刷新，不必重建服务。worker 状态为 `pending → active ⇄ cordoned → retired`，`retired` 为终态，行永不删除、不可改名。令牌加密存库，密钥派生自 `SYSFIELD_MASTER_KEY`。操作与迁移细节见[管理 worker](../guides/workers.md)。
+
+下文提到的 `SYSFIELD_SYSBOX_WORKERS_JSON`、`SYSFIELD_GATEWAYS_JSON`、`SYSFIELD_SUBNET_INVENTORY_URLS`、`SYSFIELD_OBSERVATION_WORKERS_JSON` 是旧的环境变量登记方式（现在数据库登记渲染出的就是这四份设置）；登记在数据库里且有 worker 时，这些变量被忽略。
+
 ## 信任边界
 
 sysfield-match 的数据库、`SYSFIELD_MASTER_KEY` 和控制面的服务身份不在 worker 上。worker 持有的只有它自己的东西：本机 Sysbox 的签名密钥与状态库、接入网关身份、观测链路令牌。被攻破的 worker 可以谎报或破坏它自己承载的环境，但读不到也改不了其他 worker 的 Sysbox 状态。控制面持有每个 worker 的 Sysbox API 令牌，应只保存在私有环境文件中。
@@ -43,8 +49,8 @@ sysfield-match 的数据库、`SYSFIELD_MASTER_KEY` 和控制面的服务身份�
 - **负载怎么算**：已放置且运行日志尚未证明释放的拓扑。清理未完成或失败的环境仍然占着名额。
 - **没有可选 worker 时**：不发送任何请求，该环境保持等待并重试，运行日志的错误码为 `placement_unavailable`。
 - **选定的 worker 拒绝接纳时**：Sysbox 在执行前按自身 CPU/内存和会话准入拒绝，控制面不换 worker、不改 payload，错误码记为 `worker_admission_refused`，同一请求按退避重试，直到资源释放或就绪截止时间。`capacity` 只限制环境数；省略或为 0 时，每个 worker 的 vCPU/内存必须能同时容纳放置可能送来的全部环境（最坏情况是同一赛题的全部环境落在同一 worker），否则这些环境只能等先前的环境释放。
-- **清单字段**：`capacity` 是这个 worker 上环境数的上限，省略或 0 表示只由该 worker 的 Sysbox 按 CPU 和内存做准入；`cordoned: true` 保留已有环境、不再放置新环境，用于下线前排空。
-- **不做的事**：不迁移环境，不在 worker 之间拆分一个环境；Sysbox 因资源不足拒绝 apply 时不会改放到别的 worker，需要运维调整 `capacity` 或 `cordoned`。
+- **登记字段**：`capacity` 是这个 worker 上环境数的上限，省略或 0 表示只由该 worker 的 Sysbox 按 CPU 和内存做准入；`cordoned: true` 保留已有环境、不再放置新环境，用于下线前排空。
+- **不做的事**：不迁移环境，不在 worker 之间拆分一个环境；Sysbox 因资源不足拒绝 apply 时不会改放到别的 worker，需要运维调整 `capacity`（`worker capacity`）或 `cordoned`（`worker cordon`）。
 
 ## 子网分配与不可达的 worker
 

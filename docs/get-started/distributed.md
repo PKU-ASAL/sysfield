@@ -5,9 +5,9 @@ description: 一台控制面加若干台 worker 的最短路径，以及三机�
 
 # 分布式部署
 
-这页只给**最短路径**，每一步一条命令；原理、环境文件逐项说明和排障见[三机部署]()与[多宿主运行](../concepts/workers-and-placement.md)。命令都来自 `./sysfield`，不需要手抄令牌。
+这页只给**最短路径**，每一步一条命令；原理、环境文件逐项说明和排障见下半部分的[三机部署详解](#三机部署详解1-台控制面--2-台-worker)与[多宿主运行](../concepts/workers-and-placement.md)。命令都来自 `./sysfield`，不需要手抄令牌。
 
-> 状态：各条命令分别有单元测试，`detector` 一组和“空车队启动 + `worker add`”这一整条流程有真实多机验收（`make e2e-multihost-failover`、`make e2e-multihost-elastic`，后者尚未通过）。第一次按本页部署时，请把 `doctor` 的输出当作验收。
+> 状态：各条命令分别有单元测试；“空车队启动 + `worker init`/`up`/`add` + 运行中扩容”整条流程有真实多机验收（`make e2e-multihost-failover`、`make e2e-multihost-elastic`，后者于 2026-11-24 通过，见[路线图](../project/roadmap.md)）。第一次按本页部署时，请把 `doctor` 的输出当作验收。
 
 ## 你需要的
 
@@ -45,7 +45,7 @@ python3 scripts/worker_bundle.py --output /tmp/sysfield-worker.tgz
 # 控制面上：把 join 文件交过来（不要贴进对话、工单或仓库），加入
 scp <worker>:.../worker.join.json .        # 或：ssh <worker> cat worker.join.json | ./sysfield worker add --from - --admin <管理员>
 ./sysfield worker add --from worker.join.json --admin <管理员的邮箱或用户 ID>
-./sysfield worker list
+./sysfield worker list --admin <管理员>
 ./sysfield doctor
 ```
 
@@ -61,7 +61,7 @@ export SYSFIELD_API_URL=http://127.0.0.1:39880 SYSFIELD_COOKIE_FILE=<管理员�
 ./sysfield scenario import --all
 ```
 
-然后在管理端建赛、导入队伍、`commit`、`open`，见三机指南第 5 节。
+然后在管理端建赛、导入队伍、`commit`、`open`，见下文[第 5 节](#5-建赛与开赛)。赛题导入会发布到每一台已登记的 worker；之后加入的 worker 由 `worker add` 回填。
 
 ## 4. 检测与评分（按需，每场比赛一套）
 
@@ -77,21 +77,12 @@ export SYSFIELD_API_URL=http://127.0.0.1:39880 SYSFIELD_COOKIE_FILE=<管理员�
 
 和第 2 节完全一样：在新 worker 上 `worker init` 与 `worker up`，在控制面 `worker add`，最后 `./sysfield doctor`。没有别的步骤，也不需要重启服务或重新导入赛题。
 
-旧实例（靠四个环境变量登记 worker、没有设 `SYSFIELD_WORKER_REGISTRY`）先用 `./sysfield worker import --admin <管理员>` 一次性迁移，见[三机部署]()的“旧实例：从环境变量迁移”。`import` 只是迁移工具，新部署用不到。
-
-## 和以前相比省掉了什么
-
-| | 以前 | 现在 |
-| --- | --- | --- |
-| worker 的 5 个秘密 | 手工生成 | `worker init` 生成 |
-| 控制面的四个 JSON 变量 | 手抄令牌与地址，键要一致 | 不再需要：`worker add` 从 join 文件登记进数据库 |
-| 写错的发现时机 | 控制面启动时才拒绝 | `worker add` 登记前就探测 |
-| 检测与评分的凭据、密钥、环境文件 | 管理页手签、`tee` 写文件、手写 8 个变量 | `detector up` |
-| 配置核对 | 读文档对表 | `doctor` |
+旧实例（靠四个环境变量登记 worker、没有设 `SYSFIELD_WORKER_REGISTRY`）先用 `./sysfield worker import --admin <管理员>` 一次性迁移，见下文“旧实例：从环境变量迁移”。`import` 只是迁移工具，新部署用不到。
 
 ## 仍然手动的
 
 - B 榜发布方 `scorer` 需要管理员在管理端设置。
+- 观测盘的挂载与卷标文件由你准备，见 [3.4](#34-启用观测服务)。
 - 控制面 `.env` 里密钥类变量（主密钥、WireGuard 私钥、密码）仍要自己生成（`openssl rand -hex 32`）。
 
 ## 三机部署详解（1 台控制面 + 2 台 worker）
@@ -133,21 +124,15 @@ sysfield-match、PostgreSQL、web、gateway 每台一套完整 Sysbox：状态�
 
 ### 2. 先启动两台 worker
 
-控制面的 API 启动时会逐个核对 worker 清单；worker 没起来时控制面会拒绝启动，所以顺序是 **worker → 控制面**。
+新部署（`SYSFIELD_WORKER_REGISTRY=database`）里控制面可以在没有 worker 时启动，worker 之后随时用 `worker add` 加入，先后顺序不限；本节按“先把 worker 备好”的顺序写。仍用四个环境变量登记 worker 的旧实例，控制面启动时会逐个核对清单，worker 不可达就拒绝启动，必须先起 worker（见[旧实例迁移](#旧实例从环境变量迁移)）。
 
 #### 2.1 生成并分发 worker 包
 
-在控制面的仓库根执行：
-
-```sh
-python3 scripts/worker_bundle.py --output /tmp/sysfield-worker.tgz
-```
-
-把包复制到两台 worker 并解压到一个固定目录，例如 `/opt/sysfield-worker`。worker 不需要仓库 checkout。
+在控制面的仓库根执行 `python3 scripts/worker_bundle.py --output <新文件>`（输出文件必须不存在），把包复制到每台 worker 并解压到固定目录，例如 `/opt/sysfield-worker`。worker 不需要仓库 checkout。
 
 #### 2.2 worker 环境文件
 
-每台 worker 一份私有 `worker.env`，`chmod 600`，值不要复用。以 worker-01 为例：
+每台 worker 的私有 `worker.env`（0600，值不要复用）由 `worker init` 生成，一般不需要手写。下面以 worker-01 为例列出它写入的变量，便于核对和排障：
 
 ```dotenv
 SYSFIELD_NODE_ROLE=worker
@@ -177,9 +162,9 @@ SYSFIELD_OBSERVATION_LINK_HOST_ADDR=<worker-01 管理地址>
 SYSFIELD_OBSERVATION_INGEST_URL=http://<控制面管理地址>:39882/internal/observation-ingest
 ```
 
-worker-02 复制同一份结构，改 `COMPOSE_PROJECT_NAME`、`SYSBOX_AGENT_ID`、两个 API token、数据库密码、WireGuard 私钥、地址、观测盘卷标识。`SYSBOX_AGENT_ID` 也必须与控制面清单里的 worker 名一致。不要在三台机器之间共享 Sysbox 签名密钥、数据库或 agent 注册。
+worker-02 在自己的主机上另跑一次 `worker init worker-02 …`，得到各自独立的秘密、地址和观测盘卷标识。`SYSBOX_AGENT_ID` 必须与登记在控制面的 worker 名一致。不要在三台机器之间共享 Sysbox 签名密钥、数据库或 agent 注册。
 
-`PROFILES=access observe` 才会在 worker 上启动 Tetragon、`observation-consumer` 和 `observation-reader`；不需要观测的 worker 设为 `PROFILES=access`。观测变量填好只是启用服务的必要条件，专用观测盘、卷标和控制面链路登记见 3.4。
+`init` 不写 `PROFILES`；缺省值是 `access observe`，此时 worker 会启动 Tetragon、`observation-consumer` 和 `observation-reader`。不需要观测的 worker 在 `worker.env` 里设 `PROFILES=access`，并且 `init` 时不带 `--tetragon-image`。观测变量填好只是启用服务的必要条件，专用观测盘、卷标和控制面链路登记见 3.4。
 
 #### 2.3 初始化每台 worker
 
@@ -251,26 +236,12 @@ make health
 
 Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll` 只在 worker 本机完成 Sysbox 的 host/agent 身份注册，不会通知控制面；worker 也不会向控制面发现或拉取配置。加入是控制面侧的一次登记，登记信息保存在数据库里（令牌加密），所有 worker 都用同一条命令，第一台和第十台没有区别：
 
-1. **在 worker 上**生成秘密、`worker.env` 和 join 文件（只生成，不启动任何东西）：
+加入是控制面侧的一次登记，每台 worker 的步骤相同：在 worker 上 `worker init` 与 `worker up`，把 `worker.join.json` 安全交给控制面主机（不要贴进对话、工单或仓库），在控制面 `worker add`。命令和参数见本页开头的[第 2 节](#2-每台-worker安装启动加入)。补充几点行为：
 
-   ```sh
-   ./sysfield worker init worker-01 --advertise <worker-01 管理地址> --endpoint <参赛者可达的 worker-01 地址> \
-     --sysbox-image <SYSBOX_IMAGE> --image <SYSFIELD_IMAGE> \
-     --tetragon-image <观测源镜像> --obs-volume-id <观测盘卷标识> --control-url http://<控制面管理地址>:39882
-   ```
-
-   名字必须等于该 worker 的 `SYSBOX_AGENT_ID`。命令写出 `worker.env` 和 `worker.join.json`（都是 0600，join 文件里有令牌，不会被打印）。重复运行会保留已有的秘密，只重写 join 文件。然后按 2.3 用 `./sysfield worker up` 启动这台 worker。
-2. 把 `worker.join.json` 交给控制面主机，**不要贴进对话、工单或仓库**。可以用 `scp`，也可以不落盘直接用管道：
-   `ssh <worker> cat worker.join.json | ./sysfield worker add --from - --admin <管理员>`。
-3. **在控制面上**加入（`--admin` 是已批准的管理员，改动记在其名下；管理员要先登录过一次管理端）：
-
-   ```sh
-   ./sysfield worker add --from worker.join.json --admin <管理员>
-   ```
-
-   命令先从控制面主机探测这台 worker：它的 Sysbox 是否以这个名字应答、接入网关、观测读端和子网库存是否可达。**探测不通过就不登记**。通过后登记为 `pending`（不放环境、不被读取），把仍可能创建环境的赛题 revision 回填到这台 worker 并逐项核对摘要，全部到位才激活为 `active`。可重复运行：已经是 `pending` 的会接着做。
-4. 命令**不会重启任何服务**：运行中的 `api` 与 `gateway` 每 5 秒比较一次登记的版本，看到变化就自己更新。**激活后几秒内**才会开始向这台 worker 放置；等待放置的环境会自动落到它上面，不用再动。
-5. 验证：`./sysfield worker list`（不显示令牌）看到它是 `active`，`./sysfield doctor` 全绿。
+- `--admin` 是已批准的管理员，改动记在其名下；管理员要先登录过一次管理端。数据库模式下 `worker add`、`list`、`cordon`、`uncordon`、`capacity`、`retire` 都需要 `--admin`；`cordon`、`uncordon`、`capacity`、`retire` 还需要 `--reason`（随改动保存）。
+- `worker add` 先从控制面主机探测这台 worker（Sysbox 是否以这个名字应答、接入网关、观测读端和子网库存是否可达），**探测不通过就不登记**。通过后登记为 `pending`（不放环境、不被读取），把仍可能创建环境的赛题 revision 回填到这台 worker 并逐项核对摘要，全部到位才激活为 `active`。回填默认读 `campaigns/scenarios` 的 `prod` 与 `test`，可用 `--scenarios` 指定目录（可重复）。可重复运行：已经是 `pending` 的会接着做。
+- 命令**不会重启任何服务**：运行中的 `api` 与 `gateway` 每 5 秒比较一次登记的版本，看到变化就自己更新；**激活后几秒内**才会开始向这台 worker 放置，等待放置的环境会自动落到它上面。
+- 验证：`./sysfield worker list --admin <管理员>`（不显示令牌）看到它是 `active`，`./sysfield doctor` 无 `FAIL`。
 
 其他命令：`worker cordon NAME` / `uncordon NAME` 停止或恢复向它放置新环境；`worker capacity NAME N` 设置环境数上限（0 表示只由 worker 自己准入）；`worker retire NAME --admin … --reason …` 永久退役（须先 cordon 并等环境释放，同名不能再用）。这些改动同样对运行中的服务即时生效。
 
@@ -295,11 +266,7 @@ Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll
    ```
 
     确认 `tetragon`、`observation-consumer`、`observation-reader` 都在运行；源健康、磁盘门禁与配额口径见[观测与证据](../concepts/observation.md)。
-3. **控制面登记读端与写入口。** `SYSFIELD_GATEWAY_HOST_ADDR` 必须是 worker 可达的管理地址（本指南为控制面管理地址:39882）；`SYSFIELD_OBSERVATION_WORKERS_JSON` 为每台 worker 写 `{"url":"http://<worker 管理地址>:39883","token":"<该 worker 的 SYSFIELD_OBSERVATION_LINK_TOKEN>"}`。令牌与控制面条目必须逐字一致，且每台 worker 不能复用。更新：
-   ```sh
-    make deploy SERVICE="api gateway"
-    make health
-   ```
+3. **控制面登记读端与写入口。** `SYSFIELD_GATEWAY_HOST_ADDR` 必须是 worker 可达的管理地址（本指南为控制面管理地址:39882）。读端（`http://<worker 管理地址>:39883` 与该 worker 的 `SYSFIELD_OBSERVATION_LINK_TOKEN`）已经在 join 文件的 `observation` 字段里，由 `worker add` 登记，不需要再写环境变量；令牌每台 worker 独立。仍用 `SYSFIELD_OBSERVATION_WORKERS_JSON` 的旧实例，先 `worker import` 迁移，再确认令牌与 worker 一致。
 4. **端到端验证。** 新建并激活一个 Docker 节点的 Assignment，产生实际事件；确认事件写入该 worker 的 `${SYSFIELD_DATA_DIR}/campaigns/observations/<topology>/`，并能通过有观测授权的蓝队或管理员查询/导出读到同一批事件。纯控制面的观测健康只反映本机（`SYSFIELD_OBSERVATION_EXPECTED=false`），不能拿它判断 worker 的 Tetragon 是否 ready；worker 的源状态要看该 worker 的 Tetragon 健康与日志。
 5. **范围。** worker 上的 Tetragon 采集的是 worker 宿主内核上的 Docker 节点；VM/Firecracker 节点需要在 guest 内采集，不能用宿主 Tetragon 代替。观测盘、卷标、配额和故障口径以[观测与证据](../concepts/observation.md)为准。
 
@@ -319,17 +286,7 @@ SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir /opt/sysfield-
 
 #### 4.2 导入到控制面
 
-管理员界面可以直接导入赛题 bundle。自动化场景也可以用 CLI，但必须提供管理员会话：
-
-```sh
-export SYSFIELD_API_URL=http://127.0.0.1:39880
-export SYSFIELD_COOKIE_FILE=/root/sysfield-admin.cookies   # 受保护，不提交仓库
-./sysfield scenario import --all
-# 或只导入一个目录
-./sysfield scenario import --dir /path/to/<bundle>
-```
-
-导入会把 revision 发布到清单里的**每个** worker，并要求返回同一内容摘要；任一 worker 不可达则导入失败。重复导入相同内容返回同一个 revision。
+导入方式同前文第 3 节：管理员界面直接导入 bundle，或 CLI（`./sysfield scenario import --all` / `--dir /path/to/<bundle>`，需要 `SYSFIELD_API_URL` 与 `SYSFIELD_COOKIE_FILE`）。导入会把 revision 发布到**每个**已登记的 worker，并要求返回同一内容摘要；任一 worker 不可达则导入失败。重复导入相同内容返回同一个 revision。
 
 ### 5. 建赛与开赛
 
@@ -366,20 +323,12 @@ export SYSFIELD_COOKIE_FILE=/root/sysfield-admin.cookies   # 受保护，不提�
 
 检测服务（detection）和评分服务（scorer）绑定一场比赛，独立于主 compose 项目运行，各自只拿自己的密钥。完整变量、密钥文件和固定值见[检测 Docker 部署](../../deploy/detector/README.md)，行为与限制见[检测指南](../concepts/detection.md)。
 
-在控制节点用一条命令完成（变量含义和手工等价做法见[检测 Docker 部署](../../deploy/detector/README.md)）：
+在控制节点用一条命令完成，命令与顺序见前文[第 4 节](#4-检测与评分按需每场比赛一套)；变量含义和手工等价做法见[检测 Docker 部署](../../deploy/detector/README.md)。补充：
 
-1. **预览启动**：
-
-   ```sh
-   ./sysfield detector up <比赛 ID> --admin <已批准管理员的邮箱或用户 ID> --dry-run   # 先看它要做什么
-   ./sysfield detector up <比赛 ID> --admin <管理员> --image sysfield-detector:<tag> \
-     --platform-url http://<控制面地址>:<端口> --gateway-url http://<控制面地址>:<端口>
-   ```
-
-   命令用一次性容器签发 `detector` 与 `scorer` 两张凭据，令牌直接写进密钥文件；你不需要在管理页签发，也不会接触令牌。身份由命令固定，不会再出现把说明文字填进身份栏的问题。
-2. **配置 B 榜发布方**（管理端，需要管理员会话）：比赛成绩页把 `publisher` 设为 `scorer`，`accept_until` 不早于比赛关闭。配置可再次修改，但不能删除。
-3. **核对预览**：`./sysfield detector status <比赛 ID>` 显示评分报告摘要；报告中每个目标状态是 `preview`、没有错误，此时平台上没有任何扣分指令。
-4. **发布**：确认无误后 `./sysfield detector publish <比赛 ID> --confirm <比赛 ID>`。命令只在报告新鲜、没有错误、有目标时才会切换。发布可纠正：用更高版本重发，可降为 0。
+- 先 `./sysfield detector up <比赛 ID> --admin <管理员> --dry-run` 看它要做什么。命令用一次性容器签发 `detector` 与 `scorer` 两张凭据，令牌直接写进密钥文件，不需要在管理页签发。
+- B 榜发布方在管理端设置：比赛成绩页把 `publisher` 设为 `scorer`，`accept_until` 不早于比赛关闭。配置可再次修改，但不能删除。
+- `./sysfield detector status <比赛 ID>` 显示评分报告摘要；每个目标状态是 `preview`、没有错误时，平台上没有任何扣分指令。
+- `detector publish <比赛 ID> --confirm <比赛 ID>` 只在报告新鲜、没有错误、有目标时才会切换。发布可纠正：用更高版本重发，可降为 0。
 
 注意：主密钥 `SYSFIELD_MASTER_KEY` 也派生 gateway 的游标签名密钥，比赛期间不要轮换（见[部署与配置](../guides/deploy.md)）。
 
@@ -390,7 +339,7 @@ make status
 make health
 ```
 
-- **worker 容量**：`capacity` 限制环境数；设 `cordoned: true` 停止新放置，已有环境清理完再从清单删除。不要直接删一个仍有环境的 worker。
+- **worker 容量**：`worker capacity` 限制环境数；`worker cordon` 停止新放置，已有环境清理完再 `worker retire`（退役后同名不能再用）。不要绕过这些命令直接改数据库。
 - **归档/清理**：先归档比赛，等待清理完成；未释放资源仍占用 worker 名额。
 - **备份**：控制面数据库、`SYSFIELD_DATA_DIR`、WireGuard/观测身份和 worker 状态卷分别备份；详见[运维](../guides/backup-restore.md#备份与恢复)。
 - **升级**：先升级 worker 的 Sysbox 与 worker 栈，再升级控制面；升级前阅读[部署指南](../guides/upgrade.md#升级与回滚)和当前[变更记录](../project/changelog.md)。升级未演练前不要直接用于线上比赛。
@@ -401,7 +350,7 @@ make health
 
 | 现象                | 先查                                                                                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 控制面 API 启动即失败     | worker 清单里是否有不可达项；管理网络、`SYSBOX_API_TOKEN`、worker Sysbox 健康；worker 名是否等于该 worker 的 `SYSBOX_AGENT_ID`                                                                             |
+| 控制面 API 启动即失败     | 数据库登记读不开（`SYSFIELD_MASTER_KEY` 与数据库不匹配）；旧实例的 worker 清单里是否有不可达项；管理网络、`SYSBOX_API_TOKEN`、worker Sysbox 健康；worker 名是否等于该 worker 的 `SYSBOX_AGENT_ID`                                                                             |
 | 导入失败              | 是否有一台 worker 不可达；新 worker 是否缺少此前的 revision                                                                                                                                      |
 | 环境一直等待            | worker 是否 `cordoned`/满容量；运行视图是 `placement_unavailable` 还是 `worker_admission_refused`；不要换 worker                                                                                 |
 | 赛题镜像缺失            | 在目标 worker 上跑 `scenario preflight`；检查镜像仓库访问和架构                                                                                                                                  |
@@ -417,10 +366,10 @@ make health
 - [ ] 在控制面运行 `./sysfield doctor`，没有 `FAIL`，每个 `warn` 都有人确认过（含未设置 `capacity` 的 worker）。
 - [ ] 两台 worker 的 Sysbox `check`/`prepare`/`enroll` 完成，API 健康。
 - [ ] 控制面 `make config-check && make up && make health` 通过，管理端可登录。
-- [ ] 三个按名字索引的 worker 清单（Sysbox、gateway、观测）键一致且等于各自 `SYSBOX_AGENT_ID`；子网库存地址齐全且可达。
+- [ ] `./sysfield worker list --admin <管理员>` 里每台 worker 都是 `active`，名字等于各自 `SYSBOX_AGENT_ID`；`worker add` 的探测（含子网库存）已通过。
 - [ ] 每台 worker 的观测盘精确挂载、卷标与 `SYSFIELD_OBS_VOLUME_ID` 一致，`observe` 服务运行。
 - [ ] 每台 worker 对目标赛题 `scenario preflight` 通过。
-- [ ] 赛题已导入，控制面能看到 revision；新 worker 已重新导入。
+- [ ] 赛题已导入，控制面能看到 revision；后加入的 worker 已由 `worker add` 回填并核对通过。
 - [ ] 建赛、commit、open 完成，至少一个 Assignment 达到 ready。
 - [ ] 队伍邀请、接入包、WireGuard 连通和 flag 提交通过。
 - [ ] 蓝队能从环境所在 worker 的归档查询/导出；启用检测与评分时，两张服务凭据身份为 `detector` 与 `scorer`，B 榜 `publisher` 为 `scorer`，预览报告无错误后再发布。

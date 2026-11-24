@@ -9,15 +9,15 @@ description: 导出已归档比赛的观测证据、取证包与增量采集，�
 
 ## 证据导出
 
-仅向已授权管理员和观察者提供所属实例、比赛与 Assignment 的证据。导出不补回未记录的历史，不修改赛题、启用新审计或重置消费者游标。授权与完整性规则见上文，操作与下载见[运维指南](#观测查询与导出)。
+仅向已授权管理员和观察者提供所属实例、比赛与 Assignment 的证据。导出不补回未记录的历史，不修改赛题、启用新审计或重置消费者游标。授权与完整性规则见[观测与归档](../concepts/observation.md)，在线查询与下载见本页[观测查询与导出](#观测查询与导出)。
 
 ### 选择工具
 
 | 用途 | 入口 | 范围 |
 | --- | --- | --- |
 | L3 持续增量采集 | `scripts/export_l3_app_logs.py` | 应用日志与 SafeLine 表快照，不含 canonical、下载样本或二进制 TTY |
-| L3 环境快照 | `scripts/export_l3_forensics.py`、`scripts/verify_l3_forensics.py` | 已审核 `L3-manufacturing-prod-v2` 1.0.20，当前 generation，44 节点 |
-| L5 环境快照 | `scripts/export_l5_forensics.py`、`scripts/verify_l5_forensics.py` | 已审核 `L5-port-customs-v2` 1.0.3，当前 generation，27 节点 |
+| L3 环境快照 | `scripts/export_l3_forensics.py`、`scripts/verify_l3_forensics.py` | 已审核赛题名 `L3-manufacturing-prod-v2` 1.0.20（仓库中位于 `campaigns/scenarios/archive/L5-manufacturing-prod-v2`），当前 generation，44 节点；其他版本导出器会拒绝 |
+| L5 环境快照 | `scripts/export_l5_forensics.py`、`scripts/verify_l5_forensics.py` | 已审核 `L5-port-customs-v2` 1.0.3（仓库中位于 `archive/L5-port-customs-v2`），当前 generation，27 节点；其他版本导出器会拒绝 |
 | canonical 导出 | `scripts/observation_export.py` | 已授权 Assignment 的已提交前缀，供快照工具调用 |
 
 版本或拓扑改变后重新核验覆盖范围；导入新 revision 不会自动升级旧环境。工具使用 Python 3 标准库；宿主采集需要实际 Docker 宿主权限。快照还需要蓝席或授权观察者的 `observations:export` credential，管理员密码和队伍登录 token 不能替代。
@@ -36,9 +36,9 @@ python3 scripts/export_l3_forensics.py \
 python3 scripts/verify_l3_forensics.py /private/evidence/NEW_DIRECTORY
 ```
 
-只有采集和 verifier 都成功后才分发证据。token 文件须是非符号链接的普通文件，权限 0600；不要把原文放进参数、日志或证据包。gateway 默认端口为 39882，控制 API 39880 不是规范导出入口。数据库容器名必须显式核对，不能依赖旧实例默认值。
+只有采集和 verifier 都成功后才分发证据。token 文件须是非符号链接的普通文件，权限 0600；不要把原文放进参数、日志或证据包。gateway 默认端口为 39882，控制 API 39880 不是规范导出入口。`--platform-db` 缺省为旧实例的 `sysfield-final-postgres-1`，必须显式传入当前数据库容器名。
 
-- 正常退出 0；缺失、超限、API/数据库失败、容器或 generation 变化、checkpoint 不完整返回 2。保留失败 manifest，修复后用新目录重跑。
+- 正常退出 0；参数不合法、缺失、超限、API/数据库失败、容器或 generation 变化、checkpoint 不完整返回 2。保留失败 manifest，修复后用新目录重跑。
 - 默认单文件/命令上限 256 MiB，总量 8 GiB；`--max-file-bytes`、`--max-total-bytes` 可调整，超限不静默截断。
 - `--skip-observations` 仅用于明确的应用限定导出，manifest 记录缺口，不能作为完整证据验收。
 - L5 蜜罐分页默认及最大 `--page-size` 为 100；默认最多 100000 会话、每会话 1000000 命令。改变限制不能跳过分页与一致性验证。
@@ -278,7 +278,7 @@ PY
 原始日志和数据库明细可能包含 URI 参数、用户名、口令尝试和请求头等敏感内容。
 目录/文件使用私有权限；对外共享请另做脱敏副本。原始文件只当数据处理，不执行其中内容。
 
-命令从仓库根执行。默认平台数据库容器名为 `COMPOSE_PROJECT_NAME` + `-postgres-1`（未设置时回退 `sysfield-postgres-1`；新实例示例 `sysfield-match-postgres-1`）；其他实例请显式使用 `--platform-db CONTAINER_NAME`，不要让新平台的采集器连接旧实例。
+命令从仓库根执行。`export_l3_app_logs.py` 的默认平台数据库容器名为 `COMPOSE_PROJECT_NAME` + `-postgres-1`（未设置时回退 `sysfield-postgres-1`；新实例示例 `sysfield-match-postgres-1`）；其他实例请显式使用 `--platform-db CONTAINER_NAME`，不要让新平台的采集器连接旧实例。
 
 ### 保密与交付
 
@@ -314,11 +314,9 @@ python3 scripts/archive_export.py \
 
 工具支持 Range 续传并校验整包 SHA-256。凭据过期时重新签发并保留 `.part`；包内 manifest 记录每项摘要。取证包不含 token 原文或运行私钥，但仍是受访问控制的证据。
 
-### 游标跨重启有效，主密钥轮换会使其失效
+### 游标与主密钥
 
-gateway 重启不会让观测导出游标作废：签名密钥由 `SYSFIELD_MASTER_KEY` 派生，重启前后相同。会使在途游标失效的只有轮换主密钥。
-轮换后，检测服务这类保存了 `resume_cursor` 的消费者会收到 `410 {"error":"cursor_expired"}`，应丢弃断点并从头重读；
-`GET /v1/sources` 在它们重读完成前会显示 `catching_up`。不要把 400 当作过期处理：游标属于别的环境是调用方的错误。
+gateway 重启不会让导出游标作废，只有轮换 `SYSFIELD_MASTER_KEY` 才会；轮换后消费者收到 `410 cursor_expired` 应丢弃断点从头重读，`400` 不是过期。机制与判别规则见[观测与归档](../concepts/observation.md)。
 
 ## 备份与未来工作
 

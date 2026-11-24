@@ -19,10 +19,10 @@ changing a subsystem; update that reference in the same PR.
 | Campaign, Match, Assignment, seats, enrollment, admin flow | [competition](docs/concepts/competition-model.md) |
 | Submissions, audit, A/B boards, scoring policy | [scoring-and-audit](docs/concepts/scoring-and-audit.md) |
 | Scenario bundles, visibility, preflight | [scenarios](docs/guides/scenarios.md) |
-| Install, config, upgrade, migration, private inputs | [deployment](docs/guides/deploy.md) |
+| Install, config, upgrade, migration, private inputs | [single-host start](docs/get-started/single-host.md), [deployment](docs/guides/deploy.md), [configuration](docs/reference/configuration.md), [upgrade](docs/guides/upgrade.md) |
 | Three-server deployment (1 control plane + 2 Sysbox workers) | [three-server guide](docs/get-started/distributed.md) |
-| Day-2 operations, diagnosis, stuck contract, backup | [operations](docs/guides/run-a-competition.md) |
-| Multiple workers, placement, gateways, subnet inventory | [distributed-runtime](docs/concepts/workers-and-placement.md) |
+| Day-2 operations, diagnosis, stuck contract, backup | [operations](docs/guides/run-a-competition.md), [stuck environments](docs/runbooks/stuck-environments.md), [resource shortage](docs/runbooks/resource-shortage.md), [backup](docs/guides/backup-restore.md) |
+| Multiple workers, placement, gateways, subnet inventory | [distributed-runtime](docs/concepts/workers-and-placement.md), [managing workers](docs/guides/workers.md) |
 | Observation storage, authorization, export | [observation](docs/concepts/observation.md) |
 | Detection service, scorer, B-board deductions | [detection](docs/concepts/detection.md), [deploy/detector](deploy/detector/README.md), [blue-team contract](docs/reference/blue-team-penalty-contract.md) |
 | Verification layers, real-stack rules, cleanup | [testing](tests/README.md), [E2E map](tests/e2e/README.md) |
@@ -112,7 +112,7 @@ Scoped instructions add local navigation only:
 | Archive with a never-admitted apply | Abandon and settle the archive intent as absent only after the worker's trusted catalog proves the topology absent; never submit a Destroy for a workspace-only record. A recorded Run reference or missing evidence blocks. | `archiveDurable`, `abandonUnadmittedApply`, reconcile unit tests |
 | Reset during pending teardown | Reject reset while the assignment still has `suspend_pending`; do not create a running request that can only wait on a failed suspend. Clean the old generation through its worker first. | `reset_requests` admission, `e2e-multihost-failures` |
 | Abandoned reset | Abandoning stops waiting only. The old generation stays quarantined, its release intent remains, and it is never marked released or reused until the worker proves cleanup. | reset abandon tests, `e2e-multihost-failures` |
-| Failed Apply closure | A returned failed Apply/Destroy closes its Run and produces a host stop receipt; it must not leave an open execution grant. | `FinishReturnedFailure`, `e2e-failure-recovery`, [2026-11-16 incident](docs/project/incidents/2026-11-16-reset-stuck.md) |
+| Failed Apply closure | A returned failed Apply/Destroy closes its Run and produces a host stop receipt; it must not leave an open execution grant. | `FinishReturnedFailure` (Sysbox repo, `pkg/hostsupervisor`), `e2e-failure-recovery`, [2026-11-16 incident](docs/project/incidents/2026-11-16-reset-stuck.md) |
 | Policy evidence identity | Identify namespaces by lifetime, never by a reused inode; legacy evidence without lifetime fails closed. | Sysbox policy lifetime tests |
 | Observation export | Bind continuations to the committed manifest prefix and segment/byte offset; missing/truncated evidence is an error. | [observation](docs/concepts/observation.md), `e2e-observation-export` |
 | Placement | Record before first Apply; on refusal, wait or free capacity on that worker, never re-place. | [distributed-runtime](docs/concepts/workers-and-placement.md) |
@@ -130,7 +130,7 @@ Scoped instructions add local navigation only:
 - `deploy/`, `scripts/`: Compose assets and operational CLIs.
 - `tests/`: unit and E2E harness; `tests/e2e/cases/{single_host,multihost,private,external}`
   grouped by environment; shared fixtures in `tests/e2e/support/`.
-- `docs/`: current guides; `docs/agents/` for agent standards and lessons;
+- `docs/`: `get-started/`, `concepts/`, `guides/`, `runbooks/`, `reference/`, `development/`; `docs/agents/` for agent standards and lessons;
   `docs/project/incidents/` for production incidents.
 
 ## Verification

@@ -38,7 +38,7 @@ sysfield-match 是单实例比赛控制面：它决定一场比赛应该有哪�
 | `services/detection` | 独立事件消费、规则检测、告警状态与查询 | 比赛资格、奖励、资源释放 |
 
 Detection 通过比赛分析凭据读取规范归档，拥有独立 SQLite 状态。常驻的评分服务（scorer，
-`scripts/blue_team/detection_bscore.py`，默认每 300 到 3600 秒一轮）消费告警并提交 B 榜调整，部署和恢复见[独立告警服务](detection.md)。
+`scripts/blue_team/detection_bscore.py`，默认每 3600 秒一轮，比赛中可设为 300）消费告警并提交 B 榜调整，部署和恢复见[独立告警服务](detection.md)。
 
 前端直接部署在独立域名根路径；认证、API 与观测代理同源。公开站与 Benchmark 不读取比赛会话或私有数据。见[应用部署](../guides/web-entrance.md#独立域名与应用入口)与[前端](../development/frontend.md)。
 
@@ -46,8 +46,8 @@ Detection 通过比赛分析凭据读取规范归档，拥有独立 SQLite 状�
 
 一次环境从意图到释放只经过一条路径；每一步的权威不同。
 
-1. **意图**：Campaign 进入 `open` 后，红队激活 Assignment。Match、席位、generation、flag 与计分规则由[比赛模型](competition-model.md)和[比赛运行](competition-model.md)定义。
-2. **放置**：控制面在第一次 apply 前选定 worker，写入 `runtime_placements`。此后该拓扑的所有操作只发往这台 worker；不迁移、不拆分。见[多宿主运行](workers-and-placement.md)。
+1. **意图**：Campaign 进入 `open` 后，红队激活 Assignment。Match、席位、generation、flag 与计分规则由[比赛模型](competition-model.md)定义，管理员流程见[运行一场比赛](../guides/run-a-competition.md)。
+2. **放置**：控制面在第一次 apply 前选定 worker，写入 `runtime_placements`（先向各候选 worker 的 Sysbox 做只读准入问询，再选）。此后该拓扑的所有操作只发往这台 worker；不迁移、不拆分。见[worker 与环境放置](workers-and-placement.md)。
 3. **收敛**：控制面把不可变 revision、拓扑、幂等键、截止时间和输入摘要交给 Sysbox 的 Apply；未知受理时只重用原 key。Run 以终态、错误类别和清理回执结束。
 4. **就绪与访问**：环境 ready 之后才发放接入；切换 Assignment 时原子更新活跃槽位、撤销旧租约、使旧接入包失效，数据面注销异步完成。
 5. **证据**：Tetragon 是规范归档的唯一 writer；蓝队和观察者按当前 Assignment/generation 授权读取与导出。见[观测与证据](observation.md)。
@@ -57,7 +57,7 @@ Detection 通过比赛分析凭据读取规范归档，拥有独立 SQLite 状�
 
 - 控制面只有一个实例；worker 数量只改变并行度，不改变协议。
 - 每台 worker 运行一套完整、独立的 Sysbox（API、agent、host-supervisor、状态库），不与别的 worker 共享数据库、签名密钥或注册。
-- 扩展靠控制面登记更多 worker；同一 Match 的不同 Assignment 可以落在不同 worker 上。一个环境只属于一个 worker。
+- 扩展靠在控制面登记更多 worker（登记保存在数据库的 `workers` 表，`worker add` 无需重启服务，见[管理 worker](../guides/workers.md)）；同一 Match 的不同 Assignment 可以落在不同 worker 上。一个环境只属于一个 worker。
 - 明确不支持：一个 Sysbox 跨多台宿主、环境跨 worker 拆分或迁移、一个 API 管理多个 agent、控制面多实例 HA。
 
 ## 5. 跨边界契约
@@ -80,7 +80,7 @@ HTTP 对外契约统一在 `services/match/api/sysfield.v1.yaml`：包括比赛 
 - 不提供公开网站、Benchmark 或社区内容。
 - 不把比赛规则、账号、计分或审批放进 Sysbox。
 - 不维护第二套与协议竞争的收敛截止、journal 或状态缓存。
-- 不承诺跨版本兼容旧产品入口；兼容只用于读取既有持久状态，见[命名与迁移](../guides/deploy.md)。
+- 不承诺跨版本兼容旧产品入口；兼容只用于读取既有持久状态，见[升级与回滚](../guides/upgrade.md#有意保留的历史兼容)。
 
 ## 7. 文档权威
 
@@ -88,10 +88,10 @@ HTTP 对外契约统一在 `services/match/api/sysfield.v1.yaml`：包括比赛 
 | --- | --- |
 | sysfield 与 Sysbox 的边界、词汇、跨边界动词 | [边界](boundaries.md) |
 | 账号、Match、Assignment、席位与授权 | [比赛模型](competition-model.md) |
-| 建赛、生命周期、赛题顺序与切换 | [比赛运行](competition-model.md) |
+| 建赛、生命周期、赛题顺序与切换 | [比赛模型](competition-model.md)、[运行一场比赛](../guides/run-a-competition.md) |
 | 计分、审计、队伍进度 | [计分与审计](scoring-and-audit.md) |
-| 环境放置、worker、网关、子网库存 | [多宿主运行](workers-and-placement.md) |
+| 环境放置、worker、网关、子网库存 | [worker 与环境放置](workers-and-placement.md)、[管理 worker](../guides/workers.md) |
 | 诊断、预算与人工收尾 | [卡住处置合同](../runbooks/stuck-environments.md#卡住处置合同) |
 | 观测、归档、导出 | [观测与证据](observation.md) |
-| 部署、升级与命名迁移 | [部署与配置](../guides/deploy.md) |
+| 部署、升级与命名迁移 | [部署与运行](../guides/deploy.md)、[升级与回滚](../guides/upgrade.md) |
 | 验证分层、套件与事故回归 | [测试与验收](../../tests/README.md)、[E2E 测试地图](../../tests/e2e/README.md)、[事故记录](../project/incidents/README.md) |

@@ -21,7 +21,7 @@ my-scenario/
     files/...
 ```
 
-- `metadata.yaml`：题目名称、难度、描述和 `task_low`、`task_mid`、`task_high`。
+- `metadata.yaml`：`name`、`difficulty`、`description`、`task_low`（必填）、`task_mid`、`task_high`，以及可见性字段与可选的 `substrate`（见下文）。
 - `canary.yaml`：`canary.flags[]` 的目标名称、节点和分值。运行时按 Assignment、generation 和 objective 派生 flag，bundle 不保存明文答案。
 - `sla.yaml`：可选的服务探测和节点进程检查。
 - `sysbox/`：标准 Sysbox project。敏感 flag 使用 `secret://input/<name>`，`team_index` 用于派生隔离网段。
@@ -68,6 +68,8 @@ contestant_observation: assignment
 ./sysfield scenario import --dir ./my-scenario --dry-run
 ./sysfield scenario import --dir ./my-scenario
 ```
+
+`import` 三选一：`--dir DIR`、`-s/--template 短名`（仅限 `prod/`，`scenario templates` 列出）、`--all`；`--api-url` 缺省读取 `SYSFIELD_API_URL`。
 
 `--dry-run` 只检查本地目录读取、符号链接和非空 `sysbox/` 子目录并预览文件数，不调用 API；不验证 metadata、HCL 语义或镜像可运行性。批量导入：
 

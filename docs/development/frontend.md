@@ -11,9 +11,9 @@ description: 比赛界面的路由、数据请求、组件与主题约定。
 
 ## 目录与依赖
 
-`src/app` 负责路由、身份门禁与布局；`src/features` 负责业务页面与请求。继续使用 cookie/CSRF 客户端和 `useResource` 身份边界，区分加载、空结果与失败状态。
+`src/app` 负责路由、身份门禁与布局（`AdminApp.tsx`、`ContestantApp.tsx`）；`src/features` 按领域（`auth`、`campaigns`、`contestant`、`dashboards`、`environments`、`participants`、`platform`）放业务页面与请求。请求经 `src/lib/api.ts` 的 cookie/CSRF 客户端，数据读取用 `src/hooks/use-resource.ts` 的 `useResource` 身份边界，区分加载、空结果与失败状态。
 
-基础组件位于 `apps/match/src/components/ui`，通过 `@/components/ui/*` 导入；业务组件保留在 `src/components` 上一级。字体与基础主题位于 `src/styles/tokens.css`，由 `src/index.css` 引入。Tailwind 扫描本地源码。组件由本仓库独立维护，不依赖公共站或 vendor 制品。来源见[组件说明](../../apps/match/src/components/ui/README.md)。
+基础组件位于 `apps/match/src/components/ui`，通过 `@/components/ui/*` 导入；跨领域业务组件放在 `src/components` 下（`ui` 之外），如 `data-table.tsx`。字体与基础主题位于 `src/styles/tokens.css`，由 `src/index.css` 引入。Tailwind 扫描本地源码。组件由本仓库独立维护，不依赖公共站或 vendor 制品。来源见[组件说明](../../apps/match/src/components/ui/README.md)。
 
 ## 样式与身份
 

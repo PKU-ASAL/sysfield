@@ -50,7 +50,7 @@ chmod 600 .env
 
 修改配置后运行 `make config-check`。
 
-Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据；旧实例转换与卷映射见[命名与兼容性]()。
+Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据；旧实例转换与卷映射见[旧实例升级](../guides/upgrade.md#旧实例升级)。
 
 ### 环境创建与就绪超时
 
@@ -85,38 +85,8 @@ Compose 默认值的 Assignment 的部署配置变化，不改变服务二进制
 - worker 的 `/run` 是共享挂载（systemd 宿主的默认状态），host-supervisor 需要它来管理网络命名空间。
 - 赛题镜像由 worker 上的 Docker 按赛题声明的来源拉取，worker 需要能访问对应的镜像仓库，或事先载入镜像。
 
-worker 的环境文件：
+worker 的环境文件 `worker.env` 由 `./sysfield worker init` 生成（0600，重复运行保留已有秘密），一般不手写；它写入的变量清单与说明见[三机部署详解的 2.2 节](../get-started/distributed.md#22-worker-环境文件)。`init` 不写 `PROFILES`，缺省为 `access observe`。
 
-```dotenv
-SYSFIELD_NODE_ROLE=worker
-COMPOSE_PROJECT_NAME=sysfield-worker
-SYSFIELD_DATA_DIR=/var/lib/sysfield-worker
-SYSFIELD_IMAGE=<后端发布镜像，与控制面相同>
-
-# 本机的 Sysbox
-SYSBOX_IMAGE=<Sysbox 镜像>
-SYSBOX_AGENT_ID=worker-01
-SYSBOX_API_TOKEN=<本 worker 专用>
-SYSBOX_POSTGRES_PASSWORD=<本 worker 专用>
-SYSBOX_API_HOST_ADDR=<本机管理地址>
-SYSBOX_AGENT_API=http://<本机管理地址>:39876
-
-# 接入网关与子网库存
-SYSFIELD_WG_CONTROL_TOKEN=<本 worker 专用，至少 32 字符>
-SYSFIELD_WG_PRIVATE_KEY=<本 worker 专用，openssl rand -hex 32>
-SYSFIELD_WG_ENDPOINT=<参赛者可达的本机地址>:39820
-SYSFIELD_WG_LISTEN_ADDR=<本机管理地址>:39881
-SYSFIELD_INVENTORY_HOST_ADDR=<本机管理地址>
-
-# 观测源与观测链路（observe profile；worker 默认 access observe）
-PROFILES=access observe
-SYSFIELD_TETRAGON_IMAGE=<固定版本的观测源镜像>
-SYSFIELD_OBS_VOLUME_ID=<本机观测盘的卷标识>
-SYSFIELD_OBSERVATION_LINK_TOKEN=<本 worker 专用，至少 32 字符；与控制面条目一致>
-SYSFIELD_OBSERVATION_LINK_HOST_ADDR=<本机管理地址>
-SYSFIELD_OBSERVATION_INGEST_URL=http://<控制面管理地址>:39882/internal/observation-ingest
-```
-
-worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值：它能创建和销毁拓扑，不能出现在参赛者可达的地址上。Sysbox 状态库只监听本机回环。专用观测盘的要求与单机相同，见[观测存储](../concepts/observation.md#观测磁盘安全门槛)；不需要观测的 worker 设 `PROFILES=access`。
+worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值：它能创建和销毁拓扑，不能出现在参赛者可达的地址上。Sysbox 状态库只监听本机回环。专用观测盘的要求与单机相同，见[观测存储](../concepts/observation.md#观测磁盘安全门槛)；不需要观测的 worker 在 `worker.env` 里设 `PROFILES=access`。
 
 `SYSFIELD_NODE_ROLE=worker` 只决定 `./sysfield sysbox …` 与 `scripts/compose.py` 使用 [worker 栈](../../deploy/worker/compose.yaml)；Sysbox 的初始化步骤与单机完全相同。

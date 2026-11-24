@@ -18,7 +18,7 @@ description: 独立域名、路由、唯一公开 origin、TLS、访问审计，
 | `/` | 比赛入口 |
 | `/admin`、`/admin/...` | 管理工作区 |
 | `/campaigns/...` | 参赛工作区 |
-| `/auth/continue` | 浏览器登录与比赛选择页面 |
+| `/auth/continue`、`/auth/activate` | 浏览器登录、比赛选择与队伍激活页面 |
 | `/auth/...` | 服务端认证协议 |
 | `/v1/...` | 比赛 API 与授权观测 |
 | `/grafana/...` | 管理员观测视图 |

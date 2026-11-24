@@ -12,7 +12,7 @@ import worker_registry as registry
 
 RESTART_HINT = ('A changed registry takes effect when `api` and `gateway` are recreated. Do that when no environment is '
                 'being created and nobody is submitting: `docker compose --dry-run up -d --no-deps api gateway` first, '
-                'then the same without --dry-run (see docs/guides/run-a-competition.md). Nothing was restarted.')
+                'then the same without --dry-run (see docs/guides/workers.md). Nothing was restarted.')
 REVISION_HINT = 'A new worker has no published scenario revisions yet: re-run `./sysfield scenario import` so every worker holds the same ones.'
 
 

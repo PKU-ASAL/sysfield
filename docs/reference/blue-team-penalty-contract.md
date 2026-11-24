@@ -245,7 +245,7 @@ Authorization: Bearer <campaign-bound scoring:adjustment:write token>
 
 ## 运行与诊断
 
-Docker 部署、凭据文件和启动命令见 [deploy/detector/README.md](../../deploy/detector/README.md)。评分器的主要配置：
+每场比赛一套检测与评分服务，用 `./sysfield detector up/publish/down/status` 管理，见[检测与评分](../guides/detector-and-scorer.md)和 [deploy/detector/README.md](../../deploy/detector/README.md)。评分器的主要配置：
 
 | 变量 | 含义 |
 | --- | --- |

@@ -37,12 +37,12 @@ description: 实例的目录与数据布局、日常运行、体检和可选组�
 
 要点：
 
-- **根分区小的主机，要在首次启动前**把 Docker 的 `data-root` 设到大盘（`/etc/docker/daemon.json` 的 `"data-root"`，重启 Docker 后生效），否则比赛数据库和 Loki 会写在根分区上。已有实例改 `data-root` 需要停服并迁移卷，按[运维指南](run-a-competition.md)的备份流程做，不要在比赛期间改。
+- **根分区小的主机，要在首次启动前**把 Docker 的 `data-root` 设到大盘（`/etc/docker/daemon.json` 的 `"data-root"`，重启 Docker 后生效），否则比赛数据库和 Loki 会写在根分区上。已有实例改 `data-root` 需要停服并迁移卷，按[备份与恢复](backup-restore.md#备份与恢复)的流程做，不要在比赛期间改。
 - Prometheus 的保留期和大小上限由 `PROMETHEUS_RETENTION_TIME`、`PROMETHEUS_RETENTION_SIZE` 限制（缺省 15 天、5GB）。
-- 把审计日志放到大盘：创建 `/data/sysfield/logs/nginx/`，属主与 nginx 日志属主一致，把示例里两处 `access_log` 路径改过去，并为该目录添加 logrotate；`nginx -t` 通过后 reload。示例默认仍用 `/var/log/nginx/`，因为那里已有宿主的轮转配置。
+- 把审计日志放到大盘：创建 `/data/sysfield/logs/nginx/`，属主与 nginx 日志属主一致，把示例里 `sysfield-audit.log` 的 `access_log` 路径改过去，并为该目录添加 logrotate；`nginx -t` 通过后 reload。示例默认仍用 `/var/log/nginx/`，因为那里已有宿主的轮转配置。
 - `SYSFIELD_DATA_DIR` 一旦确定就不要改：已有的观测归档和 Sysbox 状态都在它下面，换目录等于换了一个空实例。
 
-本指南负责准备实例和启动服务；发布、排障、备份与恢复见[运维指南](run-a-competition.md)。配置默认值以 [`.env.example`](../../.env.example) 与 [`compose.yaml`](../../deploy/compose.yaml) 为准。
+本指南负责准备实例和启动服务；升级与回滚见[升级与回滚](upgrade.md)，备份与恢复见[备份与恢复](backup-restore.md)，排障见[卡住处置](../runbooks/stuck-environments.md)与[资源不足](../runbooks/resource-shortage.md)。配置默认值以 [`.env.example`](../../.env.example) 与 [`compose.yaml`](../../deploy/compose.yaml) 为准。
 
 ## 原则
 
@@ -90,7 +90,7 @@ make health
 | --- | --- |
 | 环境文件 | 权限是否过宽（应为 0600）；compose 要求的变量是否都已设置（从 `deploy/compose.yaml` 读取，不另维护清单）；主密钥、WireGuard 私钥、控制令牌的长度和格式；数据库、Grafana 密码是否还是缺省或过于简单的值 |
 | 磁盘 | 数据根目录和 Docker 存储（`docker info` 的 `DockerRootDir`）剩余空间，低于 20 GiB 或 10% 告警 |
-| worker | 已登记的每台 worker 是否以自己的名字应答 Sysbox、接入网关与观测读端是否可达、子网库存是否应答；未设置 `capacity` 或已 `cordoned` 会提示；手写变量与 `workers.json` 同时存在会报失败 |
+| worker | 登记在数据库（`SYSFIELD_WORKER_REGISTRY=database`，数据根下有 `workers.backend`）时不在此探测（令牌只在数据库里），只提示用 `./sysfield worker list --admin …` 查看，并提醒环境文件里仍残留的旧 worker 变量；登记在 `workers.json` 或环境变量时，逐台检查是否以自己的名字应答 Sysbox、接入网关与观测读端是否可达、子网库存是否应答，未设置 `capacity` 或已 `cordoned` 会提示，手写变量与 `workers.json` 同时存在会报失败。登记与管理见[管理 worker](workers.md) |
 | API | `/health`、`/ready` |
 | 检测与评分 | 每个 `<数据根>/detector/<比赛>/`：四个密钥文件是否齐全且不可被所有人读取、发布模式、检测服务 `/healthz`、评分报告是否新鲜且无错误 |
 | 容器 | 本实例的容器是否都在运行、有无 `unhealthy` |

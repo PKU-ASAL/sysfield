@@ -99,8 +99,8 @@ For a behavior change, state:
 ## Documentation
 
 - One authoritative guide per topic. Link to it instead of copying.
-- Describe the current branch, not a proposal. Planned work belongs in
-  [ROADMAP](../project/roadmap.md); active work in [ongoing](../project/roadmap.md).
+- Describe the current branch, not a proposal. Planned and in-progress
+  work both belong in the [roadmap](../project/roadmap.md).
 - Describe a PR's semantic change per affected subsystem; see the
   [agent docs](README.md) for the checklist.
 - Update links and anchors; run `pnpm check:docs`.

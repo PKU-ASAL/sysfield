@@ -27,6 +27,10 @@ description: 升级、回滚与只读预检，以及旧实例的命名迁移和�
 - 动态赛题使用 `025_campaign_scenario_changes.sql`。曾独立应用其他编号草案的实例须单独审计，不能修改已发布校验和。
 - 现行目录删除规则以所在分支实现为准；未进入 main 的 dev 行为或迁移不能当作 main 能力，也不能直接应用到 main 实例。
 
+### 升级到数据库登记的 worker（迁移 042）
+
+靠 `SYSFIELD_SYSBOX_WORKERS_JSON`、`SYSFIELD_GATEWAYS_JSON`、`SYSFIELD_OBSERVATION_WORKERS_JSON` 等环境变量登记 worker、没有设 `SYSFIELD_WORKER_REGISTRY=database` 的旧实例，升级到包含 `042_workers.sql` 的版本后用 `./sysfield worker import --admin <已批准管理员>` 一次性迁入数据库，再重建 `api` 与 `gateway` 并删除环境文件里的旧变量；步骤与边界见[管理 worker](workers.md#登记保存在数据库里迁移-042)。迁移 041 到 044 的生产约束见页首。
+
 ### 只读升级兼容预检
 
 维护窗口内先运行只读预检，再决定是否替换镜像。它复用实例解析、只读 journal
@@ -112,7 +116,7 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 
 归档导出 gateway 的权限与现有取证 ZIP 属主属于恢复边界。新 ZIP 使用服务组 `10001` 和 `0440` 权限；升级保留已有文件的属主和校验和，不递归修改整个数据目录权限。
 
-### 升级到独立 Sysbox 与失败收尾（迁移 037、038）
+### 升级到独立 Sysbox 与失败收尾（迁移 037、038、039）
 
 适用于从迁移 036 及更早的 sysfield、早于 `81d878f8` 的 Sysbox 升级；目标版本应不早于 Sysbox `c530cadc`。两者在同一个维护窗口内一起更换：新的控制面依赖 Sysbox 关闭失败的 Run 并在 Destroy 时清点宿主；只换一边时，失败的环境仍会卡住。
 
@@ -128,7 +132,7 @@ python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
 1. 记录源码提交、镜像 digest、迁移状态；离线备份；运行上面的只读预检，结论必须是 `compatible`。
 2. 确认前提成立。任一 Sysbox 仍列出拓扑，或 `assignment_runtime_operations` 里有不在 `succeeded`、`handed_off` 的行，就停下。
 3. 停止控制面与 Sysbox 的全部服务，更换两边的镜像。Sysbox 的 `sysbox` 与 `sysbox-netns` 必须来自同一镜像；宿主内核需要支持 netns cookie。
-4. 启动。控制面启动时应用 037（放置记录）、038（释放的重试次数）与 039（失败类别）。不配置 `SYSFIELD_SYSBOX_WORKERS_JSON` 时，原有的那套 Sysbox 就是名为 `local` 的唯一 worker，无需其他改动。
+4. 启动。控制面启动时应用 037（放置记录）、038（释放的重试次数）与 039（失败类别）。不配置 `SYSFIELD_SYSBOX_WORKERS_JSON` 时，原有的那套 Sysbox 就是名为 `local` 的唯一 worker，无需其他改动。需要多台 worker 时，新部署设 `SYSFIELD_WORKER_REGISTRY=database` 并用 `worker add` 登记；仍靠环境变量登记的旧实例见下一节。
 5. 用一场测试比赛验证：开赛、环境就绪、重置一次、归档、清理完成。
 
 升级后的行为变化：

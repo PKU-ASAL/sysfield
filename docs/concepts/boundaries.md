@@ -38,7 +38,7 @@ description: sysfield 与 Sysbox 的职责划分、跨边界动词与释放证�
 - **幂等键跨边界传递**：sysfield 重试沿用同一个 key；Sysbox 对同一个 key 返回原 Run。
 - **截止时间由消费者选择、由运行时执行**：sysfield 把 `deadline_at` 放进请求，Sysbox 在执行时强制；不存在两套互相竞争的收敛截止。
 - **未知不重放**：结局未知时只允许 observe / recover / 同 key 重试，不允许新 key 或 force。
-- **管理员确认残留不是证明**：worker 不可达时，管理员可以让重置越过“等不到释放证明”继续（[竞赛运行](competition-model.md)），但这只是 sysfield 一侧的决定：旧代仍记为未释放，操作继续重试，peer 地址与子网仍被占用，只有 worker 自己的释放证据才能解决它。
+- **管理员确认残留不是证明**：worker 不可达时，管理员可以让重置越过“等不到释放证明”继续（见[比赛模型](competition-model.md)中的“确认残留”），但这只是 sysfield 一侧的决定：旧代仍记为未释放，操作继续重试，peer 地址与子网仍被占用，只有 worker 自己的释放证据才能解决它。
 
 ### 释放证据
 
@@ -82,11 +82,11 @@ description: sysfield 与 Sysbox 的职责划分、跨边界动词与释放证�
 
 **扩展靠 sysfield 接入更多实例**：
 
-- 控制面用 `SYSFIELD_SYSBOX_WORKERS_JSON` 登记 N 个 worker；每个 worker 是一套完整、独立的 Sysbox。
+- 控制面登记 N 个 worker；登记保存在数据库 `workers` 表（迁移 042，`SYSFIELD_WORKER_REGISTRY=database`），旧实例仍可用 `SYSFIELD_SYSBOX_WORKERS_JSON` 等四个环境变量并用 `worker import` 迁移。每个 worker 是一套完整、独立的 Sysbox。
 - 环境只落在一个 worker 上：第一次 apply 前由 sysfield 选定并写入 `runtime_placements`，之后该拓扑的全部调用只发往这台；**不迁移、不拆分**。
 - 同一 Match 的不同 Assignment 可以落在不同 worker 上；重置后新一代优先留在原 worker。
-- 容量按 worker 计算（`capacity` 或 Sysbox 自身准入）；清理未完成的环境仍占名额；无可用 worker 时不发请求并重试。
-- 加 worker：worker 侧 prepare/enroll → 控制面更新四项清单（Sysbox、网关、子网库存、观测链路）→ 向新 worker 重传赛题（内容相同、摘要一致）→ 重启 api。下线先 `cordoned` 排空、清理完成后删除清单。
+- 容量按 worker 计算（`capacity` 或 Sysbox 自身准入；放置前先做只读 admission-check，见[worker 与环境放置](workers-and-placement.md)）；清理未完成的环境仍占名额；无可用 worker 时不发请求并重试。
+- 增减 worker 用 `./sysfield worker add / cordon / capacity / retire`：add 依次探测、登记为 `pending`、回填赛题并核对摘要、再激活，无需重启服务；下线先 `cordoned` 排空，再 `retire`（终态，不删除）。步骤见[管理 worker](../guides/workers.md)。
 
 **明确不支持**：一个 Sysbox 跨多台宿主、环境跨 worker 拆分或迁移、一个 API 多个 agent、控制面多实例 HA（这是控制面自身的课题）。
 

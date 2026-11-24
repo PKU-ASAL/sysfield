@@ -7,13 +7,11 @@ description: 管理员从准备赛题、建赛、开赛，到暂停恢复单个�
 
 实体与规则见[比赛模型](../concepts/competition-model.md)。赛题的编写与导入见[赛题编写](scenarios.md)。
 
-实体、生命周期状态机和权限不变量以上文模型为准；本节只描述管理员的步骤与操作语义。
-
 本文是管理员运行一场比赛的流程与操作语义。实体、生命周期状态机和权限不变量见[比赛模型](../concepts/competition-model.md)；提交与计分见[计分与审计](../concepts/scoring-and-audit.md)。本文不重新定义模型规则；两者冲突时以模型为准。
 
 ## Offensive 流程
 
-## 准备赛题
+### 准备赛题
 
 先导入包含 `sysbox/` 子目录的赛题 bundle；发布后 revision 不可变，比赛只引用已发布的 revision，不直接引用本地目录。
 
@@ -21,31 +19,33 @@ description: 管理员从准备赛题、建赛、开赛，到暂停恢复单个�
 ./sysfield scenario import --dir ./my-scenario
 ```
 
-创建运行资源前，须在目标 Sysbox 宿主完成[制品预检](scenarios.md#建赛前的目标宿主预检)，并导出 `SYSFIELD_PREFLIGHT_HOST=local`。CLI 不会自动拉取或构建缺失镜像。
+创建运行资源前，须在目标 Sysbox 宿主完成[制品预检](scenarios.md#建赛前的目标宿主预检)，并导出 `SYSFIELD_PREFLIGHT_HOST=local`；`campaign up` 在发布前会对每道题再跑一次同样的预检，未设该变量即拒绝。CLI 不会自动拉取或构建缺失镜像。
 
-## 创建比赛
+### 创建比赛
 
 比赛配置包括名称、模式、时间窗、并行环境上限和重置策略；`offensive` 是默认模式，每支导入队伍都是红队。
 
-CLI 的 `campaign up` 执行完整的发布、建赛、登记和开赛流程，不只创建草稿；先完成目标宿主预检，再使用自己的比赛配置。管理控制台可以分别完成这些步骤。队伍 ID 是平台内部标识，不要求使用学号；管理员导入或添加队伍后分发一次性邀请，队伍激活后领取长期 token。
+CLI 的 `./sysfield campaign up -f <yaml>` 执行完整的预检、发布、建赛、登记、开赛并等待就绪，不只创建草稿；先完成目标宿主预检，再使用自己的比赛配置。管理控制台可以分别完成这些步骤。队伍 ID 是平台内部标识，不要求使用学号；管理员导入或添加队伍后分发一次性邀请，队伍激活后领取长期 token。
 
-## Campaign YAML
+### Campaign YAML
 
 格式示例见 [`campaigns/campaign.example.yaml`](../../campaigns/campaign.example.yaml)。该文件用于 CLI 批量编排，不等同于只创建草稿。
 
 | 字段 | 规则 |
 | --- | --- |
 | `campaign_id`、`teams[].id` | CLI 配置使用小写资源 ID；管理控制台可以生成 ID |
-| `teams`、`scenarios` | 至少一支队伍和一道赛题；赛题使用 `scripts/lib.py` 中的短名 |
+| `name` | 比赛显示名，缺省同 `campaign_id` |
+| `teams`、`scenarios` | 至少一支队伍和一道赛题；赛题写 `campaigns/scenarios/prod`、`test` 下的目录名（见 [`campaigns/README.md`](../../campaigns/README.md)），不带路径；已退役的题只能用 `scenario import --dir` 导入 |
 | `mode` | `offensive` 或 `adversarial`，默认 `offensive` |
 | `matches` | Offensive 通常省略，队伍登记时自动创建 Match；Adversarial 必须显式列出红蓝配对和赛题 |
 | `disclosure` | `low`、`mid` 或 `high` |
 | `reset_max`、`reset_cooldown_seconds` | 选手重置额度与冷却；额度为 0 时禁用选手请求 |
-| `window_open_offset`、`window_close_offset` | 相对执行建赛命令时刻的偏移，支持 `s`、`m`、`h` |
+| `window_open_offset`、`window_close_offset` | 相对执行建赛命令时刻的偏移，支持 `s`、`m`、`h`；缺省 `-1m` 与 `6h` |
+| `release_rules` | 可选；按赛题名给出 `mode`（`auto`、`force_open`、`force_closed`）与 `prerequisites`（同一 YAML 内其他赛题名），规则见[赛题发布与解锁](#赛题发布与解锁) |
 
 赛题发布不创建环境；环境在队伍登记或 Adversarial Match 创建时建立，在比赛开放且选手激活后运行。
 
-## 队伍、Match 与环境
+### 队伍、Match 与环境
 
 登记一支红队时，平台在一个事务中创建一个属于该红队的 Match、一个固定红席、按赛题顺序排列的 Assignment，以及每个 Assignment 当前 generation 所需的 flag 摘要和观测归属。实体关系见[比赛模型](../concepts/competition-model.md#实体)。
 
@@ -53,13 +53,13 @@ CLI 的 `campaign up` 执行完整的发布、建赛、登记和开赛流程，�
 
 因此“加入队伍”不是参赛步骤，管理员不需要为每道题单独建对局。一个 Match 的初始题目清单在登记或配对创建时确定；`committed/open` 阶段可追加赛题环境，固定席位和既有环境归属不变。
 
-## 参赛者与管理员操作
+### 参赛者与管理员操作
 
 红队首次登录后才触发环境激活与收敛。红席可以获取本队当前环境的攻击接入、提交当前 generation 的 flag，并在策略允许时申请重置。
 
 管理员可以在比赛工作区查看所有 Match 和 Assignment，并对具体环境执行启动、停止、重置和状态检查。重置会撤销旧接入、轮换 flag、保留成绩与历史观测，只有新环境重新就绪才算完成。暂停、恢复与单环境归档的语义见[比赛模型](../concepts/competition-model.md#赛题成员关系与历史)。
 
-## 关赛与清理
+### 关赛与清理
 
 关闭（`closed`）停止新接入与计分，保留运行环境供取证；归档（`archived`）保留成绩、事件与规范观测，再经持久清理流程释放运行资源。只有所有 Assignment 的 `assignment_cleanup=complete` 后才认为环境、接入和拓扑已经释放。
 
@@ -67,7 +67,7 @@ CLI 的 `campaign up` 执行完整的发布、建赛、登记和开赛流程，�
 ./sysfield campaign down -f campaigns/my-offensive.yaml
 ```
 
-`down`/归档不删除比赛记录。重新开始全新的联测应使用新的比赛 ID；不要把清空数据库或游标当作归档替代；废弃隔离实例也须先完成有归属的资源回收与备份确认。
+`campaign down` 归档该比赛；`campaign clean` 归档并等待资源释放完成，`campaign status` 查看各环境状态。归档不删除比赛记录。重新开始全新的联测应使用新的比赛 ID；不要把清空数据库或游标当作归档替代；废弃隔离实例也须先完成有归属的资源回收与备份确认。
 
 ## Adversarial 流程
 
@@ -96,9 +96,9 @@ Adversarial 适合需要明确红蓝对手的比赛；如果只需要红队攻�
 
 ## 赛题发布与解锁
 
-发布顺序与依赖关系分离。本题只说明发布规则的操作语义；上线迁移与回滚见[部署](upgrade.md#升级与回滚)，不要在仍有比赛运行时为启用本功能重启服务或执行迁移。
+发布顺序与依赖关系分离。本节只说明发布规则的操作语义；上线迁移与回滚见[部署](upgrade.md#升级与回滚)，不要在仍有比赛运行时为启用本功能重启服务或执行迁移。
 
-## 使用方式
+### 使用方式
 
 - **建赛**：选择赛题后，在“发布顺序与前置条件”中调整顺序，为每题选择模式与前置题。建赛一次提交完整规则，不存在先开赛再补规则的窗口。
 - **开赛前**：比赛赛题页可编辑全部当前赛题的顺序、前置关系和模式；即使已创建 Match，也不改写历史环境归属及其 ordinal。
