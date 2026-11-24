@@ -80,6 +80,15 @@ description: 环境创建、重置或释放卡住时：时间预算、诊断到�
 
 不要为了让 Destroy 通过而删除所有权记录或放宽坐标校验。
 
+#### 一个节点先退出，整套拓扑的销毁一直失败
+
+现象：控制面 `suspend` 操作反复以 `observation_unknown` 结束，每约 10 分钟重试一次，拓扑里其他容器仍在运行。**日志里看不到原因**：控制面 api、gateway 和 worker 各服务的容器日志都没有错误文本，原文只在 worker 的 Sysbox 数据库里。
+
+1. 在所属 worker 上读 Sysbox 数据库 `sysbox_runs`（只读）：按拓扑名筛 `status=failed`，看 `data->>'op'`、`data->>'error_code'` 和 `data->>'error'`。拓扑名里的拓扑 ID 才是唯一标识；同一台 worker 上可能有名字相同的节点属于别的拓扑。
+2. 若错误是 `attachment link replaced or absent: Link not found`，核对该节点保存的链接记录（生命周期聚合里该节点资源的附件）：接口索引、名字、所有权 alias，再在主机默认命名空间和该拓扑的各个网络命名空间里按这三者查找。
+3. 三者都找不到，是节点退出后链接已消失，等待 Sysbox 的修复（见[2026-11-24 事故](../project/incidents/2026-11-24-node-exit-blocks-destroy.md)）；索引处出现了别的链接，则是被占用，**不要**放宽校验。
+4. 在补丁上线前不要手动删除容器：Sysbox 状态仍显示存在，sysfield 依旧不认账。可以用“放弃等待”让队伍用新一代继续比赛，旧代继续隔离、释放意图保留。
+
 #### libvirt：目录存在但没有托管记录
 
 现象：`sysbox-lv-*` 目录存在，但没有 `.sysbox-managed.json`（崩溃早于第一次记录写入），无法归属到 owner。
