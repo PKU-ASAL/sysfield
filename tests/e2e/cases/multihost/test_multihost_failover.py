@@ -99,6 +99,9 @@ def test_failover_and_scale_out_without_dsh(failover_platform, tmp_path, request
             return None
         if any(found[i]["error"] not in (None, *allow) for i in identities):
             return None
+        # A deployed environment is being read: `pending` is what the service reports for one that never ran.
+        if any(found[i]["state"] == "pending" for i in identities):
+            return None
         return found
 
     def board() -> dict:
