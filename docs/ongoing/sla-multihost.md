@@ -27,6 +27,8 @@ SLA 由四个部分组成，全部按单机设计：
 5. 增删 worker 不重启任何服务，沿用注册表 epoch 刷新。
 6. 单机行为与配置不变。
 
+> **实施进度（2026-11-24）**：第 1 步（收集器按 worker 汇总，#153）已合并；本次完成第 2 步（迁移 044、join 的 `sla` 段、`worker add` 探测、worker 栈的 `blackbox`）；第 3 步（把探测地址带进 `/v1/sla-targets` 与收集器的 `__probe_host`、Prometheus 配置、告警、`worker` 标签、文档）和真实栈验证未做。
+
 ## 3. 方案
 
 ### 3.1 worker 栈新增两个服务（`observe` profile，默认随观测启用）

@@ -115,3 +115,28 @@ func TestNamedInventoryKeysEveryServingWorkerByNameAndKeepsRetiredOnes(t *testin
 		t.Errorf("a pending worker is not an inventory source: %s", got)
 	}
 }
+
+const joinBase = `{"schema":1,"name":"worker-n","sysbox":{"url":"http://10.0.0.7:39876","token":"` + tokA + `"},"gateway":{"id":"gateway-worker-n","url":"http://10.0.0.7:39881","control_token":"` + tokB + `"},"inventory_url":"http://10.0.0.7:39892/network-subnets"`
+
+func TestTheSLASectionOfAJoinRecordIsTheWorkersBlackboxAndItsAbsenceMeansNoSLA(t *testing.T) {
+	with, err := FromJoin([]byte(joinBase + `,"sla":{"blackbox_url":"http://10.0.0.7:9115/"}}`))
+	if err != nil || with.BlackboxURL != "http://10.0.0.7:9115" {
+		t.Fatalf("%+v %v", with, err)
+	}
+	without, err := FromJoin([]byte(joinBase + `}`))
+	if err != nil || without.BlackboxURL != "" {
+		t.Fatalf("an older join record means no SLA: %+v %v", without, err)
+	}
+	for name, bad := range map[string]string{
+		"not a url":       `,"sla":{"blackbox_url":"nonsense"}}`,
+		"has a path":      `,"sla":{"blackbox_url":"http://10.0.0.7:9115/probe"}}`,
+		"has credentials": `,"sla":{"blackbox_url":"http://u:p@10.0.0.7:9115"}}`,
+		"unknown in sla":  `,"sla":{"blackbox_url":"http://10.0.0.7:9115","token":"x"}}`,
+		"empty section":   `,"sla":{}}`,
+		"wrong scheme":    `,"sla":{"blackbox_url":"ftp://10.0.0.7:9115"}}`,
+	} {
+		if _, err := FromJoin([]byte(joinBase + bad)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
