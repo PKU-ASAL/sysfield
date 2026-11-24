@@ -43,6 +43,29 @@ def elastic_platform(tmp_path_factory):
             stack.stack._remove_dsh_network()
 
 
+@pytest.fixture(scope="module")
+def failover_platform(tmp_path_factory):
+    """Like ``elastic_platform`` but for the suite that needs no model: no audit proxy, room for two environments
+    on each worker, and the third worker waits until the test boots it."""
+    lab_file = os.environ.get("E2E_WORKER_LAB")
+    if not lab_file:
+        raise RuntimeError("the failover E2E requires E2E_WORKER_LAB; see tests/e2e/env/worker-lab-elastic.example.json")
+    config = LabConfig.load(Path(lab_file))
+    if len(config.deferred) != 1 or len(config.workers) != 3:
+        raise RuntimeError("the failover lab needs three workers, one of them deferred")
+    with WorkerLab(config) as lab:
+        stack = ElasticStack(lab, tmp_path_factory.mktemp("e2e-failover"),
+                             worker_capacity=int(os.environ.get("E2E_WORKER_CAPACITY", "2")), audit=False)
+        evidence = Evidence(lab.run_id)
+        try:
+            stack.start()
+            yield stack, stack.endpoints(), evidence
+        finally:
+            evidence.write(lab.run_dir / "failover-evidence.json")
+            stack.capture_diagnostics()
+            stack.stop()
+
+
 class Stages:
     """Numbered stage banners with their duration, so a long run can be followed and a failure placed."""
 

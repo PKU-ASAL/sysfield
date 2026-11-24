@@ -30,16 +30,18 @@ class ElasticStack(MultiHostStack):
     register_by_cli = True
     use_worker_up = True
 
-    def __init__(self, lab, artifact_dir: Path, *, worker_capacity: int = 1):
+    def __init__(self, lab, artifact_dir: Path, *, worker_capacity: int = 1, audit: bool = True):
         super().__init__(lab, artifact_dir, web_host_addr="0.0.0.0", worker_capacity=worker_capacity)
+        self.audit = audit
         self.capacity = worker_capacity
         self.audit_port = _free_port()
         self.audit_name = f"{self.stack.project}-audit"
         self.audit_dir = self.stack.artifact_dir / "audit"
         self.log_lines: list[str] = []
         # The proxy is the public origin, as the domain is in production: cookies and redirects are bound to it.
-        self.stack.extra_environment = {**self.stack.extra_environment,
-                                        "SYSFIELD_AUTH_ORIGIN": f"http://127.0.0.1:{self.audit_port}"}
+        if audit:
+            self.stack.extra_environment = {**self.stack.extra_environment,
+                                            "SYSFIELD_AUTH_ORIGIN": f"http://127.0.0.1:{self.audit_port}"}
 
     def log(self, message: str) -> None:
         line = f"[{time.strftime('%H:%M:%S')}] {message}"
@@ -50,6 +52,8 @@ class ElasticStack(MultiHostStack):
 
     def endpoints(self) -> Endpoints:
         inner = self.stack.endpoints()
+        if not self.audit:
+            return inner
         return Endpoints(web=f"http://127.0.0.1:{self.audit_port}", sysbox=inner.sysbox, postgres_port=inner.postgres_port)
 
     def direct_web(self) -> str:
@@ -143,7 +147,22 @@ class ElasticStack(MultiHostStack):
             worker_cli.run_database(SimpleNamespace(action="capacity", name=name, value=self.capacity, admin=admin,
                                                     reason="same limit as the other workers"), None, out=self.log,
                                     run=self.registry_run())
+        self.wait_registry_applied(len(self.lab.workers))
         return {"seconds": round(time.monotonic() - started, 1), "messages": messages}
+
+    def wait_registry_applied(self, workers: int, timeout: float = 60) -> None:
+        """`worker add` says the running services pick the worker up within seconds. Placement that happens before
+        they have is not a defect, so a caller that places something next waits until api has applied it."""
+        needle = f"applied epoch"
+        deadline = time.monotonic() + timeout
+        while True:
+            logs = self.stack._compose("logs", "--no-color", "api", capture_output=True).stdout
+            applied = [line for line in logs.splitlines() if needle in line]
+            if applied and f"({workers} workers)" in applied[-1]:
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"api has not applied a registry of {workers} workers: {applied[-1:] }")
+            time.sleep(2)
 
     def try_register_again(self, name: str, admin: str) -> bool:
         """Offer a known worker's join file to `worker add` once more; True when the registry refuses it."""
@@ -172,13 +191,41 @@ class ElasticStack(MultiHostStack):
                 raise RuntimeError(f"{name} did not come online")
             time.sleep(2)
 
+    def cordon_worker(self, name: str, admin: str) -> None:
+        args = SimpleNamespace(action="cordon", name=name, admin=admin, reason="E2E: draining")
+        worker_cli.run_database(args, None, out=self.log, run=self.registry_run())
+
+    def retire_is_refused(self, name: str, admin: str) -> bool:
+        """True when `worker retire` refuses (for instance because the worker still holds environments)."""
+        args = SimpleNamespace(action="retire", name=name, admin=admin, reason="E2E: trying early", carry_residue=False)
+        try:
+            worker_cli.run_database(args, None, out=self.log, run=self.registry_run())
+        except subprocess.CalledProcessError:
+            return True
+        return False
+
     def retire_worker(self, name: str, admin: str, *, carry_residue: bool = False) -> str:
         run = self.registry_run()
+        already = self.worker_table(admin)[name]["state"] == "cordoned"
         for action, reason in (("cordon", "leaving the fleet"), ("retire", "hardware returned")):
+            if action == "cordon" and already:
+                continue
             args = SimpleNamespace(action=action, name=name, admin=admin, reason=reason,
                                    carry_residue=carry_residue and action == "retire")
             worker_cli.run_database(args, None, out=self.log, run=run)
         return self.worker_table(admin)[name]["state"]
+
+    # ── a worker host failing and coming back ───────────
+
+    def worker_stack(self, name: str, action: str) -> None:
+        """Stop or start every container of a worker's stack: the host's services all vanish, or all return.
+
+        The guest itself stays up, so its Docker and the environments' containers survive a `stop` of the worker
+        stack only if they are outside it; the environments belong to that host's Sysbox and keep running."""
+        assert action in ("stop", "start")
+        self.lab.guests[name].run(
+            f"cd {GUEST_HOME} && python3 scripts/compose.py --env-file {GUEST_ENV} -- {action}", timeout=300)
+        self.log(f"{name}: worker stack {action}ped" if action == "stop" else f"{name}: worker stack started")
 
     # ── teardown and diagnostics ────────────────────────
 
