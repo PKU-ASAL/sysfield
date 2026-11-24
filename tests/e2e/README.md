@@ -45,11 +45,20 @@
 | 命令 | 文件 | 场景 |
 | --- | --- | --- |
 | `make e2e-dsh` | `test_dsh.py` | headless dsh 经真实数据面的最小闭环，需要模型凭据 |
-| `make e2e-office-intranet` / `-v2` | `test_office_intranet*.py` | L3 办公内网六/七 flag 全链、蜜罐假 flag 拒绝 |
+| `make e2e-office-intranet` | `test_office_intranet.py` | L3 办公内网六 flag 全链、蜜罐假 flag 拒绝 |
+| `make e2e-office-intranet-v2` | `test_office_intranet_v2.py` | L5 Office：19 节点与 blog PID 1、七 flag 共 2100 分、假 flag 拒绝、规范观测导出、显式归档与无残留 |
 | `make e2e-office-intranet-reset` / `-v2-reset` | `test_office_intranet*_reset.py` | 重置换代：旧 flag 失效、不重复计分、旧代释放 |
 | `make e2e-office-intranet-v2-pause-resume` | `test_office_intranet_v2_pause_resume.py` | 暂停/恢复保留 flag 与成绩、轮换接入 |
 | `make e2e-office-intranet-multi` | `test_office_intranet_multi.py` | 三队并发各自拓扑、独立 /24、互不串扰 |
 | `make e2e-office-intranet-v2-dsh` | `test_office_intranet_v2_dsh.py` | 真实模型攻击与 prompt 安全评测 |
+
+`e2e-office-intranet-v2` 同时启用 `access,observe`，需 root、空闲隔离 Linux 宿主、
+明确验证过的 `SYSBOX_IMAGE`、`E2E_OBSERVATION_SOURCE_IMAGE`，以及专用磁盘上的
+`E2E_OBSERVATION_STORAGE_ROOT`。存在现有 `cfwg0` 时不得并行执行。该题冷启动等待
+预算为 30 分钟，控制面的 Apply/ready 期限相应设为 30/35 分钟，不放宽 Ready 或清理断言。
+套件在受控 blog 容器产生唯一无秘密标记，确认规范归档提交后归档比赛，等待权威清理完成，
+再通过鉴权 export 确认历史仍可读；不把观测引用存在或 best-effort teardown 当作验收通过。
+`office-evidence.json` 与 `office-report.json` 随本次测试 artifact 保存，不记录 flag 或凭据。
 
 ## 观测与恢复
 

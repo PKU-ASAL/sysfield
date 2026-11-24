@@ -213,3 +213,17 @@ Evidence: [agent docs](README.md).
 For every bug, ask which sibling paths share the defect: other 409s, other
 release intents, other mounted files, other suites with shared temp paths.
 Evidence: [review checklist](README.md#review-a-change).
+
+## Scenario process startup
+
+**Reload must not become a second startup.**
+Image ENTRYPOINT/CMD and provisioners can race. Apache `-k graceful` can start
+a daemon before the image foreground process, causing PID1 to exit with
+"already running" even though provisioning reports success. Wait for the
+image primary PID (PID 1) and signal it; fail if the primary never appears
+or signalling never succeeds. A prior PID-file check does not make a
+start-capable reload command a signal-only operation.
+Evidence: [scenario startup](../scenarios.md#docker-主进程与初始化并发),
+[Office incident](../incidents/2026-11-20-office-apache-startup.md),
+`test_blog_reload_waits_for_the_container_main_apache`,
+`test_blog_reload_fails_if_primary_never_starts`.

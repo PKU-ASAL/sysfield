@@ -1,5 +1,14 @@
 # 重要变化
 
+## 未发布：Office blog 仅向镜像主进程发送 Apache 平滑重载信号
+
+仅修改 `L5-office-intranet` 的初始化脚本和配套验证，不改变 HCL、镜像、漏洞、flag、平台接口或数据库。
+
+- 保留已有的 PID 1 等待门槛和超时，不接受其他 Apache PID；将后续 `apache2 -k graceful` 改为 `kill -USR1 1`，重载操作本身不再可能启动另一个后台 Apache。信号连续失败仍令初始化失败。
+- 回归覆盖延迟启动、错误/非法/缺失 PID、信号重试与耗尽、配置错误；测试替换 shell 的 `kill` builtin，绝不向测试宿主真实 PID 1 发信号。
+- Office v2 真实套件检查全部节点、blog 前台进程、七个 flag 共 2100 分及假 flag 拒绝；启用真实观测并核对带新标记的规范归档，显式等待归档清理并检查无残留。新增观测前提见 [E2E 地图](../tests/e2e/README.md#赛题与解题)。
+- 兼容：不需要重建赛题镜像，但必须重新导入生成新 revision；已发布 revision 和已运行环境不自动更新。旧的启动验证记录不替代本分支完整验收结果。
+
 ## 未发布：两条真实栈 E2E 全部用 `worker add` 建车队，快速版加入检测阶段
 
 只涉及测试与 harness，不改产品行为。依赖空车队启动（`SYSFIELD_WORKER_REGISTRY=database`）。

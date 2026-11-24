@@ -8,6 +8,7 @@
 
 | 日期 | 事故 | 组件 | 状态 | 回归入口 |
 | --- | --- | --- | --- | --- |
+| 2026-11-20 | [Office blog 的 Apache 启动竞态](2026-11-20-office-apache-startup.md) | 赛题 Docker 初始化 | 修复待合并 | `test_office_v2_contract.py`；`e2e-office-intranet-v2` |
 | 2026-11-21 | [未激活队伍无法选择或导出邀请](2026-11-21-team-activation-selection.md) | 比赛详情 HTTP 序列化 | 代码修复，待发布 | `TestCampaignTeamActivationStateVisibility` |
 | 2026-11-16 | [选手重置长时间卡住](2026-11-16-reset-stuck.md) | Sysbox 策略证据与失败收尾；sysfield 恢复闭环 | 已修复 | `make e2e-failure-recovery`；Sysbox `make test-incident-e2e` |
 | 2026-11-19 | [worker 容量准入被误判为 payload 冲突](2026-11-19-worker-admission-refused.md) | sysfield 适配与放置；部署容量 | 已修复 | `make e2e-worker-admission`；Go 适配器/reconcile 单测 |
@@ -20,6 +21,7 @@
 | --- | --- | --- | --- |
 | 容量或可达性暂时不足 | worker 拒绝接纳、没有可选 worker、心跳过期 | 不创建 Run；apply 保持 pending，退避重试；诊断 `waiting_for_worker` | `e2e-worker-admission`；placement 单测 |
 | 不可变 payload 冲突 | 同一幂等 key 绑定了不同请求 | 不重试、不换 key；进入 `blocked`，等待重建/重置/归档接手 | 适配器与 reconcile 单测 |
+| 镜像主进程与初始化竞态 | provisioner 的重载隐式另起服务 | 等待镜像主进程，只发重载信号；超时必须失败 | Office contract 单测；`e2e-office-intranet-v2` |
 | 首次 Apply 在 worker 上失败 | 构建中途失败、资源障碍 | 关闭 Run 并产生停止回执；按预算重建；旧代在原 worker 释放 | `e2e-failure-recovery`、`e2e-multihost-failures` |
 | 执行进程被中断 | Apply/Destroy 进行中 host-supervisor 或 agent 被杀 | 恢复时先证明子进程终止，再提交终态；授权不得凭过期释放 | `e2e-failure-recovery`；Sysbox `test-incident-e2e` |
 | 证据身份冲突 | 命名空间 inode 复用、旧策略记录残留 | 按命名空间生命周期区分；旧证据无法证明时拒绝，不回退 inode | Sysbox policy lifetime 单测 |
