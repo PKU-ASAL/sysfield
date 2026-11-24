@@ -412,3 +412,47 @@ tests:
     - eval_time: 6m
       alertname: sysfieldObservationReplayUnavailable
       exp_alerts: []
+  - name: a worker's probe host that cannot be scraped is not a service that is down
+    interval: 1m
+    input_series:
+      # worker-a's Blackbox answers, worker-b's does not: two targets behind each, labelled like the collector's targets.
+      - series: 'up{job="blackbox",worker="worker-a",instance="10.204.1.10:80"}'
+        values: '1+0x10'
+      - series: 'up{job="blackbox",worker="worker-b",instance="10.204.2.10:80"}'
+        values: '0+0x10'
+      - series: 'up{job="blackbox",worker="worker-b",instance="10.204.2.11:80"}'
+        values: '0+0x10'
+      # A service that is simply down on a healthy probe host is probe_success=0 with up=1: no probe-host alert.
+      - series: 'up{job="blackbox",worker="worker-c",instance="10.204.3.10:80"}'
+        values: '1+0x10'
+      - series: 'probe_success{job="blackbox",worker="worker-c",instance="10.204.3.10:80"}'
+        values: '0+0x10'
+      - series: 'sla_collector_worker_unprobed{worker="worker-d"}'
+        values: '1+0x20'
+      - series: 'sla_collector_worker_error{worker="worker-e"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: sysfieldSLAProbeHostUnreachable
+        exp_alerts:
+          - exp_labels: {severity: warning, worker: worker-b}
+            exp_annotations:
+              summary: "A worker's service probe (Blackbox) cannot be scraped"
+              description: "The SLA series of the environments on this worker have no data, which is not the same as the services being down. Check the worker's blackbox container and its management address."
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+      - eval_time: 12m
+        alertname: sysfieldSLAWorkerUnprobed
+        exp_alerts:
+          - exp_labels: {severity: warning, worker: worker-d}
+            exp_annotations:
+              summary: "A worker is registered without a service probe"
+              description: "Its environments are not probed at all. Enable the observe services on the worker or re-run worker init and worker add after upgrading it."
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+      - eval_time: 6m
+        alertname: sysfieldSLAWorkerUnreadable
+        exp_alerts:
+          - exp_labels: {severity: warning, worker: worker-e}
+            exp_annotations:
+              summary: "The SLA collector could not list a worker's environments"
+              description: "That worker's targets are missing from the probe list for now. Its Sysbox does not answer the control plane."
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"

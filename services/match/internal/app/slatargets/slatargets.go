@@ -14,7 +14,13 @@ type Topology struct {
 // Worker is one execution host's answer. Error is set, and Topologies reflects only what was read, when the host
 // could not be fully asked: the collector must not treat a missing topology as absent then.
 type Worker struct {
-	Worker     string     `json:"worker"`
+	Worker string `json:"worker"`
+	// ProbeHost is the host:port of the worker's own service probe, which Prometheus scrapes for this worker's
+	// targets. Unprobed means the worker is registered but has no probe, so the control plane cannot reach its
+	// environment network and must not pretend to probe it. Neither set is a single host, probed by the control
+	// plane's own Blackbox.
+	ProbeHost  string     `json:"probe_host,omitempty"`
+	Unprobed   bool       `json:"unprobed,omitempty"`
 	Error      string     `json:"error,omitempty"`
 	Topologies []Topology `json:"topologies"`
 }

@@ -53,3 +53,33 @@ func TestAnEnvironmentThatCannotBeObservedMarksTheAnswerPartialButKeepsTheRest(t
 	require.Contains(t, got["worker-a"].Error, "cf-1-g0")
 	require.Equal(t, []string{"cf-2-g0"}, []string{got["worker-a"].Topologies[0].Name})
 }
+
+func TestEachWorkersProbeAddressIsReportedAndAWorkerWithoutOneIsMarkedUnprobed(t *testing.T) {
+	host := func() *fakeHost {
+		return &fakeHost{managed: []string{"cf-1-g0"}, statuses: map[string]*campaign.TopologyStatus{"cf-1-g0": status(campaign.Node{Name: "web", Address: "10.204.1.10"})}}
+	}
+	fleet, err := newFleet([]Worker{
+		{Name: "worker-a", runtime: host(), Blackbox: "http://10.0.0.2:9115"},
+		{Name: "worker-b", runtime: host()},
+		{Name: LocalWorker, runtime: host()},
+	})
+	require.NoError(t, err)
+	got := byWorker(fleet.SLATargets(context.Background(), "cf-"))
+	require.Equal(t, "10.0.0.2:9115", got["worker-a"].ProbeHost, "the host:port Prometheus scrapes, no scheme")
+	require.False(t, got["worker-a"].Unprobed)
+	require.True(t, got["worker-b"].Unprobed, "a registered worker with no probe cannot be probed from the control plane")
+	require.Empty(t, got["worker-b"].ProbeHost)
+	require.False(t, got[LocalWorker].Unprobed, "a single host is probed by the control plane's own Blackbox")
+	require.Empty(t, got[LocalWorker].ProbeHost)
+}
+
+func TestTheRegistryListMayNameABlackboxAndItIsValidated(t *testing.T) {
+	workers, err := ParseWorkers(`{"worker-a":{"url":"http://10.0.0.2:39876","token":"t-token","blackbox":"http://10.0.0.2:9115"},"worker-b":{"url":"http://10.0.0.3:39876","token":"t-token"}}`)
+	require.NoError(t, err)
+	require.Equal(t, "http://10.0.0.2:9115", workers[0].Blackbox)
+	require.Empty(t, workers[1].Blackbox)
+	for _, bad := range []string{"nonsense", "http://10.0.0.2:9115/x", "ftp://10.0.0.2:9115", "http://u:p@10.0.0.2:9115"} {
+		_, err := ParseWorkers(`{"worker-a":{"url":"http://10.0.0.2:39876","token":"t-token","blackbox":"` + bad + `"}}`)
+		require.Error(t, err, bad)
+	}
+}

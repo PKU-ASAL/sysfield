@@ -136,6 +136,9 @@ func (s Snapshot) RuntimeJSON() string {
 		if e.State != Active {
 			item["cordoned"] = true
 		}
+		if e.BlackboxURL != "" {
+			item["blackbox"] = e.BlackboxURL
+		}
 		out[e.Name] = item
 	}
 	return compact(out)

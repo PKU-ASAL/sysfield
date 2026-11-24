@@ -208,6 +208,11 @@ func loadSLA(sysfieldURL, short string, cache *sync.Map) (slaConfig, bool) {
 func collect(workers []slatargets.Worker, load func(short string) (slaConfig, bool)) []sdTarget {
 	targets := []sdTarget{}
 	for _, worker := range workers {
+		if worker.Unprobed {
+			// Registered but with no probe of its own: the control plane cannot reach this worker's environment
+			// network, so there is nothing honest to probe (see sla_collector_worker_unprobed).
+			continue
+		}
 		for _, topo := range worker.Topologies {
 			short := topologyShort(topo.Name)
 			if short == "" {
@@ -222,15 +227,17 @@ func collect(workers []slatargets.Worker, load func(short string) (slaConfig, bo
 				if !ok {
 					continue
 				}
-				targets = append(targets, sdTarget{
-					Targets: []string{fmt.Sprintf("%s:%d", addr, svc.Probe.Port)},
-					Labels: map[string]string{
-						"service":  svc.Service,
-						"topology": topo.Name,
-						"node":     svc.Node,
-						"worker":   worker.Worker,
-					},
-				})
+				labels := map[string]string{
+					"service":  svc.Service,
+					"topology": topo.Name,
+					"node":     svc.Node,
+					"worker":   worker.Worker,
+				}
+				if worker.ProbeHost != "" {
+					// Prometheus rewrites the scrape address to this worker's own Blackbox (prometheus.yml).
+					labels["__meta_sysfield_probe_host"] = worker.ProbeHost
+				}
+				targets = append(targets, sdTarget{Targets: []string{fmt.Sprintf("%s:%d", addr, svc.Probe.Port)}, Labels: labels})
 			}
 		}
 	}
@@ -239,17 +246,19 @@ func collect(workers []slatargets.Worker, load func(short string) (slaConfig, bo
 
 // workerErrors remembers, from the last round, which workers the control plane could not fully ask.
 type workerErrors struct {
-	mu      sync.Mutex
-	workers map[string]bool
+	mu       sync.Mutex
+	workers  map[string]bool
+	unprobed map[string]bool
 }
 
 func (e *workerErrors) record(workers []slatargets.Worker) {
-	next := make(map[string]bool, len(workers))
+	next, unprobed := make(map[string]bool, len(workers)), make(map[string]bool, len(workers))
 	for _, w := range workers {
 		next[w.Worker] = w.Error != ""
+		unprobed[w.Worker] = w.Unprobed
 	}
 	e.mu.Lock()
-	e.workers = next
+	e.workers, e.unprobed = next, unprobed
 	e.mu.Unlock()
 }
 
@@ -270,6 +279,15 @@ func (e *workerErrors) render() string {
 			v = 1
 		}
 		fmt.Fprintf(&b, "sla_collector_worker_error{worker=%q} %d\n", name, v)
+	}
+	b.WriteString("# HELP sla_collector_worker_unprobed 1 when the worker is registered without a service probe of its own, so its environments are not probed at all.\n")
+	b.WriteString("# TYPE sla_collector_worker_unprobed gauge\n")
+	for _, name := range names {
+		v := 0
+		if e.unprobed[name] {
+			v = 1
+		}
+		fmt.Fprintf(&b, "sla_collector_worker_unprobed{worker=%q} %d\n", name, v)
 	}
 	return b.String()
 }

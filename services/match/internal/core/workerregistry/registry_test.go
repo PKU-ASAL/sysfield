@@ -140,3 +140,16 @@ func TestTheSLASectionOfAJoinRecordIsTheWorkersBlackboxAndItsAbsenceMeansNoSLA(t
 		}
 	}
 }
+
+func TestTheRuntimeListCarriesAWorkersBlackboxOnlyWhenItHasOne(t *testing.T) {
+	a := entry("worker-a", "10.0.0.2", Active)
+	a.BlackboxURL = "http://10.0.0.2:9115"
+	s := Snapshot{Entries: []Entry{a, entry("worker-b", "10.0.0.3", Active)}}
+	got := s.RuntimeJSON()
+	if !strings.Contains(got, `"blackbox":"http://10.0.0.2:9115"`) {
+		t.Errorf("worker-a's probe is missing: %s", got)
+	}
+	if strings.Count(got, "blackbox") != 1 {
+		t.Errorf("a worker without one must not carry the key: %s", got)
+	}
+}

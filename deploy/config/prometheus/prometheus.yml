@@ -27,9 +27,22 @@ scrape_configs:
         target_label: __param_target
       - source_labels: [__param_target]
         target_label: instance
-      # 真正 scrape 的是 Blackbox Exporter（host 网络，经 host-gateway 可达）。
+      # 真正 scrape 的是 Blackbox Exporter（host 网络，经 host-gateway 可达）。单机时是控制面这台的 Blackbox。
       - target_label: __address__
         replacement: host.docker.internal:9115
+      # 多机时环境网段只在各 worker 的宿主机上可达，探测必须由那台 worker 自己的 Blackbox 发起：
+      # 收集器给这类目标带 __meta_sysfield_probe_host（host:port），有它就改写，没有就保持上面的缺省。
+      - source_labels: [__meta_sysfield_probe_host]
+        regex: (.+)
+        target_label: __address__
+        replacement: $1
+
+  # 收集器自己的指标：哪台 worker 没能被问全（sla_collector_worker_error）、哪台没有自己的探测
+  # （sla_collector_worker_unprobed）。缺数据时靠它区分“没有环境”和“问不到/探不到”。
+  - job_name: "sla-collector"
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["sla-collector:39890"]
 
   # 进程存活：scrape process-exporter 的 process_alive 指标（1=运行，0=已退出）。
   # process-exporter 在 bridge 网络，prometheus 直接按服务名访问。

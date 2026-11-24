@@ -1,5 +1,15 @@
 # 重要变化
 
+## 未发布：SLA 多机适配第 3 步（探测地址进入 Prometheus，三条告警）
+
+影响 `services/match`（注册表渲染、`Fleet`、`/v1/sla-targets`、收集器）、`deploy/config/prometheus`、OpenAPI。**不新增迁移（用第 2 步的 044），不改选手接口。兼容：单机行为完全不变。**
+
+- 注册表把每台 worker 的 `blackbox` 放进 Sysbox 清单；`Fleet` 在 `/v1/sla-targets` 里返回每台 worker 的 `probe_host`；收集器给目标带 `__meta_sysfield_probe_host`，Prometheus 的 `blackbox` 作业据此把抓取地址改写成该 worker 自己的 Blackbox，没有标签保持控制面本机缺省。
+- 已登记但没有探测的 worker（`unprobed`）：它的环境控制面够不着，目标不输出，收集器多一个 `sla_collector_worker_unprobed` 指标；单机的 `local` 不算。
+- 新增 `sla-collector` 抓取作业和三条告警：`sysfieldSLAProbeHostUnreachable`（Blackbox 抓不到，序列是缺数据而不是 0，与服务宕机区分）、`sysfieldSLAWorkerUnprobed`、`sysfieldSLAWorkerUnreadable`；promtool 的单测覆盖。
+- 不做：`/contestant/sla` 不暴露 worker 名；进程存活仍留 TODO。
+- 验证：注册表、`Fleet`、收集器的单元测试与四处变异检查，Prometheus 配置与告警的测试（含 promtool `check config` 与 `test rules`）与两处变异检查；Go 与 Python 全量。**真实栈未验证**，要在弹性 E2E 里确认 Blackbox 够得着环境网段、停掉一台 worker 后序列是缺数据并有告警。
+
 ## 未发布：SLA 多机适配第 2 步（worker 侧 Blackbox 与注册表，迁移 044）
 
 影响 `services/match`（注册表、join 文件、`worker list`）、`scripts/worker_*.py`、`deploy/worker/compose.yaml`。**新增迁移 044（`workers.blackbox_url`，可空），不改 API。兼容：旧 join 文件、旧 worker.env 都照常工作。迁移 044 与 041 到 043 同一口径，1120 联测关闭（2026-11-27 15:55 UTC）前不得上生产。**
