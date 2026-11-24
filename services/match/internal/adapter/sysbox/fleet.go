@@ -63,6 +63,9 @@ type Worker struct {
 	Capacity int
 	// Cordoned keeps the worker's environments and places no new ones on it.
 	Cordoned bool
+	// Blackbox is the origin of this worker's own service probe (the SLA page's external probe); empty means the
+	// worker has none. The environment networks are reachable only from the worker's host, so the probe has to run there.
+	Blackbox string
 
 	runtime runtime
 }
@@ -85,6 +88,7 @@ func ParseWorkers(raw string) ([]Worker, error) {
 			Token    string `json:"token"`
 			Capacity int    `json:"capacity"`
 			Cordoned bool   `json:"cordoned"`
+			Blackbox string `json:"blackbox"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
@@ -106,7 +110,11 @@ func ParseWorkers(raw string) ([]Worker, error) {
 			return nil, errors.New("sysbox workers: each worker needs its own url")
 		}
 		urls[parsed.String()] = true
-		workers = append(workers, Worker{Name: name, URL: parsed.String(), Token: entry.Token, Capacity: entry.Capacity, Cordoned: entry.Cordoned})
+		blackbox, err := parseBlackbox(entry.Blackbox)
+		if err != nil {
+			return nil, err
+		}
+		workers = append(workers, Worker{Name: name, URL: parsed.String(), Token: entry.Token, Capacity: entry.Capacity, Cordoned: entry.Cordoned, Blackbox: blackbox})
 	}
 	sort.Slice(workers, func(i, j int) bool { return workers[i].Name < workers[j].Name })
 	return workers, nil
@@ -335,9 +343,15 @@ func (f *Fleet) SLATargets(ctx context.Context, prefix string) []slatargets.Work
 	var wg sync.WaitGroup
 	for i, worker := range workers {
 		wg.Add(1)
-		go func(i int, name string, host runtime) {
+		go func(i int, name string, host runtime, probeOrigin string) {
 			defer wg.Done()
 			result := slatargets.Worker{Worker: name, Topologies: []slatargets.Topology{}}
+			switch probe := probeHost(probeOrigin); {
+			case probe != "":
+				result.ProbeHost = probe
+			case name != LocalWorker:
+				result.Unprobed = true
+			}
 			names, err := host.ListManaged(ctx, prefix)
 			if err != nil {
 				result.Error = "list topologies: " + err.Error()
@@ -363,7 +377,7 @@ func (f *Fleet) SLATargets(ctx context.Context, prefix string) []slatargets.Work
 				result.Topologies = append(result.Topologies, slatargets.Topology{Name: topology, Nodes: nodes})
 			}
 			out[i] = result
-		}(i, worker.Name, worker.runtime)
+		}(i, worker.Name, worker.runtime, worker.Blackbox)
 	}
 	wg.Wait()
 	return out
@@ -509,4 +523,28 @@ func Probe(ctx context.Context, w Worker) error {
 		return err
 	}
 	return client.CheckRuntimeCapabilities(ctx)
+}
+
+// parseBlackbox accepts "" (no probe) or a plain http(s) origin.
+func parseBlackbox(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(strings.TrimRight(raw, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("sysbox workers: blackbox must be a plain http(s) origin")
+	}
+	return u.String(), nil
+}
+
+// probeHost turns a probe origin into the host:port Prometheus scrapes ("" for none).
+func probeHost(origin string) string {
+	if origin == "" {
+		return ""
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }

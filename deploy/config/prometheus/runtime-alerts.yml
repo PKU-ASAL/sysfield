@@ -112,3 +112,34 @@ groups:
           summary: "Expected observation replay diagnostics are unavailable"
           description: "Check consumer process, committed manifests and cursor storage; retained gauges are unknown, not an empty backlog."
           runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+  - name: sysfield-sla
+    rules:
+      - alert: sysfieldSLAProbeHostUnreachable
+        # up 是 Prometheus 抓 Blackbox 本身是否成功，不是被探测的服务是否可达：某台 worker 的 Blackbox 抓不到时，
+        # 它名下的服务序列是缺数据，不是 0，所以单独报“探测主机不可达”，不能和“服务不可达”混在一起。
+        expr: max by (worker) (up{job="blackbox", worker!=""}) == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A worker's service probe (Blackbox) cannot be scraped"
+          description: "The SLA series of the environments on this worker have no data, which is not the same as the services being down. Check the worker's blackbox container and its management address."
+          runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+      - alert: sysfieldSLAWorkerUnprobed
+        expr: sla_collector_worker_unprobed == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A worker is registered without a service probe"
+          description: "Its environments are not probed at all. Enable the observe services on the worker or re-run worker init and worker add after upgrading it."
+          runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
+      - alert: sysfieldSLAWorkerUnreadable
+        expr: sla_collector_worker_error == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The SLA collector could not list a worker's environments"
+          description: "That worker's targets are missing from the probe list for now. Its Sysbox does not answer the control plane."
+          runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"

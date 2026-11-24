@@ -4495,6 +4495,8 @@ components:
             properties:
               worker: {type: string}
               error: {type: string, description: 该 worker 没能被完整询问时的原因；有它时 topologies 只含已读到的部分}
+              probe_host: {type: string, description: "该 worker 自己的服务探测（Blackbox）的 host:port，Prometheus 对它的目标改写成抓这个地址；没有它也没有 unprobed 表示单机，由控制面自己的 Blackbox 探测"}
+              unprobed: {type: boolean, description: 该 worker 已登记但没有自己的服务探测，控制面够不着它的环境网段，所以它的目标不输出}
               topologies:
                 type: array
                 items:

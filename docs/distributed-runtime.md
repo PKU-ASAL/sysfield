@@ -126,7 +126,7 @@ worker 的 Sysbox API 只发布在 `SYSBOX_API_HOST_ADDR` 上，没有默认值�
 
 ### 每台 worker 的服务探测（SLA，迁移 044）
 
-SLA 页的“外部探测”必须发生在环境所在的宿主机：环境网段只在各 worker 上可达，控制面够不着。所以启用 `observe` 的 worker 的栈里多一个 `blackbox`（host 网络，**只监听管理地址**，缺省取 `SYSBOX_API_HOST_ADDR`，端口 9115，无令牌、只读，访问控制沿用 `resource-exporter` 的口径：靠管理网）。`worker init` 在启用观测时把 `sla.blackbox_url` 写进 join 文件，`worker add` 探测它是否可达，注册表的 `workers.blackbox_url` 记下它（可空，不是秘密，不进加密的令牌块）。没有这个字段的 worker（没开 `observe`，或在此之前加入）表示没有 SLA 探测，`worker list` 显示 `sla=false`，收集器跳过它。进程存活（`process-exporter`）这次不做。控制面如何用这个地址见 SLA 的后续改动。
+SLA 页的“外部探测”必须发生在环境所在的宿主机：环境网段只在各 worker 上可达，控制面够不着。所以启用 `observe` 的 worker 的栈里多一个 `blackbox`（host 网络，**只监听管理地址**，缺省取 `SYSBOX_API_HOST_ADDR`，端口 9115，无令牌、只读，访问控制沿用 `resource-exporter` 的口径：靠管理网）。`worker init` 在启用观测时把 `sla.blackbox_url` 写进 join 文件，`worker add` 探测它是否可达，注册表的 `workers.blackbox_url` 记下它（可空，不是秘密，不进加密的令牌块）。没有这个字段的 worker（没开 `observe`，或在此之前加入）表示没有 SLA 探测，`worker list` 显示 `sla=false`，收集器跳过它。进程存活（`process-exporter`）这次不做。控制面用这个地址的方式：注册表把它放进 Sysbox 清单的 `blackbox` 字段，`Fleet` 随 `/v1/sla-targets` 返回每台 worker 的 `probe_host`；收集器给该 worker 的每个目标带标签 `__meta_sysfield_probe_host`，Prometheus 的 `blackbox` 作业据此把抓取地址改写成这台 worker 自己的 Blackbox（没有这个标签就保持控制面本机的缺省，单机不变）。**已登记但没有探测的 worker**（没开 `observe`、或在此之前加入）的环境控制面够不着，收集器不输出它们的目标，并用 `sla_collector_worker_unprobed` 指标和告警说明，不假装在探测。`/contestant/sla` 不暴露 worker 名（选手不应看到环境在哪台主机上），`worker` 标签只在 Prometheus 里。
 
 ### 子网分配与不可达的 worker
 

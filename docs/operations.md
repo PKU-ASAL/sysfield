@@ -126,7 +126,17 @@ python3 scripts/runtime_recovery.py \
 不要做：换新的幂等键重试；手工删除任务；直接改 `runtime_placements`；在 worker 上手动杀容器（释放必须有运行完成加权威库存为空
 的证据）；把 worker 从清单里删掉（它上面的拓扑会报错，下线要先 `cordoned`）。
 
-#### 为什么会堵，以及预防
+#### SLA 探测与它的告警
+
+多机下每台 worker 用自己的 Blackbox 探测本机环境（见[多宿主运行](distributed-runtime.md)）。三条告警：
+
+| 告警 | 含义 | 处置 |
+| --- | --- | --- |
+| `sysfieldSLAProbeHostUnreachable` | Prometheus 抓不到某台 worker 的 Blackbox（`up==0`，持续 3 分钟）。它名下环境的序列是**缺数据**，不是服务宕机（宕机是 `probe_success==0`） | 看那台 worker 的 `blackbox` 容器和管理地址 |
+| `sysfieldSLAWorkerUnprobed` | worker 已登记但没有自己的探测，它的环境完全没有被探测 | 在 worker 上启用 `observe`，或升级后重新 `worker init` 与 `worker add` |
+| `sysfieldSLAWorkerUnreadable` | 收集器列不出某台 worker 的环境（它的 Sysbox 不答），目标暂时缺失 | 按[卡住处置合同](#卡住处置合同)看这台 worker |
+
+### 为什么会堵，以及预防
 
 **原因。** 早期控制面按“活跃环境个数最少”选 worker，现在按各 worker 的 Sysbox 报告的**剩余容量**选（读不到时退回按个数），一个拓扑放置后永不更换；worker 的 Sysbox 按自己的 CPU 和内存准入。
 剩余容量是一次读数而不是预留：读数过期（最长 5 秒）、连续放置的环境读到同一份余量、或读不到时，较重的赛题仍可能集中在一台 worker 上；那台 worker 拒绝最后一个环境后，控制面按设计不换 worker，只对同一请求

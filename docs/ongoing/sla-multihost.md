@@ -27,7 +27,7 @@ SLA 由四个部分组成，全部按单机设计：
 5. 增删 worker 不重启任何服务，沿用注册表 epoch 刷新。
 6. 单机行为与配置不变。
 
-> **实施进度（2026-11-24）**：第 1 步（收集器按 worker 汇总，#153）已合并；本次完成第 2 步（迁移 044、join 的 `sla` 段、`worker add` 探测、worker 栈的 `blackbox`）；第 3 步（把探测地址带进 `/v1/sla-targets` 与收集器的 `__probe_host`、Prometheus 配置、告警、`worker` 标签、文档）和真实栈验证未做。
+> **实施进度（2026-11-24）**：第 1 步（收集器按 worker 汇总，#153）、第 2 步（迁移 044、join 的 `sla` 段、`worker add` 探测、worker 栈的 `blackbox`，#157）已合并；第 3 步（探测地址经注册表、`Fleet`、`/v1/sla-targets` 到收集器的 `__meta_sysfield_probe_host`，Prometheus 改写抓取地址，三条告警，`sla_collector_worker_unprobed`）已实现，待合并。**与设计的两处不同**：① 没有给 `/contestant/sla` 加 `worker` 字段，选手不应看到环境在哪台主机上，`worker` 标签只在 Prometheus；② 已登记但没有探测的 worker 的目标不输出（设计说“跳过”，这里加了指标和告警把它显式化）。仍未做：真实栈验证（`prom/blackbox-exporter` 镜像预装进 worker，确认它够得着环境网段），以及管理端 SLA 视图是否区分缺数据与 0（前端未核实）。
 
 ## 3. 方案
 

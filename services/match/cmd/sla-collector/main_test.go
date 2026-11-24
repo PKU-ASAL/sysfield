@@ -95,3 +95,31 @@ func TestTheMetricsNameEveryWorkerAndWhichOnesCouldNotBeAsked(t *testing.T) {
 	require.Contains(t, out, `sla_collector_worker_error{worker="worker-a"} 0`)
 	require.Contains(t, out, `sla_collector_worker_error{worker="worker-b"} 1`)
 }
+
+func TestATargetCarriesItsWorkersProbeHostAndAnUnprobedWorkersTargetsAreLeftOut(t *testing.T) {
+	cfg := func(string) (slaConfig, bool) {
+		return slaConfig{External: []externalService{{Service: "web", Node: "web", Probe: probe{Port: 80}}}}, true
+	}
+	workers := []slatargets.Worker{
+		{Worker: "worker-a", ProbeHost: "10.0.0.2:9115", Topologies: []slatargets.Topology{{Name: "cf-camp-team-1a2b3c4d-g0", Nodes: map[string]string{"web": "10.204.1.10"}}}},
+		{Worker: "worker-b", Unprobed: true, Topologies: []slatargets.Topology{{Name: "cf-camp-team-5e6f7a8b-g0", Nodes: map[string]string{"web": "10.204.2.10"}}}},
+		{Worker: "local", Topologies: []slatargets.Topology{{Name: "cf-camp-team-9c0d1e2f-g0", Nodes: map[string]string{"web": "10.204.3.10"}}}},
+	}
+	got := collect(workers, cfg)
+	require.Len(t, got, 2, "worker-b cannot be probed from here and is not pretended to be")
+	byWorker := map[string]sdTarget{}
+	for _, target := range got {
+		byWorker[target.Labels["worker"]] = target
+	}
+	require.Equal(t, "10.0.0.2:9115", byWorker["worker-a"].Labels["__meta_sysfield_probe_host"])
+	_, has := byWorker["local"].Labels["__meta_sysfield_probe_host"]
+	require.False(t, has, "a single host keeps Prometheus's own default Blackbox")
+}
+
+func TestTheMetricsSayWhichWorkersHaveNoProbe(t *testing.T) {
+	state := &workerErrors{}
+	state.record([]slatargets.Worker{{Worker: "worker-a", ProbeHost: "10.0.0.2:9115"}, {Worker: "worker-b", Unprobed: true}})
+	out := state.render()
+	require.Contains(t, out, `sla_collector_worker_unprobed{worker="worker-b"} 1`)
+	require.Contains(t, out, `sla_collector_worker_unprobed{worker="worker-a"} 0`)
+}

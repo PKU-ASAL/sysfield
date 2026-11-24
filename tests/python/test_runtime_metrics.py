@@ -55,3 +55,39 @@ def test_sensor_loss_alerts_use_new_counter_increases_not_lifetime_totals():
         assert rule.get('for', '0m') == '0m'
         assert 'absent(' not in rule['expr'] and 'up{' not in rule['expr']
         assert any(metric in rule['expr'] for metric in expected)
+
+
+def _jobs():
+    config = yaml.safe_load((ROOT / 'deploy/config/prometheus/prometheus.yml').read_text())
+    return {job['job_name']: job for job in config['scrape_configs']}
+
+
+def test_blackbox_probes_from_the_workers_own_blackbox_when_the_collector_names_one_else_from_the_control_plane():
+    rules = _jobs()['blackbox']['relabel_configs']
+    default = next(i for i, r in enumerate(rules) if r.get('target_label') == '__address__' and r.get('replacement') == 'host.docker.internal:9115')
+    per_worker = next(i for i, r in enumerate(rules) if r.get('source_labels') == ['__meta_sysfield_probe_host'])
+    assert per_worker > default, 'the worker rule must come after the default or it would be overwritten'
+    rule = rules[per_worker]
+    assert rule['target_label'] == '__address__' and rule['regex'] == '(.+)' and rule['replacement'] == '$1'
+    assert rule['regex'] != '.*', 'an empty label must keep the default, not blank the address'
+    # The probed address must be fixed from the SD address before the scrape address is rewritten.
+    param = next(i for i, r in enumerate(rules) if r.get('target_label') == '__param_target')
+    assert param < default
+
+
+def test_the_collectors_own_metrics_are_scraped_so_missing_data_can_be_told_from_nothing_to_probe():
+    job = _jobs()['sla-collector']
+    assert job['static_configs'] == [{'targets': ['sla-collector:39890']}]
+
+
+def test_sla_alerts_tell_an_unreachable_probe_host_from_a_service_that_is_down():
+    config = yaml.safe_load((ROOT / 'deploy/config/prometheus/runtime-alerts.yml').read_text())
+    group = next(g for g in config['groups'] if g['name'] == 'sysfield-sla')
+    alerts = {r['alert']: r for r in group['rules']}
+    host = alerts['sysfieldSLAProbeHostUnreachable']
+    assert 'up{job="blackbox"' in host['expr'] and 'by (worker)' in host['expr'] and '== 0' in host['expr']
+    assert 'probe_success' not in host['expr'], 'a down service is probe_success=0, a down probe host is up=0: different alerts'
+    assert alerts['sysfieldSLAWorkerUnprobed']['expr'] == 'sla_collector_worker_unprobed == 1'
+    assert alerts['sysfieldSLAWorkerUnreadable']['expr'] == 'sla_collector_worker_error == 1'
+    for alert in alerts.values():
+        assert alert['labels']['severity'] == 'warning' and 'runbook_url' in alert['annotations'] and alert.get('for')
