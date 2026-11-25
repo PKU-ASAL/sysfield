@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from tests.e2e.harness.multihost import GUEST_ENV, GUEST_HOME, MultiHostStack, SYSBOX_PORT
+from tests.e2e.harness.multihost import GUEST_DATA, GUEST_ENV, GUEST_HOME, MultiHostStack, SYSBOX_PORT
 from tests.e2e.harness.stack import Endpoints, ROOT, _free_port
 from tests.e2e.support.audit import EXAMPLE, LOG_PATH, parse_audit_log, render_audit_conf
 
@@ -26,6 +26,28 @@ AUDIT_IMAGE = "docker.1ms.run/library/nginx:1.27"
 REGISTRY_VARIABLES = ("SYSFIELD_SYSBOX_WORKERS_JSON", "SYSFIELD_GATEWAYS_JSON", "SYSFIELD_OBSERVATION_WORKERS_JSON",
                       "SYSFIELD_SUBNET_INVENTORY_URLS")
 
+
+
+def observation_capture_command(data_dir: str = GUEST_DATA, tail: int = 1500, excerpt_after: int = 5000) -> str:
+    """The shell script that records a worker's observation state on the guest.
+
+    Per container: its state (running, restarts, exit code, OOM), the raw log tail, and the last lines that are not
+    BPF/kprobe load noise. Then the archive directory with sizes and times, which says whether anything was ever
+    written for the topologies on this host. Everything is read-only."""
+    names = "observation|tetragon|sysbox-agent"
+    return (
+        f"for c in $(docker ps -a --format '{{{{.Names}}}}' | grep -E '{names}'); do "
+        "echo \"##### $c\"; "
+        "docker inspect -f 'state={{.State.Status}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} "
+        "started={{.State.StartedAt}} finished={{.State.FinishedAt}}' $c 2>&1; "
+        f"echo '--- raw tail ({tail})'; docker logs --timestamps --tail {tail} $c 2>&1; "
+        f"echo '--- without BPF/kprobe lines (last of {excerpt_after})'; "
+        f"docker logs --timestamps --tail {excerpt_after} $c 2>&1 | grep -v -E 'BPF|kprobe' | tail -200; "
+        "done; "
+        f"echo '##### archive tree {data_dir}/campaigns'; "
+        f"sudo ls -la --time-style=full-iso {data_dir}/campaigns 2>&1 | head -60; "
+        f"sudo find {data_dir}/campaigns -maxdepth 4 -type f -printf '%TY-%Tm-%TdT%TH:%TM:%TS %s %p\\n' 2>&1 | sort | tail -80"
+    )
 
 class ElasticStack(MultiHostStack):
     register_by_cli = True
@@ -282,16 +304,30 @@ class ElasticStack(MultiHostStack):
                 pass
         # Each worker's observation services, live: who reads and who writes the archive the detector consumes.
         for worker in self.lab.workers:
-            try:
-                guest = self.lab.guests.get(worker.name)
-                if guest is None:
-                    continue
-                logs = guest.run("for c in $(docker ps -a --format '{{.Names}}' | grep -E 'observation|tetragon'); do echo \"== $c\"; "
-                                 "docker logs --timestamps --tail 200 $c 2>&1 | grep -v -E 'BPF|kprobe'; done", check=False, timeout=60)
-                (target / f"{worker.name}-observation.log").write_bytes(logs.stdout)
-            except Exception as error:  # noqa: BLE001
-                (target / f"{worker.name}-observation.log").write_text(f"[could not capture: {type(error).__name__}: {error}]")
+            self.capture_worker_observation(worker.name, target)
         return outcome
+
+    def capture_worker_observation(self, name: str, target: Path) -> None:
+        """What one worker's observation services were doing, kept whole (never raises).
+
+        The first version of this capture dropped every line mentioning BPF or kprobe and took the last 200 lines
+        afterwards; Tetragon's start-up output is almost all of those, so a worker whose archive never filled left an
+        empty file (2026-11-25, a detection source that stayed pending for 19 minutes). Now the raw tail is kept
+        as it is, next to a short excerpt without the BPF noise, the containers' states and the archive tree."""
+        try:
+            guest = self.lab.guests.get(name)
+            if guest is None:
+                return
+            done = guest.run(observation_capture_command(), check=False, timeout=120)
+            text = done.stdout.decode(errors="replace") if isinstance(done.stdout, bytes) else str(done.stdout)
+            text = text if text.strip() else "[captured, but empty]"
+        except Exception as error:  # noqa: BLE001
+            text = f"[could not capture: {type(error).__name__}: {error}]"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / f"{name}-observation.log").write_text(text)
+        except OSError:
+            pass
 
     def blackbox(self, worker: str, action: str) -> str:
         """Stop or start only the worker's service probe (the rest of the worker keeps running)."""
