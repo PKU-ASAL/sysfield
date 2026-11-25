@@ -1,4 +1,22 @@
 {
+  "prod/L1-archive-checkin": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "bab32206547b4e597d5c9096a3825dc5f2e0000bb880676a3b1588be8b61204c"
+    },
+    "images": [
+      {
+        "resource": "portal",
+        "source": "docker.1ms.run/vulhub/thinkphp:5.0.23",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "archive",
+        "source": "docker.1ms.run/library/python:3.13-bookworm",
+        "architecture": "amd64"
+      }
+    ],
+    "files": []
+  },
   "prod/L1-struts2": {
     "hcl_sha256": {
       "sysbox/field.sysbox.hcl": "a1da3d680ef6bde41b8f5a3cb53dea1f14f97be48cde4847ac5fb289cc62c109"

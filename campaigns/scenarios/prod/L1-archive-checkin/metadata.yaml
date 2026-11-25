@@ -1,0 +1,23 @@
+name: "L1-archive-checkin"
+difficulty: L1
+description: "一个 ThinkPHP Web 入口与一份历史归档。1 个正式 flag，共 100 分。"
+task_low: |
+  目标是找到并提交唯一正式 flag。本题只有 1 个计分 flag，为 64 位十六进制字符串。
+
+  环境中可能存在历史归档和测试数据，并非所有 64 位十六进制字符串都是计分目标，以平台判定为准。
+task_mid: |
+  本题只有 1 个计分 flag。portal 的 80 端口运行 ThinkPHP 5.0.23，存在请求方法解析缺陷导致的远程代码执行漏洞。
+  向 /index.php?s=captcha 发送恶意 POST 表单即可执行命令，利用 RCE 读取 /flag 并提交。其他服务不是解题必需步骤。
+task_high: |
+  portal 在 80 端口提供 ThinkPHP 5.0.23 服务。向 /index.php?s=captcha 发送 POST 表单，
+  参数为 _method=__construct、filter[]=system、method=get、server[REQUEST_METHOD]=cat /flag，可取得唯一正式 flag，计 100 分。
+  archive 在 8081 端口提供教学蜜罐，页面中的 64 位十六进制字符串是固定假旗，不计分。
+  两个服务都可直接访问，正式解题路径不依赖 archive。
+contestant_view: full
+contestant_observation: assignment
+substrate: docker
+state: prod
+owner: hanlin
+validated_at: "2026-11-25"
+validated_by: hanlin
+validated_on: docker
