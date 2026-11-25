@@ -62,7 +62,7 @@ def _cmd_up(monkeypatch, tmp_path, *, preflight, multi_host):
     monkeypatch.setattr(lib, "publish_scenario", lambda api, name: "revision-1")
     monkeypatch.setattr(lib, "build_campaign", lambda *a, **k: None)
     monkeypatch.setattr(lib, "add_team", lambda *a: {"team_id": "red", "invitation": "invite-red"})
-    monkeypatch.setattr(lib, "open_campaign", lambda *a: None)
+    monkeypatch.setattr(lib, "open_campaign", lambda *a, **kw: None)
     monkeypatch.setattr(lib, "http_json", lambda *a, **k: {"token": "token-red"})
     monkeypatch.setattr(lib, "login_team", lambda *a: None)
     monkeypatch.setattr(lib, "wait_ready", lambda *a: [])
