@@ -7,14 +7,14 @@ description: 一台控制面加若干台 worker 的最短路径，以及三机�
 
 这页只给**最短路径**，每一步一条命令；原理、环境文件逐项说明和排障见下半部分的[三机部署详解](#三机部署详解1-台控制面--2-台-worker)与[多宿主运行](../concepts/workers-and-placement.md)。命令都来自 `./sysfield`，不需要手抄令牌。
 
-> 状态：各条命令分别有单元测试；“空车队启动 + `worker init`/`up`/`add` + 运行中扩容”整条流程有真实多机验收（`make e2e-multihost-failover`、`make e2e-multihost-elastic`，后者于 2026-11-24 通过，见[路线图](../project/roadmap.md)）。第一次按本页部署时，请把 `doctor` 的输出当作验收。
+> 状态：各条命令分别有单元测试。真实多机验证目前只有：完整弹性 E2E（`make e2e-multihost-elastic`，空车队启动、`worker init`/`up`/`add`、运行中扩容）于 2026-11-24 通过一次（第 8 次运行），快速套件（`make e2e-multihost-failover`）通过一次；检测发布步骤约 12 次运行中出现过 4 次原因未明的间歇失败，最近 5 次没有复现，不能据此说它已稳定。`worker bundle`、`worker init`/`up`/`preflight`、观测默认开启（#166、#167）与 `./sysfield init`（#168）已合入 `dev`；E2E 与本页流程对齐的工作尚未合入。第一次按本页部署时，请把 `worker preflight` 与 `doctor` 的输出当作验收。详见[路线图](../project/roadmap.md)。
 
 ## 你需要的
 
 | 机器 | 需要 |
 | --- | --- |
-| 每台 worker | Docker 与 Compose 插件、Python 3 与 PyYAML、Sysbox 镜像、后端镜像、观测源镜像、专用观测盘（不要观测时用 `--no-observe`）、时间同步；参赛者能访问它的 WireGuard 端口 |
-| 控制面 | Docker 与 Compose、Python 3、后端与 web 镜像；能访问每台 worker 的管理地址 |
+| 每台 worker | Docker 与 Compose 插件、Python 3 与 PyYAML、时间同步；**不需要仓库 checkout**，只要控制面用 `./sysfield worker bundle --control-url … --output …` 打出的包（解压到固定目录）；包里的 `release.json` 记录 Sysbox、后端、观测源镜像，缺的镜像由 `worker up` 拉取；专用观测盘（挂载与卷标文件，这是 `init` 唯一不能代办的事，不要观测时用 `--no-observe`）；参赛者能访问它的 WireGuard 端口 |
+| 控制面 | Docker 与 Compose、Python 3、仓库 checkout、后端与 web 镜像；能访问每台 worker 的管理地址 |
 | 两者之间 | 一张管理网络；worker 的 Sysbox API 只发布在管理地址上，不对参赛者开放 |
 
 ## 1. 控制面先启动（没有 worker 也可以）
@@ -29,6 +29,8 @@ description: 一台控制面加若干台 worker 的最短路径，以及三机�
 `SYSFIELD_WORKER_REGISTRY=database` 表示 worker 登记只在数据库里，控制面以“没有 worker”的状态启动：此时不会创建任何环境，队伍的环境等第一台 worker 加入后自动放置。用 `SYSFIELD_AUTH_ORIGIN` 打开管理端，用管理员登录一次，下面的命令要用这个管理员。
 
 ## 2. 每台 worker：安装、启动、加入
+
+`worker add --admin` 用的管理员必须已经登录过一次管理端（见上一节）。赛题镜像要事先拉到**每一台** worker 上，`./sysfield scenario preflight` 会检查（见[第 4.1 节](#41-在每台-worker-预检)）。
 
 ```sh
 # 控制面上：生成 worker 包，复制到 worker 并解压到固定目录（worker 不需要仓库）
@@ -47,9 +49,9 @@ description: 一台控制面加若干台 worker 的最短路径，以及三机�
 # 启动这台 worker 自己的 Sysbox 与服务（一条命令；缺的镜像先拉取，检查不过就在写任何东西之前停下）
 ./sysfield worker up --env-file worker.env
 
-# 控制面上：把 join 文件交过来（不要贴进对话、工单或仓库），加入
-scp <worker>:.../worker.join.json .        # 或：ssh <worker> cat worker.join.json | ./sysfield worker add --from - --admin <管理员>
-./sysfield worker add --from worker.join.json --admin <管理员的邮箱或用户 ID>
+# 控制面上：加入。join 文件里有令牌（不要贴进对话、工单或仓库），经标准输入传过来，令牌不落控制面的磁盘
+ssh <worker> cat <解压目录>/worker.join.json | ./sysfield worker add --from - --admin <管理员的邮箱或用户 ID>
+# 另一种：先把文件复制到控制面，再 ./sysfield worker add --from worker.join.json --admin <管理员>（用完删除该文件）
 ./sysfield worker list --admin <管理员>
 ./sysfield doctor
 ```
@@ -110,7 +112,7 @@ sysfield-match、PostgreSQL、web、gateway 每台一套完整 Sysbox：状态�
 | 角色           | 建议配置                            | 必须有的东西                                                         |
 | ------------ | ------------------------------- | -------------------------------------------------------------- |
 | 控制平面         | 4–8 vCPU、8–16 GiB、100 GiB+      | Docker/Compose、Python 3 + PyYAML、仓库 checkout、独立数据目录            |
-| worker-01/02 | 按赛题最坏装箱准备；每台至少能同时容纳可能落到它上面的全部环境 | Docker/Compose、Python 3 + PyYAML、WireGuard、独立数据目录；需要观测时另有专用观测盘 |
+| worker-01/02 | 按赛题最坏装箱准备；每台至少能同时容纳可能落到它上面的全部环境 | Docker/Compose、Python 3 + PyYAML、WireGuard、独立数据目录；worker 包（`worker bundle` 生成，解压到固定目录，不需要仓库 checkout）；需要观测时另有专用观测盘（挂载与卷标由你准备，`worker init` 不能代办） |
 
 
 三台机器需要时间同步（NTP）。控制面与 worker 之间开放管理网络；worker 的 WireGuard 端口要对参赛者可达；worker 的 Sysbox API、接入控制口、子网库存和观测只读端口只开给控制面，不能暴露给参赛者。
@@ -157,9 +159,10 @@ SYSFIELD_WG_PRIVATE_KEY=<openssl rand -hex 32>
 SYSFIELD_WG_ENDPOINT=<参赛者可达的 worker-01 地址>:39820
 SYSFIELD_WG_LISTEN_ADDR=<worker-01 管理地址>:39881
 SYSFIELD_INVENTORY_HOST_ADDR=<worker-01 管理地址>
+# SLA 探测（blackbox）每台 worker 都运行，只监听管理地址
+SYSFIELD_BLACKBOX_HOST_ADDR=<worker-01 管理地址>
 
-# 启用观测时
-PROFILES=access observe
+# 观测默认开启（init 带 --obs-volume-id 时写入；--no-observe 时不写这几行，改写 PROFILES=access）
 SYSFIELD_TETRAGON_IMAGE=<固定版本观测源镜像>
 SYSFIELD_OBS_VOLUME_ID=<worker-01 观测盘卷标识>
 SYSFIELD_OBSERVATION_LINK_TOKEN=<本 worker 专用，至少 32 字符>
@@ -169,7 +172,7 @@ SYSFIELD_OBSERVATION_INGEST_URL=http://<控制面管理地址>:39882/internal/ob
 
 worker-02 在自己的主机上另跑一次 `worker init worker-02 …`，得到各自独立的秘密、地址和观测盘卷标识。`SYSBOX_AGENT_ID` 必须与登记在控制面的 worker 名一致。不要在三台机器之间共享 Sysbox 签名密钥、数据库或 agent 注册。
 
-`init` 默认启用观测：要求 `--obs-volume-id`，不写 `PROFILES`（缺省值是 `access observe`，worker 会启动 Tetragon、`observation-consumer` 和 `observation-reader`）。不需要观测的 worker 用 `init --no-observe`，它会写 `PROFILES=access`。SLA 探测（`blackbox`，只监听管理地址）不属于观测，任何 worker 都会启动，join 文件总是带 `sla`。观测变量填好只是启用服务的必要条件，专用观测盘、卷标和控制面链路登记见 3.4。
+`init` 默认启用观测：要求 `--obs-volume-id`，不写 `PROFILES`（缺省值是 `access observe`，worker 会启动 Tetragon、`observation-consumer` 和 `observation-reader`）；观测源镜像和 gateway 地址取自包里的 `release.json`，链路令牌由 `init` 生成。不需要观测的 worker 用 `init --no-observe`，它会写 `PROFILES=access`。SLA 探测（`blackbox`）不属于观测，任何 worker 都会启动，`init` 总是写 `SYSFIELD_BLACKBOX_HOST_ADDR`，join 文件总是带 `sla`。`init` 不能代办的是专用观测盘与卷标文件，见 3.4。
 
 #### 2.3 初始化每台 worker
 
@@ -179,14 +182,16 @@ worker-02 在自己的主机上另跑一次 `worker init worker-02 …`，得到
 ./sysfield worker up --env-file worker.env
 ```
 
-它按顺序做：只读检查（有冲突就在写任何东西前停下）、`prepare`、启动 `sysbox-postgres` 与 `sysbox-api`、`enroll`、再检查、启动其余服务。每步幂等，失败后修好再运行即可。等价的手动步骤（排障时可逐步执行）：
+`worker up` 先核对镜像（缺的先拉取，`--no-pull` 时缺镜像直接报错），再按顺序做：只读检查（有冲突就在写任何东西前停下）、`prepare`、启动 `sysbox-postgres` 与 `sysbox-api`、`enroll`、再检查、`up -d --pull never` 启动其余服务。每步幂等，失败后修好再运行即可。想先看结果而不改任何东西，用只读的 `./sysfield worker preflight --env-file worker.env`（Docker、Compose、时间同步、镜像、`worker.env` 与 `release.json` 是否一致），再 `worker up`。
+
+下面的手动步骤只用于排障时逐步执行，平时不需要：
 
 ```sh
 ./sysfield sysbox check --env-file worker.env     # 只读，先看冲突
 ./sysfield sysbox prepare --env-file worker.env
 ./sysfield compose --env-file worker.env -- up -d sysbox-postgres sysbox-api
 ./sysfield sysbox enroll --env-file worker.env
-./sysfield compose --env-file worker.env -- up -d
+./sysfield compose --env-file worker.env -- up -d --pull never
 ```
 
 `prepare`/`enroll` 会写本机的 Sysbox 身份；已有完整身份时不要用重装来“修复”，先按[部署指南](single-host.md#新版-sysbox-首次初始化)核对。两台 worker 都完成后，分别在各自机器上确认 Sysbox API 健康，再进入控制面。
@@ -195,28 +200,17 @@ worker-02 在自己的主机上另跑一次 `worker init worker-02 …`，得到
 
 #### 3.1 实例配置
 
-在控制面仓库根：
-
-`./sysfield init --mode control …`（见第 1 节）已经按下面的内容生成了 `.env`，下面列出的是需要核对和补充的项；手写时可 `cp .env.example .env && chmod 600 .env` 后逐项填写。
-
-至少核对：
+控制面 `.env` 由第 1 节的 `./sysfield init --mode control …` 生成：密钥随机、数据目录、公开地址（`SYSFIELD_AUTH_ORIGIN`）、镜像、`PROFILES=`、`SYSFIELD_WORKER_REGISTRY=database` 都已写好，不需要再手填。`init` 之后仍要你处理的只有：
 
 ```dotenv
-COMPOSE_PROJECT_NAME=sysfield-match
-SYSFIELD_DATA_DIR=/var/lib/sysfield
-# 纯控制面：不跑本机 Sysbox，也不跑本机观测源
-PROFILES=
-SYSFIELD_AUTH_MODE=local
-SYSFIELD_AUTH_ORIGIN=https://match.example.edu
-LOCAL_ADMIN_USERNAME=admin
-LOCAL_ADMIN_PASSWORD=<至少 16 字节的强密码>
-SYSFIELD_MASTER_KEY=<私有的 HMAC 主密钥>
+# worker 可达的控制面管理地址与端口
 SYSFIELD_GATEWAY_HOST_ADDR=<控制面管理地址>
 SYSFIELD_GATEWAY_HOST_PORT=39882
-
-# 新部署：registry 在数据库里，控制面先以“没有 worker”的状态启动，worker 之后用 `./sysfield worker add` 逐台加入
-SYSFIELD_WORKER_REGISTRY=database
+# 认证模式为 oidc 时还要填 client 等 OIDC 字段；本指南用 local
+# 首个管理员的初始密码在 LOCAL_ADMIN_PASSWORD（init 生成），首次登录后删除
 ```
+
+手写 `.env` 时可 `cp .env.example .env && chmod 600 .env` 后逐项填写。
 
 `PROFILES=` 表示纯控制面：不启动本机 Sysbox、`access`，也不启动本机 Tetragon 和 `observation-consumer`。`gateway`、`loki`、`grafana` 不受 profile 控制，仍会启动；worker 的观测由各 worker 的 `observe` 服务经 `gateway` 写入口进入在线视图。因此控制面不需要 `SYSFIELD_TETRAGON_IMAGE` 或观测盘，这些只在 worker 上。如果控制面自己也要承载环境，改成 `PROFILES=access observe`，并把本机 Sysbox 也写成第三个 worker；本指南不采用这种形态。`SYSFIELD_OBSERVATION_EXPECTED` 由实例解析器按 profile 推导，不要手工设置。
 
@@ -253,7 +247,7 @@ Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll
 
 #### 3.4 启用观测服务
 
-观测不是只填一个令牌就会工作。每台 worker 需要自己的专用观测盘和 `observe` profile；控制面需要登记每台 worker 的只读链路。按以下顺序做：
+观测不是只填一个令牌就会工作。每台 worker 需要自己的专用观测盘（`worker init` 默认启用 `observe`，但不能代办挂载与卷标）；控制面需要登记每台 worker 的只读链路。按以下顺序做：
 
 1. **每台 worker 准备观测盘。** 将独立文件系统直接挂载到 `${SYSFIELD_DATA_DIR}/campaigns`（本指南是 `/var/lib/sysfield-worker/campaigns`，生产服务一般是挂载在 `/data/sysfield-worker/campaigns`下），不能用系统盘目录、tmpfs、ramfs 或 overlay 代替。挂载后创建卷标：
    ```sh
@@ -261,14 +255,10 @@ Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll
     printf %s '<worker-01-observation-volume>' | sudo tee /var/lib/sysfield-worker/campaigns/.sysfield-observation-volume
    ```
 
-    卷标内容必须与 worker.env 的 `SYSFIELD_OBS_VOLUME_ID` 完全一致；空卷标或错误文件系统会让观测源拒绝启动。已有归档的路径先停写、备份、迁移并核对，不能直接覆盖。
-2. **worker 打开 observe。** worker.env 设置 `PROFILES=access observe`、固定版本 `SYSFIELD_TETRAGON_IMAGE`、`SYSFIELD_OBS_VOLUME_ID`、本 worker 专用的 `SYSFIELD_OBSERVATION_LINK_TOKEN`（至少 32 字符）、`SYSFIELD_OBSERVATION_LINK_HOST_ADDR`，以及指向控制面 gateway 的 `SYSFIELD_OBSERVATION_INGEST_URL=http://<控制面管理地址>:39882/internal/observation-ingest`。然后重启 worker 栈：
-   ```sh
-    ./sysfield compose --env-file worker.env -- up -d
-   ```
+    卷标内容必须与 `worker init --obs-volume-id` 的值（即 worker.env 的 `SYSFIELD_OBS_VOLUME_ID`）完全一致；空卷标或错误文件系统会让观测源拒绝启动。已有归档的路径先停写、备份、迁移并核对，不能直接覆盖。
+2. **`worker init` 带上卷标识。** 观测默认开启：`worker init <名字> … --obs-volume-id <与卷标文件相同的内容>` 已经写好 `SYSFIELD_TETRAGON_IMAGE`、`SYSFIELD_OBS_VOLUME_ID`、本 worker 专用的 `SYSFIELD_OBSERVATION_LINK_TOKEN`、`SYSFIELD_OBSERVATION_LINK_HOST_ADDR` 和指向控制面 gateway 的 `SYSFIELD_OBSERVATION_INGEST_URL`（观测源镜像和 gateway 地址来自包里的 `release.json`），不写 `PROFILES`，不需要手改 `worker.env`。然后 `./sysfield worker up --env-file worker.env`。确认 `tetragon`、`observation-consumer`、`observation-reader` 都在运行；源健康、磁盘门禁与配额口径见[观测与证据](../concepts/observation.md)。
 
-    确认 `tetragon`、`observation-consumer`、`observation-reader` 都在运行；源健康、磁盘门禁与配额口径见[观测与证据](../concepts/observation.md)。
-3. **控制面登记读端与写入口。** `SYSFIELD_GATEWAY_HOST_ADDR` 必须是 worker 可达的管理地址（本指南为控制面管理地址:39882）。读端（`http://<worker 管理地址>:39883` 与该 worker 的 `SYSFIELD_OBSERVATION_LINK_TOKEN`）已经在 join 文件的 `observation` 字段里，由 `worker add` 登记，不需要再写环境变量；令牌每台 worker 独立。仍用 `SYSFIELD_OBSERVATION_WORKERS_JSON` 的旧实例，先 `worker import` 迁移，再确认令牌与 worker 一致。
+3. **控制面登记读端与写入口。** 控制面 `.env` 的 `SYSFIELD_GATEWAY_HOST_ADDR` 必须是 worker 可达的管理地址（本指南为控制面管理地址:39882）。读端（`http://<worker 管理地址>:39883` 与该 worker 的 `SYSFIELD_OBSERVATION_LINK_TOKEN`）已经在 join 文件的 `observation` 字段里，由 `worker add` 登记，不需要再写环境变量；令牌每台 worker 独立。仍用 `SYSFIELD_OBSERVATION_WORKERS_JSON` 的旧实例，先 `worker import` 迁移，再确认令牌与 worker 一致。
 4. **端到端验证。** 新建并激活一个 Docker 节点的 Assignment，产生实际事件；确认事件写入该 worker 的 `${SYSFIELD_DATA_DIR}/campaigns/observations/<topology>/`，并能通过有观测授权的蓝队或管理员查询/导出读到同一批事件。纯控制面的观测健康只反映本机（`SYSFIELD_OBSERVATION_EXPECTED=false`），不能拿它判断 worker 的 Tetragon 是否 ready；worker 的源状态要看该 worker 的 Tetragon 健康与日志。
 5. **范围。** worker 上的 Tetragon 采集的是 worker 宿主内核上的 Docker 节点；VM/Firecracker 节点需要在 guest 内采集，不能用宿主 Tetragon 代替。观测盘、卷标、配额和故障口径以[观测与证据](../concepts/observation.md)为准。
 
@@ -366,7 +356,8 @@ SYSFIELD_PREFLIGHT_HOST=local ./sysfield scenario preflight --dir /opt/sysfield-
 
 - [ ] 三台机器时间同步，管理网络和参赛者网络按预期隔离。
 - [ ] 在控制面运行 `./sysfield doctor`，没有 `FAIL`，每个 `warn` 都有人确认过（含未设置 `capacity` 的 worker）。
-- [ ] 两台 worker 的 Sysbox `check`/`prepare`/`enroll` 完成，API 健康。
+- [ ] 每台 worker 上 `./sysfield worker preflight --env-file worker.env` 没有 `FAIL`，`./sysfield worker up --env-file worker.env` 已完成。
+- [ ] SLA 探测（`blackbox`）覆盖每台 worker：每台 worker 的 join 文件都带 `sla`，`worker add` 的探测（含 `blackbox`）已通过。
 - [ ] 控制面 `./sysfield config-check && ./sysfield up && ./sysfield health` 通过，管理端可登录。
 - [ ] `./sysfield worker list --admin <管理员>` 里每台 worker 都是 `active`，名字等于各自 `SYSBOX_AGENT_ID`；`worker add` 的探测（含子网库存）已通过。
 - [ ] 每台 worker 的观测盘精确挂载、卷标与 `SYSFIELD_OBS_VOLUME_ID` 一致，`observe` 服务运行。
