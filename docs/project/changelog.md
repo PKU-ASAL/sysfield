@@ -11,6 +11,7 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 ## 2026-11-24（未发布）
 
+- **文档**：新增 `tests/e2e/reports/` 下两份 E2E 报告（完整版 `elastic-full.md`、快速版 `elastic-fast.md`）：测试思路、阶段与证据名、两者的差别、带日期与提交号的验收记录（含失败的历史）与已知限制；`tests/e2e/elastic.md` 收缩为设计取舍，删掉与现状不符的旧阶段与前置条件。不改行为。
 - **测试**：快速版 `make e2e-multihost-failover` 与完整弹性版共用 `tests/e2e/support/dynamic_flows.py` 里的动态流程（资源不足、扩容不重启、SLA 探测与探测失联告警、检测 pending、gateway 重启、reset require/avoid、服务凭据边界、审计），区别只剩解题方式；SLA 失联阶段读取 Prometheus 序列改为最多等 60 秒，任一阶段失败保存 Prometheus 状态。仅测试，无产品行为变化。
 - **行为（评分服务）**：评分报告里的每条错误从只写类型名（如 `ValueError`）改成 `类型: 原因`（如 `ValueError: stale detection source assign-…/G0`，单行、最多 200 字，只含 assignment 与代次，不含令牌）；`detector publish` 被拒时的提示和 `detector status` 的摘要（新增 `error_messages`）直接显示原因。旧版报告仍可读取，`error_kinds` 语义不变。无迁移，无 API 变化。
 - **测试**：多宿主 E2E 的 harness 改走运维入口：用 `release.json` 构建 worker 包（后端镜像、Sysbox 镜像、观测源镜像、gateway 地址、源码版本），`worker init` 不再带镜像与 gateway 参数，`worker up` 之前先跑 `worker preflight`。因此弹性与快速 E2E 现在会在虚拟机里真实走到 `worker bundle` 的 release.json、`init` 的默认值和 `preflight`。不改产品行为。

@@ -20,7 +20,7 @@ description: 按角色和任务进入 sysfield 文档的唯一入口，含推荐
 | `agents/` | 编码代理的标准、子系统地图、经验 | 改某个子系统前读什么？ |
 | `project/` | 路线图、变更记录、事故 | 在做什么、变了什么、出过什么事？ |
 
-测试与 CI 文档跟代码放在一起：[tests/README.md](../tests/README.md)、[tests/ci/](../tests/ci/README.md)、[tests/e2e/README.md](../tests/e2e/README.md)。
+测试与 CI 文档跟代码放在一起：[tests/README.md](../tests/README.md)、[tests/ci/](../tests/ci/README.md)、[tests/e2e/README.md](../tests/e2e/README.md)；两条弹性 E2E 的思路、步骤与验收记录见[完整版报告](../tests/e2e/reports/elastic-full.md)和[快速版报告](../tests/e2e/reports/elastic-fast.md)。
 
 ## 推荐阅读路径
 
