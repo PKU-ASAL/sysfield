@@ -56,7 +56,32 @@ def parse_audit_log(text: str) -> list[dict]:
     return records
 
 
-def audit_problems(records: list[dict], text: str, *, campaign_id: str, team_ids: list[str], forbidden: list[str]) -> list[str]:
+def expected_failures(records: list[dict], *, route: str, status: int, start: str, end: str) -> list[dict]:
+    """Records of ``route`` answered with ``status`` inside [start, end] (ISO times): what a host that was stopped on
+    purpose makes the platform answer (the gateway's 503 for observations it cannot read). Nothing outside the window."""
+    return [r for r in records if r.get("route") == route and r.get("status") == status and start <= str(r.get("time")) <= end]
+
+
+# What a worker stopped on purpose makes the platform answer. Both are the designed behaviour, not defects:
+# the gateway cannot read a stopped host's observations (503), and the campaign overview cannot be computed while one
+# topology exists but is unreachable (500: handlers.go handleListAssignments prefers an honest error to inventing a
+# phase). The second one is a known usability gap, tracked separately; here it is only excused inside the window.
+OUTAGE_ROUTES = (
+    ("GET /v1/assignments/{assignment_id}/observations/export", 503),
+    ("GET /v1/campaigns/{campaign_id}/assignments", 500),
+)
+
+
+def outage_failures(records: list[dict], *, start: str, end: str, routes: tuple[tuple[str, int], ...] = OUTAGE_ROUTES) -> list[dict]:
+    """Every failure the stopped-worker window excuses: only these (route, status) pairs, only inside [start, end]."""
+    found = []
+    for route, status in routes:
+        found += expected_failures(records, route=route, status=status, start=start, end=end)
+    return found
+
+
+def audit_problems(records: list[dict], text: str, *, campaign_id: str, team_ids: list[str], forbidden: list[str],
+                   tolerated: list[dict] | None = None) -> list[str]:
     """What the audit log must satisfy for a competition that three teams played (empty when it does)."""
     problems = []
     if not records:
@@ -85,7 +110,8 @@ def audit_problems(records: list[dict], text: str, *, campaign_id: str, team_ids
     coarse = sum(1 for r in records if r.get("route") in ("api", "other"))
     if coarse:
         problems.append(f"{coarse} audited requests have only the coarse route class: some process serving /v1 does not state its caller")
-    server_errors = Counter(r["route"] for r in records if isinstance(r.get("status"), int) and r["status"] >= 500)
+    excused = [r for r in (tolerated or [])]
+    server_errors = Counter(r["route"] for r in records if isinstance(r.get("status"), int) and r["status"] >= 500 and r not in excused)
     if server_errors:
         problems.append(f"server errors were audited: {dict(server_errors)}")
     return problems

@@ -129,16 +129,33 @@ def detection_stack(admin, endpoints, campaign, diagnostics, main_compose, *, de
                 publish_when_ready()
             yield client, compose, tokens
         finally:
-            try:
-                (diagnostics / "services.log").write_text(sanitize(compose("logs", "--no-color").stdout))
-                if client is not None:
-                    try:
-                        (diagnostics / "sources.json").write_text(json.dumps(client.get("/v1/sources"), indent=2))
-                    except OSError:
-                        pass
-                (diagnostics / "detector-cli.log").write_text(sanitize("\n".join(messages)))
-            except Exception:
-                pass
+            def keep(name, producer):
+                """Every artifact is attempted on its own and says why when it could not be taken: an empty file that
+                hides a failed capture cost a whole run its diagnosis (2026-11-24, the scorer's ValueError)."""
+                try:
+                    text = producer()
+                except Exception as error:  # noqa: BLE001
+                    text = f"[could not capture: {type(error).__name__}: {error}]"
+                try:
+                    (diagnostics / name).write_text(sanitize(text if text.strip() else "[captured, but empty]"))
+                except OSError:
+                    pass
+
+            def container_log(*services):
+                done = subprocess.run(lay.compose("logs", "--no-color", "--timestamps", "--tail", "400", *services), cwd=ROOT,
+                                      capture_output=True, text=True, timeout=120)
+                return done.stdout + (f"\n[stderr]\n{done.stderr}" if done.stderr.strip() else "")
+
+            keep("services.log", lambda: container_log())
+            keep("detector.log", lambda: container_log("detector"))
+            keep("scorer.log", lambda: container_log("scorer"))
+            # The report is where the scorer says which target failed and why (the message, not only its type).
+            keep("scorer-report.json", lambda: json.dumps(detector.read_report(lay), indent=2))
+            keep("scorer-files.txt", lambda: subprocess.run(lay.compose("exec", "-T", "scorer", "sh", "-c", "ls -l /data | tail -20"),
+                                                            cwd=ROOT, capture_output=True, text=True, timeout=60).stdout)
+            if client is not None:
+                keep("sources.json", lambda: json.dumps(client.get("/v1/sources"), indent=2))
+            keep("detector-cli.log", lambda: "\n".join(messages))
             if lay.env.exists():
                 detector.down(lay, purge_state=True, out=messages.append)
             subprocess.run(["docker", "rmi", "-f", image], capture_output=True, text=True)

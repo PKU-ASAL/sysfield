@@ -9,6 +9,8 @@ description: 弹性扩容下完整比赛的真实栈测试：阶段、断言、�
 
 实现与设计的差异：不含 `doctor`（本 harness 没有实例环境文件）；第三台的容量与另两台相同；管理员重置用 `require` 再 `avoid`，在检测与榜单核对之后进行，以免新代次没有攻击流量而破坏“每代都有告警”的核对。
 
+**快速版**：`make e2e-multihost-failover` 与本流程共用 `tests/e2e/support/dynamic_flows.py`，阶段与证据名相同，只把 dsh 模型解题换成平台参考解题器，并另加 worker 失联与恢复。
+
 ## 目标
 
 用一次真实栈运行，把到目前为止的功能串成一场完整比赛：

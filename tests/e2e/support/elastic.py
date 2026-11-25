@@ -17,61 +17,60 @@ from tests.e2e.harness.evidence import Evidence
 from tests.e2e.infrastructure.lab import LabConfig, WorkerLab
 
 
-@pytest.fixture(scope="module")
-def elastic_platform(tmp_path_factory):
+@contextmanager
+def _elastic_lab(tmp_path_factory, prefix: str, evidence_file: str, *, needs_model: bool, capacity_default: str):
+    """The one base of every elastic suite: the three-worker lab, an ElasticStack on an empty fleet and the audit proxy.
+
+    The suites differ only in who solves (a model through dsh, or the platform's reference solver), so they share the
+    stack, the capacity rule (0 = what each worker's own Sysbox says it has left) and the audit entrance.
+    """
     lab_file = os.environ.get("E2E_WORKER_LAB")
     if not lab_file:
-        raise RuntimeError("the elastic E2E requires E2E_WORKER_LAB; see tests/e2e/env/worker-lab-elastic.example.json")
-    if _model_env() is None:
+        raise RuntimeError(f"the {prefix} E2E requires E2E_WORKER_LAB; see tests/e2e/env/worker-lab-elastic.example.json")
+    if needs_model and _model_env() is None:
         pytest.skip("no model gateway configured (DEEPSEEK_API_KEY/LLM_API_KEY)")
     config = LabConfig.load(Path(lab_file))
     if len(config.deferred) != 1 or len(config.workers) != 3:
-        raise RuntimeError("the elastic lab needs three workers, one of them deferred")
+        raise RuntimeError(f"the {prefix} lab needs three workers, one of them deferred")
     with WorkerLab(config) as lab:
-        # No count limit (capacity 0): what a worker can take is what its own Sysbox says it has left. The fixture puts the
-        # heavy scenario first, so two workers hold two teams' first environments and the third team has to wait.
-        stack = ElasticStack(lab, tmp_path_factory.mktemp("e2e-elastic"), worker_capacity=int(os.environ.get("E2E_WORKER_CAPACITY", "0")))
+        stack = ElasticStack(lab, tmp_path_factory.mktemp(f"e2e-{prefix}"), worker_capacity=int(os.environ.get("E2E_WORKER_CAPACITY", capacity_default)))
         evidence = Evidence(lab.run_id)
-        stack.stack._ensure_dsh_network()
+        if needs_model:
+            stack.stack._ensure_dsh_network()
         try:
             stack.start()
             stack.start_audit_proxy()
             yield stack, stack.endpoints(), evidence
         finally:
-            evidence.write(lab.run_dir / "elastic-evidence.json")
+            evidence.write(lab.run_dir / evidence_file)
             stack.capture_diagnostics()
             stack.stop()
-            stack.stack._remove_dsh_network()
+            if needs_model:
+                stack.stack._remove_dsh_network()
+
+
+@pytest.fixture(scope="module")
+def elastic_platform(tmp_path_factory):
+    # No count limit (capacity 0): what a worker can take is what its own Sysbox says it has left. The fixture puts the
+    # heavy scenario first, so two workers hold two teams' first environments and the third team has to wait.
+    with _elastic_lab(tmp_path_factory, "elastic", "elastic-evidence.json", needs_model=True, capacity_default="0") as platform:
+        yield platform
 
 
 @pytest.fixture(scope="module")
 def failover_platform(tmp_path_factory):
-    """Like ``elastic_platform`` but for the suite that needs no model: no audit proxy, room for two environments
-    on each worker, and the third worker waits until the test boots it."""
-    lab_file = os.environ.get("E2E_WORKER_LAB")
-    if not lab_file:
-        raise RuntimeError("the failover E2E requires E2E_WORKER_LAB; see tests/e2e/env/worker-lab-elastic.example.json")
-    config = LabConfig.load(Path(lab_file))
-    if len(config.deferred) != 1 or len(config.workers) != 3:
-        raise RuntimeError("the failover lab needs three workers, one of them deferred")
-    with WorkerLab(config) as lab:
-        stack = ElasticStack(lab, tmp_path_factory.mktemp("e2e-failover"),
-                             worker_capacity=int(os.environ.get("E2E_WORKER_CAPACITY", "2")), audit=False)
-        evidence = Evidence(lab.run_id)
-        try:
-            stack.start()
-            yield stack, stack.endpoints(), evidence
-        finally:
-            evidence.write(lab.run_dir / "failover-evidence.json")
-            stack.capture_diagnostics()
-            stack.stop()
+    """The same stack as ``elastic_platform`` for the suite that solves with the platform's reference solver instead of
+    a model: no dsh network and no model credentials needed."""
+    with _elastic_lab(tmp_path_factory, "failover", "failover-evidence.json", needs_model=False, capacity_default="0") as platform:
+        yield platform
 
 
 class Stages:
     """Numbered stage banners with their duration, so a long run can be followed and a failure placed."""
 
-    def __init__(self, log, evidence):
-        self.log, self.evidence, self.durations = log, evidence, {}
+    def __init__(self, log, evidence, on_failure=None):
+        """``on_failure(name)`` runs when a stage fails, to keep what only exists now (never raises into the test)."""
+        self.log, self.evidence, self.durations, self.on_failure = log, evidence, {}, on_failure
 
     @contextmanager
     def __call__(self, name: str):
@@ -81,6 +80,11 @@ class Stages:
             yield
         except BaseException:
             self.log(f"=== stage FAILED: {name} after {time.monotonic() - started:.0f}s")
+            if self.on_failure is not None:
+                try:
+                    self.on_failure(name)
+                except Exception as error:  # noqa: BLE001 - evidence must not replace the failure it documents
+                    self.log(f"=== evidence capture for {name} failed: {type(error).__name__}: {error}")
             raise
         seconds = round(time.monotonic() - started, 1)
         self.durations[name] = seconds
