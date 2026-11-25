@@ -166,7 +166,10 @@ def summarize_report(report: dict) -> dict:
     distribution: dict[int, int] = {}
     for entry in targets.values():
         distribution[entry['basis_points']] = distribution.get(entry['basis_points'], 0) + 1
-    return {'targets': len(targets), 'errors': len(errors), 'error_kinds': sorted(set(errors.values())),
+    # An error is "Kind: why" (older reports: just "Kind"); the kinds stay short, the reasons are listed separately.
+    return {'targets': len(targets), 'errors': len(errors),
+            'error_kinds': sorted({value.split(':', 1)[0] for value in errors.values()}),
+            'error_messages': sorted(set(errors.values()))[:5],
             'basis_points': dict(sorted(distribution.items())), 'calculated_at': report.get('calculated_at')}
 
 
@@ -178,7 +181,8 @@ def publish_blockers(summary: dict, *, now: datetime, max_age_seconds: float) ->
     if age > max_age_seconds:
         problems.append(f'the latest report is {int(age)} s old (limit {int(max_age_seconds)} s); wait for a fresh round')
     if summary['errors']:
-        problems.append(f"the report has {summary['errors']} error(s): {', '.join(summary['error_kinds'])}")
+        detail = '; '.join(summary.get('error_messages') or summary['error_kinds'])
+        problems.append(f"the report has {summary['errors']} error(s): {detail}")
     if summary['targets'] == 0:
         problems.append('the report has no targets: is the B board configured for this campaign (publisher "scorer")?')
     return problems

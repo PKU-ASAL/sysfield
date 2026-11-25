@@ -75,3 +75,11 @@ def test_pending_generation_with_runtime_evidence_blocks_scoring():
     from scripts.blue_team.detection_bscore import require_sources
     with pytest.raises(ValueError):
         require_sources([_source(state="pending", updated_at=None)], "campaign", "a", [0], 120)
+
+
+def test_describe_error_names_the_kind_and_the_reason_on_one_bounded_line():
+    from scripts.blue_team import detection_bscore as bscore
+    assert bscore.describe_error(ValueError("stale detection source assign-1/G0")) == "ValueError: stale detection source assign-1/G0"
+    assert bscore.describe_error(ValueError("a\nb  c")) == "ValueError: a b c"
+    assert bscore.describe_error(ValueError()) == "ValueError"
+    assert len(bscore.describe_error(ValueError("x" * 1000))) == len("ValueError: ") + 200
