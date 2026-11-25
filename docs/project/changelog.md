@@ -11,6 +11,7 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 ## 2026-11-24（未发布）
 
+- **文档**：路线图同步到 2026-11-25 的现状：动态 worker、重置与残留、SLA 三行改写成真实验证过的状态（完整版与快速版各通过一次，共用 `dynamic_flows` 与 `ElasticStack`；旧 `e2e-multihost-detection`/`deploy` 已被覆盖但尚未删除）；修正“动态 worker”一行缺少“完成条件”列的格式问题；新增“列表接口在 worker 失联时整体 500”一项（含管理端与选手端的影响面和方案方向），并记录 Sysbox #130 已合入但生产尚未换镜像。不改行为。
 - 新增[持久集群 lab 计划](lab/persistent-cluster-lab.md)：Firecracker 上的 1 控制面 + 2 worker 长期集群，入口为回环 HTTP 加回环审计 nginx；阶段 0 的实测结论已写入。
 - **部署**：`./sysfield up --offline` 只用本机已有镜像（不构建、不拉取），给没有出站网络的机器用（Makefile 的 `up` 接受 `OFFLINE=1`）；不带 `--offline` 时行为不变。文档把 GNU make 写进控制面与单机的前置（`up`、`deploy`、`health`、`config-check` 等运维命令由 Makefile 实现，没有 make 会报 `No such file or directory: 'make'`）。由持久 lab 的 spike 发现：控制面第一次在没有出站网络的虚拟机里按文档部署。无迁移，无 API 变化。
 - **文档**：新增 `tests/e2e/reports/` 下两份 E2E 报告（完整版 `elastic-full.md`、快速版 `elastic-fast.md`）：测试思路、阶段与证据名、两者的差别、带日期与提交号的验收记录（含失败的历史）与已知限制；`tests/e2e/elastic.md` 收缩为设计取舍，删掉与现状不符的旧阶段与前置条件。不改行为。
