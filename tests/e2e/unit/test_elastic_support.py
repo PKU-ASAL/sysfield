@@ -180,3 +180,21 @@ def test_a_stopped_worker_excuses_only_its_own_window_and_route():
     assert any("server errors" in p for p in judged([*both, outside], tolerated=expected_failures([outside], **window)))
     assert any("server errors" in p for p in judged([*both, other], tolerated=expected_failures([other], **window)))
     assert any("server errors" in p for p in judged([*both, inside]))
+
+
+def test_the_outage_window_excuses_the_overview_500_but_only_inside_the_window_and_only_that_route():
+    from tests.e2e.support.audit import outage_failures
+    both = [line(campaign_id="e2e-1"), line(campaign_id="e2e-1", team_id="t2", subject="t2")]
+    overview = "GET /v1/campaigns/{campaign_id}/assignments"
+    window = dict(start="2026-11-24T17:00:00+00:00", end="2026-11-24T17:10:00+00:00")
+    inside = line(campaign_id="e2e-1", route=overview, status=500, time="2026-11-24T17:05:00+00:00")
+    outside = line(campaign_id="e2e-1", route=overview, status=500, time="2026-11-24T18:00:00+00:00")
+    wrong_status = line(campaign_id="e2e-1", route=overview, status=502, time="2026-11-24T17:05:00+00:00")
+    other_route = line(campaign_id="e2e-1", route="GET /v1/sla", status=500, time="2026-11-24T17:05:00+00:00")
+    assert outage_failures([inside], **window) == [inside]
+    assert judged([*both, inside], campaign_id="e2e-1", tolerated=outage_failures([inside], **window)) == []
+    for bad in (outside, wrong_status, other_route):
+        assert outage_failures([bad], **window) == []
+        assert any("server errors" in p for p in judged([*both, bad], campaign_id="e2e-1", tolerated=outage_failures([bad], **window))), bad
+    export = line(campaign_id="e2e-1", route="GET /v1/assignments/{assignment_id}/observations/export", status=503, time="2026-11-24T17:06:00+00:00")
+    assert sorted(r["route"] for r in outage_failures([inside, export], **window)) == sorted([overview, export["route"]])

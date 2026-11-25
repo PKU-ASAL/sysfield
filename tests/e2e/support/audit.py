@@ -62,6 +62,24 @@ def expected_failures(records: list[dict], *, route: str, status: int, start: st
     return [r for r in records if r.get("route") == route and r.get("status") == status and start <= str(r.get("time")) <= end]
 
 
+# What a worker stopped on purpose makes the platform answer. Both are the designed behaviour, not defects:
+# the gateway cannot read a stopped host's observations (503), and the campaign overview cannot be computed while one
+# topology exists but is unreachable (500: handlers.go handleListAssignments prefers an honest error to inventing a
+# phase). The second one is a known usability gap, tracked separately; here it is only excused inside the window.
+OUTAGE_ROUTES = (
+    ("GET /v1/assignments/{assignment_id}/observations/export", 503),
+    ("GET /v1/campaigns/{campaign_id}/assignments", 500),
+)
+
+
+def outage_failures(records: list[dict], *, start: str, end: str, routes: tuple[tuple[str, int], ...] = OUTAGE_ROUTES) -> list[dict]:
+    """Every failure the stopped-worker window excuses: only these (route, status) pairs, only inside [start, end]."""
+    found = []
+    for route, status in routes:
+        found += expected_failures(records, route=route, status=status, start=start, end=end)
+    return found
+
+
 def audit_problems(records: list[dict], text: str, *, campaign_id: str, team_ids: list[str], forbidden: list[str],
                    tolerated: list[dict] | None = None) -> list[str]:
     """What the audit log must satisfy for a competition that three teams played (empty when it does)."""

@@ -20,7 +20,7 @@ from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.export import ExportStream
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.wait import wait_until
-from tests.e2e.support.audit import audit_problems, expected_failures, summarize
+from tests.e2e.support.audit import audit_problems, outage_failures, summarize
 from tests.e2e.support.deploy import ROOT, observer_ring
 from tests.e2e.support.detection import (LiveInvariants, alerts_for, assert_service_boundaries, expected_bps, restart_problems,
                                            save_environment_record, save_run_summary, watch_live)
@@ -484,17 +484,17 @@ def retire_a_worker(run: DynamicRun, name: str) -> None:
 
 def audit_trail(run: DynamicRun, *, outage: tuple[str, str] | None = None) -> None:
     """``outage`` = (start, end) ISO times in which a worker was stopped on purpose: the gateway's 503 on the observation
-    export is expected then, and only then (any other 5xx still fails)."""
+    export and the campaign overview's 500 (see audit.OUTAGE_ROUTES) are expected then, and only then; any other 5xx,
+    and these two outside the window, still fail."""
     with run.stage("audit trail"):
         text = run.stack.audit_text()
         records = run.stack.audit_records()
         forbidden = [team["team_token"] for team in run.prepared.teams]
-        tolerated = (expected_failures(records, route="GET /v1/assignments/{assignment_id}/observations/export", status=503,
-                                       start=outage[0], end=outage[1]) if outage else [])
+        tolerated = outage_failures(records, start=outage[0], end=outage[1]) if outage else []
         problems = audit_problems(records, text, campaign_id=run.flow.campaign_id, team_ids=run.team_ids, forbidden=forbidden,
                                   tolerated=tolerated)
         assert not problems, problems
-        run.evidence.data["audit_tolerated_503_during_outage"] = len(tolerated)
+        run.evidence.data["audit_tolerated_during_outage"] = {"count": len(tolerated), "window": list(outage) if outage else None}
         summary = summarize(records)
         (run.artifacts / "audit-summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True))
         samples = len([s for s in run.timeline.samples if not s["error"]])
