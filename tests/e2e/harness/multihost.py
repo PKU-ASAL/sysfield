@@ -149,7 +149,7 @@ class MultiHostStack:
         """Install and start one worker host: bundle, images, its environment, then Sysbox and the worker stack."""
         guest = self.lab.guests[worker.name]
         if getattr(self, "_bundle", None) is None:
-            self._bundle = worker_bundle.build()
+            self._bundle = self._build_bundle()
         guest.run(f"sudo mkdir -p {GUEST_HOME} && sudo chown worker: {GUEST_HOME} && tar -xzf - -C {GUEST_HOME}", input=self._bundle)
         for image in (self.sysbox_image, SYSBOX_DATABASE_IMAGE, self.backend_image, self.tetragon_image,
                       *self.lab.config.preload_images):
@@ -163,7 +163,9 @@ class MultiHostStack:
                 observation_volume_id=self.lab.guest_record(worker.name)["observation_volume_id"],
                 gateway_port=self.stack.ports["gateway"]).encode())
         if self.use_worker_up:
-            # The simplified operator procedure: one command on the host.
+            # The simplified operator procedure: a read-only check, then one command on the host.
+            if self.register_by_cli or registration_by_cli():
+                guest.run(f"cd {GUEST_HOME} && ./sysfield worker preflight --env-file {GUEST_ENV} --project sysfield-worker --no-pull")
             guest.run(f"cd {GUEST_HOME} && ./sysfield worker up --env-file {GUEST_ENV} --project sysfield-worker --no-pull",
                       timeout=900)
             return
@@ -174,6 +176,16 @@ class MultiHostStack:
         guest.run(f"cd {GUEST_HOME} && ./sysfield sysbox enroll --env-file {GUEST_ENV}")
         guest.run(compose, timeout=400)
 
+    def _build_bundle(self) -> bytes:
+        """The archive an operator gets from `./sysfield worker bundle`: the tool plus release.json, which carries the
+        images and the gateway address so `worker init` does not need them typed. Built through the same functions."""
+        import worker_cli
+        release = worker_bundle.release_manifest(
+            control_url=f"http://{self.lab.config.bridge_address}:{self.stack.ports['gateway']}",
+            backend_image=self.backend_image, sysbox_image=self.sysbox_image, observation_image=self.tetragon_image,
+            release=worker_cli.source_release())
+        return worker_bundle.build(release)
+
     # ── registration through the operator commands (E2E_WORKER_REGISTRATION=cli) ──
     # `sysfield worker init` runs on each guest; its join file is the only thing carried to the control plane,
     # where `worker_registry` (the logic behind `sysfield worker add`) renders the four variables. Written to
@@ -182,10 +194,8 @@ class MultiHostStack:
     def _init_worker_by_cli(self, worker, guest) -> None:
         join = f"{GUEST_HOME}/worker.join.json"
         guest.run(f"cd {GUEST_HOME} && rm -f {GUEST_ENV} {join} && ./sysfield worker init {worker.name} "
-                  f"--advertise {worker.address} --sysbox-image {self.sysbox_image} --image {self.backend_image} "
-                  f"--tetragon-image {self.tetragon_image} "
+                  f"--advertise {worker.address} "
                   f"--obs-volume-id {self.lab.guest_record(worker.name)['observation_volume_id']} "
-                  f"--control-url http://{self.lab.config.bridge_address}:{self.stack.ports['gateway']} "
                   f"--data-dir {GUEST_DATA} --project sysfield-worker --env-out {GUEST_ENV} --join-out {join}")
         record = json.loads(guest.run(f"cat {join}").stdout)
         self._joins = getattr(self, "_joins", {})
