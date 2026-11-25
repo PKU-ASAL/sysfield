@@ -259,7 +259,7 @@ Authorization: Bearer <campaign-bound scoring:adjustment:write token>
 
 1. 原始事件是否进入规范归档，检测服务 `/v1/sources` 对应代次是 `active` 还是 `pending`，有没有 `error`。
 2. 告警是否按预期出现，`window_id`、`dedup_key` 和 `generation` 是否正确。
-3. 评分器报告里该目标是否有错误；错误类型对应上文"读取与校验"表。
+3. 评分器报告里该目标是否有错误；错误写成 `类型: 原因`（如 `ValueError: stale detection source assign-…/G0`，原因只含 assignment 与代次，单行、最多 200 字），类型对应上文"读取与校验"表。旧版报告只有类型，仍可读取。
 4. 是否发布了指令，回执的 `request_id` 与 `request_version` 是否匹配。
 5. 平台快照里 `accepted_version`、`applied_version` 和 `status`。
 
