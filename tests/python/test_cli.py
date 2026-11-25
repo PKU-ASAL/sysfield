@@ -538,3 +538,17 @@ def test_make_up_without_offline_builds_and_with_offline_never_builds_or_pulls()
     assert '--build' in recipe and 'OFFLINE' in recipe
     offline = [line for line in recipe.splitlines() if '--no-build' in line]
     assert offline and all('--pull never' in line for line in offline), recipe
+
+
+def test_a_failed_container_command_shows_what_it_printed(monkeypatch, tmp_path, capsys):
+    """`worker add` with an administrator that is not approved used to exit 1 with no message at all: the registry
+    command runs in a container whose output is captured, and the handler kept only the exit status."""
+    module, _ = _worker_up_events(monkeypatch, tmp_path)
+
+    def refused(args, action):
+        raise subprocess.CalledProcessError(1, ["docker", "compose", "run"], output="", stderr="--admin must name an approved administrator: permission denied\n")
+    monkeypatch.setattr(module, "_run_sysbox_step", refused)
+    with pytest.raises(SystemExit) as stopped:
+        module.main()
+    assert stopped.value.code == 1
+    assert "approved administrator" in capsys.readouterr().err

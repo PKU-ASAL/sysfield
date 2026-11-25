@@ -300,6 +300,15 @@ def cmd_doctor(args: argparse.Namespace) -> None:
 PASSTHROUGH = {('compose',): 'compose.py', ('scenario', 'images'): 'scenario_images.py'}
 
 
+
+def _show_captured(error: subprocess.CalledProcessError) -> None:
+    """A command whose output was captured (a one-shot container, say) failed: say what it printed.
+    Without this the operator sees only an exit status."""
+    for stream in (error.stdout, error.stderr):
+        text = stream.decode('utf-8', 'replace') if isinstance(stream, bytes) else (stream or '')
+        if text.strip():
+            print(text.rstrip(), file=sys.stderr)
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog='sysfield', description=__doc__)
     sub = parser.add_subparsers(dest='cmd')
@@ -532,6 +541,7 @@ def main() -> None:
     try:
         args.func(args)
     except subprocess.CalledProcessError as error:
+        _show_captured(error)
         raise SystemExit(error.returncode) from error
     except (OSError, ValueError) as error:
         parser.exit(1, f'{error}\n')
