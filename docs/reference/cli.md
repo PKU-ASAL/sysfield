@@ -11,7 +11,7 @@ description: `./sysfield` 的子命令清单；参数以 --help 为准。
 
 | 命令 | 作用 |
 | --- | --- |
-| `./sysfield up` | 首次启动全栈（包含依赖） |
+| `./sysfield up` | 首次启动全栈（包含依赖）；`--offline` 只用本机已有镜像，不构建不拉取 |
 | `./sysfield deploy` | 构建并更新应用（不重启数据库或 WireGuard） |
 | `./sysfield down` | 停止服务，保留数据卷 |
 | `./sysfield status` | 查看容器状态 |

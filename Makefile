@@ -56,8 +56,8 @@ build: ## 构建当前实例启用服务的镜像，不启动；SERVICE 可只�
 config-check: ## 只校验 Compose 配置，不启动或写入
 	$(COMPOSE) config --quiet
 
-up: config-check ## 启动或更新全栈；SERVICE 可缩小范围（包含依赖）
-	$(COMPOSE) up -d --build $(SERVICE)
+up: config-check ## 启动或更新全栈；SERVICE 可缩小范围（包含依赖）；OFFLINE=1 只用本机已有镜像，不构建不拉取
+	$(COMPOSE) up -d $(if $(filter 1,$(OFFLINE)),--no-build --pull never,--build) $(SERVICE)
 
 down: ## 停止全栈并保留数据卷；SERVICE 指定时只停止服务
 	$(COMPOSE) $(if $(strip $(SERVICE)),stop $(SERVICE),down)
