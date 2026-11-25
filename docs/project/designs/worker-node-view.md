@@ -108,8 +108,18 @@ description: 让管理员在管理端看到每台 worker 的状态、容量、�
 - worker 上的 `resource-exporter` 没有数据库凭据，只提供子网库存和观测配置；实测 `/metrics`、`/runtime-metrics` 都是 404。
 - 因此纯控制面的 exporter 看不到任何容器，**多机部署下环境的 CPU 与内存用量没有采集链路**。这不是配置遗漏，是结构缺口。
 
-所以「让控制面去抓 worker 的 exporter」做不到，需要先补 worker 侧能力。选项：
+**生产（vpc2，node01 控制面、node02/03 worker，2026-11-25 只读核对）为什么有数据：它和仓库里的部署不一样。**
 
+- 生产的 Prometheus 用的是手改过的 `prometheus.yml`：`resource-exporter` 作业的目标写成两台 worker 的 `10.21.1.8:39892`、`10.21.1.15:39892`，`node-exporter` 也抓 worker 的 9100。仓库里同名作业只抓控制面自己的 `resource-exporter:39892`，没有 worker 目标。
+- 生产 worker 上的 `resource-exporter` 被配置了 `SYSFIELD_DATABASE_URL`、`SYSBOX_URL`、`SYSBOX_API_TOKEN`，因此以「带控制库」的形态运行，才有 `/metrics`。仓库的 [worker 栈](../../../deploy/worker/compose.yaml) 有意不给 worker 数据库凭据，只提供子网库存。
+- node01 上还运行着 `postgres-ro-gateway`，仓库里没有这个服务。推测 worker 经它只读访问控制库，但没有核对连接串的目标（只看了变量名，没有读值）。
+- 也就是说，生产的资源数据靠一套**没有进仓库的手工配置**得到。按仓库文档部署的纯控制面加远程 worker，**拿不到**这些数据；本设计要补的就是把这套能力正式化。
+
+所以「按仓库部署让控制面去抓 worker 的 exporter」做不到，需要先补 worker 侧能力。
+
+选项：
+
+- **A0. 把生产现状正式化**：worker 的 exporter 带控制库只读连接，控制面抓取它。最快，但让 worker 持有控制库凭据（经只读网关），与「worker 不持有控制面数据库凭据」的现有规则冲突，需要明确修改该规则并评估风险。
 - **A. worker 侧新增只读的容器用量接口**，按 Sysbox 的拓扑标识给出每个容器的 CPU 与内存（不带数据库凭据，不认识比赛和队伍），控制面抓取后再按自己的放置记录把拓扑映射到比赛、队伍，写成现有的 `sysfield_resource_*` 指标。职责符合「控制面决定意图、worker 报告事实」。新增的是 worker 端口与接口，需要把它对控制面开放并写进网络要求。
 - **B. 页面上的资源数据由接口向各 worker 现取**。不依赖 Prometheus，但每次刷新都打到 worker，也没有历史，资源历史图无法实现。
 - **C. 本阶段不做指标**，只做节点表（来自探测的 `room`）和观测卡片。
