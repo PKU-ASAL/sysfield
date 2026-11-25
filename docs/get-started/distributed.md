@@ -266,6 +266,8 @@ Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll
 
 ### 4. 赛题：镜像、预检、导入
 
+观测盘必须挂载在 `${SYSFIELD_DATA_DIR}/campaigns`（默认 `/var/lib/sysfield-worker/campaigns`）。挂到别处时采集门禁不会写任何归档，也不报错；`worker preflight` 与 `worker up` 的第一步现在会核对挂载点与 `.sysfield-observation-volume` 卷标识，不匹配就直接失败并指出期望路径。
+
 #### 4.1 在每台 worker 预检
 
 赛题最终可能落到任一 worker，所以每台 worker 都要能取得并检查它声明的制品。把赛题目录以只读方式放到 worker 上（例如 `/opt/sysfield-scenarios/<name>`），然后：

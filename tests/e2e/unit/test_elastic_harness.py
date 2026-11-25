@@ -3,10 +3,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.e2e.harness.elastic import ElasticStack, observation_capture_command
+from tests.e2e.harness.multihost import GUEST_DATA
 
 
 def test_the_command_keeps_the_raw_log_next_to_the_filtered_excerpt():
-    command = observation_capture_command(data_dir="/var/lib/sysfield", tail=1500)
+    command = observation_capture_command(tail=1500)
     # The raw tail is taken before any filtering, so BPF-heavy start-up output cannot empty the capture.
     assert "docker logs --timestamps --tail 1500 $c 2>&1;" in command
     raw, filtered = command.index("--- raw tail"), command.index("--- without BPF/kprobe lines")
@@ -14,7 +15,7 @@ def test_the_command_keeps_the_raw_log_next_to_the_filtered_excerpt():
     assert "grep -v" not in command[raw:filtered]
     # State and archive tree: whether anything was ever written for the topologies on this host.
     assert "RestartCount" in command and "OOMKilled" in command
-    assert "/var/lib/sysfield/campaigns" in command and "find /var/lib/sysfield/campaigns" in command
+    assert f"{GUEST_DATA}/campaigns" in command and f"find {GUEST_DATA}/campaigns" in command
     for service in ("observation", "tetragon", "sysbox-agent"):
         assert service in command
 

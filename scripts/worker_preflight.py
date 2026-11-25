@@ -109,12 +109,49 @@ def compose_images(compose_run) -> list[str]:
     return sorted({line.strip() for line in done.stdout.splitlines() if line.strip()})
 
 
+
+def observation_volume(run: Run, env: dict[str, str], *, read=None) -> list[Check]:
+    """Observation writes under `<data dir>/campaigns` and only onto the host's observation volume.
+
+    The capture gate checks the mount and the volume marker before writing anything; when the disk is mounted
+    somewhere else it writes nothing and logs nothing, so the worker looks healthy while its evidence is lost. Check
+    the same two facts here, where a failure can still stop the start."""
+    volume = (env.get('SYSFIELD_OBS_VOLUME_ID') or '').strip()
+    if not volume:
+        return []
+    data = (env.get('SYSFIELD_DATA_DIR') or '').rstrip('/')
+    if not data:
+        return [Check('observation volume', FAIL, 'SYSFIELD_DATA_DIR is not set')]
+    target = f'{data}/campaigns'
+    mount = run(['findmnt', '-n', '-o', 'TARGET', '--target', target])
+    point = (mount.stdout or '').strip().splitlines()[0].strip() if (mount.stdout or '').strip() else ''
+    if mount.returncode != 0 or point != target:
+        return [Check('observation volume', FAIL,
+                      f'{target} is not a mount point (it is on {point or "the root filesystem"}); mount this host\'s '
+                      'observation disk there — otherwise capture writes nothing, silently')]
+    try:
+        marker = ((read or _read_text)(f'{target}/.sysfield-observation-volume')).strip()
+    except OSError:
+        return [Check('observation volume', FAIL,
+                      f'{target} has no .sysfield-observation-volume marker; write this host\'s volume id into it')]
+    if marker != volume:
+        return [Check('observation volume', FAIL,
+                      f'{target} belongs to another host\'s archive (volume {marker[:12]}…, not {volume[:12]}…); '
+                      'refusing to capture into it')]
+    return [Check('observation volume', OK, f'{target} is the observation volume')]
+
+
+def _read_text(path: str) -> str:
+    import pathlib
+    return pathlib.Path(path).read_text(encoding='utf-8')
+
 def run_checks(*, compose_run, env: dict[str, str], release: dict, pull: bool = True, run: Run = _run) -> list[Check]:
     checks = docker_available(run)
     checks += python_dependencies() + time_sync(run)
     if all(c.status != FAIL for c in checks):
         checks += images(run, compose_images(compose_run), pull=pull)
     checks += release_matches_env(env, release)
+    checks += observation_volume(run, env)
     return checks
 
 
