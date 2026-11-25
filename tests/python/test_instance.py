@@ -110,3 +110,13 @@ def test_observation_expectation_comes_from_selected_profiles(tmp_path):
     for profiles,value in [(('observe',),'true'),((),'false')]:
         ctx=instance.resolve_instance(project='test',env_file=config,caller_cwd=tmp_path,environ={},profiles=profiles)
         assert ctx.environment({'SYSFIELD_OBSERVATION_EXPECTED':'wrong'})['SYSFIELD_OBSERVATION_EXPECTED']==value
+
+
+def test_the_registry_mode_written_by_init_is_visible_to_the_worker_commands(tmp_path):
+    """`sysfield init --mode control` writes SYSFIELD_WORKER_REGISTRY=database. `worker add` must see it: found on the
+    first real deployment, where it fell into the legacy file path and tried to open `-` as a join file."""
+    import worker_cli
+    ctx = resolve(tmp_path, 'SYSFIELD_WORKER_REGISTRY=database\n')
+    assert ctx.settings.get('SYSFIELD_WORKER_REGISTRY') == 'database'
+    assert worker_cli.database_mode(ctx)
+    assert not worker_cli.database_mode(resolve(tmp_path, '# SYSFIELD_WORKER_REGISTRY=database\n'))
