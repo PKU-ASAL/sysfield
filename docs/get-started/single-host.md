@@ -10,7 +10,7 @@ description: 在一台宿主机上准备、初始化并启动完整的比赛平�
 ## 部署前提
 
 - 明确目标 Linux 宿主、Compose project、绝对数据目录、数据库卷及服务身份。已有实例不能只改 project 名来“迁移”。
-- 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/host-supervisor/agent 镜像。三者必须使用同一已验证版本。
+- 安装 Docker 与支持本仓库 Compose 配置的插件，以及 Python 3、PyYAML 和 GNU make（`./sysfield up`、`deploy`、`health`、`config-check` 等运维命令由 Makefile 实现，没有 make 会报 `No such file or directory: 'make'`）；真实环境还需匹配的 Sysbox API/host-supervisor/agent 镜像。三者必须使用同一已验证版本。没有出站网络的机器先把镜像 `docker load` 进来，再用 `./sysfield up --offline`（只用本机镜像，不构建不拉取）。
 - `access` 需要 WireGuard/TUN 与所需网络权限。宿主已有 VPN 或相同接口时先检查冲突；不要在共享主机上运行真实 E2E。
 - 默认启用 `observe`，必须准备固定版本 Tetragon 镜像、内核采集能力及[独立观测盘](../concepts/observation.md#观测磁盘安全门槛)。普通目录不能替代专用文件系统。
 - 网络、Docker socket、宿主 PID 和特权挂载见 Compose 的 `x-sysfield-host-access`；这些服务不是普通无特权 Web 容器。

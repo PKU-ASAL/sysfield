@@ -25,7 +25,7 @@ import lib
 from instance import resolve_instance
 
 OPERATIONS = {
-    'up': '首次启动全栈（包含依赖）',
+    'up': '首次启动全栈（包含依赖）；--offline 只用本机已有镜像',
     'deploy': '构建并更新应用（不重启数据库或 WireGuard）',
     'down': '停止服务，保留数据卷',
     'status': '查看容器状态',
@@ -108,6 +108,8 @@ def cmd_operation(args: argparse.Namespace) -> None:
             elif option in {'env_file', 'backup_dir'}:
                 value = str(Path(value).expanduser().resolve())
             command.append(f'{variable}={value}')
+    if getattr(args, 'offline', False):
+        command.append('OFFLINE=1')
     _run(command)
 
 
@@ -308,6 +310,9 @@ def main() -> None:
         operation.add_argument('--env-file', help='环境配置路径（默认仓库 .env）')
         if name in {'up', 'deploy', 'down', 'status', 'logs', 'restart'}:
             operation.add_argument('--service', nargs='+', help='一个或多个 Compose 服务名')
+        if name == 'up':
+            operation.add_argument('--offline', action='store_true',
+                                   help='只用本机已有镜像：不构建、不拉取（没有出站网络的机器；镜像须已 docker load）')
         if name == 'logs':
             operation.add_argument('--tail', type=positive_integer, help='初始日志行数（默认 100）')
         if name in {'health', 'deploy'}:

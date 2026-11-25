@@ -507,3 +507,34 @@ def test_scenario_images_passes_its_arguments_through(monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['sysfield', 'scenario', 'images', '--help'])
     module.main()
     assert seen[0][1].endswith('scripts/scenario_images.py') and seen[0][2:] == ['--help']
+
+
+def test_up_offline_asks_make_for_the_offline_start(monkeypatch):
+    module = _load_cli()
+    calls = []
+    monkeypatch.setattr(module, '_run', lambda command: calls.append(command))
+    monkeypatch.setattr(sys, 'argv', ['sysfield', 'up', '--offline', '--service', 'api'])
+    module.main()
+    assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'up', 'SERVICE=api', 'OFFLINE=1']]
+    calls.clear()
+    monkeypatch.setattr(sys, 'argv', ['sysfield', 'up'])
+    module.main()
+    assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'up']], 'online stays exactly as it was'
+
+
+def test_offline_is_only_an_option_of_up(monkeypatch):
+    module = _load_cli()
+    monkeypatch.setattr(module, '_run', lambda command: None)
+    for command in ('deploy', 'down', 'status', 'health'):
+        monkeypatch.setattr(sys, 'argv', ['sysfield', command, '--offline'])
+        with pytest.raises(SystemExit):
+            module.main()
+
+
+def test_make_up_without_offline_builds_and_with_offline_never_builds_or_pulls():
+    import re
+    text = (ROOT / 'Makefile').read_text(encoding='utf-8')
+    recipe = re.search(r'^up:.*\n((?:\t.*\n)+)', text, re.M).group(1)
+    assert '--build' in recipe and 'OFFLINE' in recipe
+    offline = [line for line in recipe.splitlines() if '--no-build' in line]
+    assert offline and all('--pull never' in line for line in offline), recipe

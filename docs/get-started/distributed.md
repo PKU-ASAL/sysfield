@@ -14,7 +14,7 @@ description: 一台控制面加若干台 worker 的最短路径，以及三机�
 | 机器 | 需要 |
 | --- | --- |
 | 每台 worker | Docker 与 Compose 插件、Python 3 与 PyYAML、时间同步；**不需要仓库 checkout**，只要控制面用 `./sysfield worker bundle --control-url … --output …` 打出的包（解压到固定目录）；包里的 `release.json` 记录 Sysbox、后端、观测源镜像，缺的镜像由 `worker up` 拉取；专用观测盘（挂载与卷标文件，这是 `init` 唯一不能代办的事，不要观测时用 `--no-observe`）；参赛者能访问它的 WireGuard 端口 |
-| 控制面 | Docker 与 Compose、Python 3、仓库 checkout、后端与 web 镜像；能访问每台 worker 的管理地址 |
+| 控制面 | Docker 与 Compose、Python 3 与 PyYAML、**GNU make**（`./sysfield up`、`deploy`、`health`、`config-check` 等运维命令由 Makefile 实现）、仓库 checkout、后端与 web 镜像；能访问每台 worker 的管理地址。**没有出站网络的机器**把镜像 `docker load` 进来后用 `./sysfield up --offline`（只用本机镜像，不构建不拉取） |
 | 两者之间 | 一张管理网络；worker 的 Sysbox API 只发布在管理地址上，不对参赛者开放 |
 
 ## 1. 控制面先启动（没有 worker 也可以）
