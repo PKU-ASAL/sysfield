@@ -11,6 +11,7 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 ## 2026-11-24（未发布）
 
+- 新增[持久集群 lab 计划](lab/persistent-cluster-lab.md)：Firecracker 上的 1 控制面 + 2 worker 长期集群，入口为回环 HTTP 加回环审计 nginx；阶段 0 的实测结论已写入。
 - **部署**：`./sysfield up --offline` 只用本机已有镜像（不构建、不拉取），给没有出站网络的机器用（Makefile 的 `up` 接受 `OFFLINE=1`）；不带 `--offline` 时行为不变。文档把 GNU make 写进控制面与单机的前置（`up`、`deploy`、`health`、`config-check` 等运维命令由 Makefile 实现，没有 make 会报 `No such file or directory: 'make'`）。由持久 lab 的 spike 发现：控制面第一次在没有出站网络的虚拟机里按文档部署。无迁移，无 API 变化。
 - **文档**：新增 `tests/e2e/reports/` 下两份 E2E 报告（完整版 `elastic-full.md`、快速版 `elastic-fast.md`）：测试思路、阶段与证据名、两者的差别、带日期与提交号的验收记录（含失败的历史）与已知限制；`tests/e2e/elastic.md` 收缩为设计取舍，删掉与现状不符的旧阶段与前置条件。不改行为。
 - **测试**：快速版 `make e2e-multihost-failover` 与完整弹性版共用 `tests/e2e/support/dynamic_flows.py` 里的动态流程（资源不足、扩容不重启、SLA 探测与探测失联告警、检测 pending、gateway 重启、reset require/avoid、服务凭据边界、审计），区别只剩解题方式；SLA 失联阶段读取 Prometheus 序列改为最多等 60 秒，任一阶段失败保存 Prometheus 状态。仅测试，无产品行为变化。
