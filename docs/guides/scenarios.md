@@ -168,6 +168,8 @@ export SYSFIELD_PREFLIGHT_HOST=local
 
 该声明意味着操作者已确认 CLI 的本地 Docker daemon、文件路径命名空间与目标 Sysbox 一致；系统无法根据平台 API URL 自动验证这一关联。远程 Docker context 被拒绝。变量须在 shell 中导出，不能仅写入部署 `.env` 后假设自动传递。
 
+**多机部署（控制面不承载环境）下 `campaign up` 不做本机制品预检。** 纯控制面没有 Sysbox，也没有赛题镜像，本机检查只会在错误的机器上失败。控制面的环境文件里写着 `SYSFIELD_WORKER_REGISTRY=database` 时，`campaign up` 自动跳过本机检查并打印一行说明；本机仍核对 YAML 与赛题目录名。此时镜像与 VM 制品必须在**每台 worker** 上预检（见[分布式部署](../get-started/distributed.md#41-在每台-worker-预检)），缺失会在 Apply 时才暴露。用 `--preflight local` 可以强制本机检查，用 `--preflight skip` 显式跳过（单机部署也适用）。
+
 检查使用 `scripts/scenario-requirements.json` 中审阅过的依赖清单，逐一核对全部 HCL 文件 SHA-256。新增或修改 HCL 必须同时复核镜像、kernel/rootfs 依赖并更新清单；未登记的自定义场景不能通过此 CLI 建赛预检。单纯 `scenario import` 仍只发布 bundle，不做宿主检查。
 
 Docker 镜像须预先存在于目标 daemon：核验架构，固定 digest 的引用还须匹配 `RepoDigests`；HCL 独立声明的 OCI `sha256` 则按 Sysbox #49 的兼容语义匹配 Docker image ID 或 RepoDigests 中的摘要（Docker 20.10 / 29）。使用 manifest 摘要的场景要求运行已包含该修复的 Sysbox API/agent 同版镜像。tag-only 缓存允许通过，但报告明确标为不可复现；本批不自动将 tag 转为 digest。缺失镜像应先由运维显式准备；Manufacturing 可在核对目标 daemon 后运行 `./sysfield scenario images campaigns/scenarios/prod/L5-manufacturing-prod`。`up` 不再隐式 build/pull/create，源码构建仍须显式选择 source manifest。

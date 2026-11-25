@@ -11,6 +11,7 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 ## 2026-11-24（未发布）
 
+- **行为（CLI）**：`./sysfield campaign up` 在数据库登记 worker 的多机控制面上自动跳过本机赛题制品预检并打印说明（此前在控制面必然失败）；新增 `--preflight auto|local|skip`，单机默认行为不变。
 - **文档**：新增[管理端节点视图设计](designs/worker-node-view.md)（草案）：管理端目前没有 worker 页面，观测卡片在纯控制面上误报「未启用」，资源面板是单机口径。
 - **修复（CLI）**：一次性容器命令（如 `worker add` 里的注册表命令）失败时，`./sysfield` 现在会打印它的输出再退出；此前输出被捕获后丢弃，例如 `--admin` 不是已批准管理员时只剩退出码 1，没有任何提示。
 - **修复（CLI）**：`./sysfield init --mode control` 写入的 `SYSFIELD_WORKER_REGISTRY=database` 此前不会被 `worker` 子命令读到（它不在环境文件选择器里），新部署的 `worker add --from -` 会落入旧的文件模式并报 `No such file or directory: '-'`；现在按环境文件识别数据库模式。由第一次真实 lab 部署发现。
