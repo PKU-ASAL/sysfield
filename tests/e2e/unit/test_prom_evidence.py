@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from tests.e2e.support.prom_evidence import CAPTURES, capture_prometheus, wait_for_series
+from tests.e2e.support.prom_evidence import CAPTURES, capture_prometheus, wait_for_absence, wait_for_series
 
 
 class Clock:
@@ -113,3 +113,32 @@ def test_a_failing_stage_keeps_evidence_and_still_raises_the_original_error():
         with stage("a stage"):
             raise ValueError("original")
     assert kept == ["a stage"] and any("evidence capture for a stage failed" in line for line in logged)
+
+
+def test_a_series_that_goes_stale_target_by_target_is_waited_for_until_none_is_left():
+    # Run 1 on the clean branch: one of a worker's two targets was already stale, the other still read 1.
+    clock, readings = Clock(), iter([[{"v": 1}, {"v": 1}], [{"v": 1}], [{"v": 1}], []])
+    wait_for_absence(lambda expr: next(readings), "up == 1", what="no target is up", timeout=60, interval=5,
+                     clock=clock, sleep=clock.sleep)
+    assert clock.now == 15
+
+
+def test_a_series_that_never_goes_away_fails_with_what_was_last_seen():
+    clock = Clock()
+    with pytest.raises(AssertionError) as raised:
+        wait_for_absence(lambda expr: [{"v": 1}], "probe_success", what="the series is gone", timeout=20, interval=5,
+                         context={"up": lambda: "[1]"}, clock=clock, sleep=clock.sleep)
+    assert "the series is gone" in str(raised.value) and "after 20s" in str(raised.value) and "up=[1]" in str(raised.value)
+
+
+def test_a_query_that_raises_is_not_taken_for_absence():
+    clock, calls = Clock(), []
+
+    def query(expr):
+        calls.append(expr)
+        if len(calls) < 3:
+            raise OSError("prometheus restarting")
+        return []
+
+    wait_for_absence(query, "probe_success", what="gone", timeout=60, interval=5, clock=clock, sleep=clock.sleep)
+    assert len(calls) == 3 and clock.now == 10

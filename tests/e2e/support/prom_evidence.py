@@ -39,6 +39,25 @@ def wait_for_series(query: Callable[[str], list], expr: str, *, what: str, timeo
         raise AssertionError(f"{error} after {timeout:.0f}s{(': ' + ' '.join(seen)) if seen else ''}") from None
 
 
+def wait_for_absence(query: Callable[[str], list], expr: str, *, what: str, timeout: float = 60.0, interval: float = 5.0,
+                     context: dict[str, Callable[[], object]] | None = None, clock=time.monotonic, sleep=time.sleep) -> None:
+    """The opposite of ``wait_for_series``: retry until the query returns nothing. A series that stops being scraped
+    is marked stale only at the next scrape of that target, and a worker with several targets goes stale target by
+    target, so "gone" is also a steady-state claim. A query that raises is not "gone"; it is retried."""
+    def gone():
+        return True if not query(expr) else None
+    try:
+        wait_until(what, gone, timeout=timeout, interval=interval, retry_errors=(Exception,), clock=clock, sleep=sleep)
+    except AssertionError as error:
+        seen = []
+        for name, producer in (context or {}).items():
+            try:
+                seen.append(f"{name}={producer()}")
+            except Exception as failure:  # noqa: BLE001 - evidence in an error message
+                seen.append(f"{name}=[unreadable: {type(failure).__name__}]")
+        raise AssertionError(f"{error} after {timeout:.0f}s{(': ' + ' '.join(seen)) if seen else ''}") from None
+
+
 def capture_prometheus(directory: Path, *, query: Callable[[str], list], alerts: Callable[[], list],
                        targets: Callable[[], str] | None = None) -> dict[str, str]:
     """Write each series as JSON under ``directory``. Every capture is independent; one that fails writes

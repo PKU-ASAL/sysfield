@@ -25,7 +25,7 @@ from tests.e2e.support.deploy import ROOT, observer_ring
 from tests.e2e.support.detection import (LiveInvariants, alerts_for, assert_service_boundaries, expected_bps, restart_problems,
                                            save_environment_record, save_run_summary, watch_live)
 from tests.e2e.support.elastic import Timeline, sample_boards
-from tests.e2e.support.prom_evidence import wait_for_series
+from tests.e2e.support.prom_evidence import wait_for_absence, wait_for_series
 
 LATE = "worker-c"
 WORKERS = ("worker-a", "worker-b", LATE)
@@ -406,12 +406,18 @@ def sla_probe_outage(run: DynamicRun) -> str:
         wait_for_series(stack.prom_query, series, what=f"{victim_worker} has probed environments before the outage",
                         timeout=SERIES_TIMEOUT, interval=SERIES_INTERVAL, context=context)
         stack.blackbox(victim_worker, "stop")
-        wait_until("Prometheus can no longer scrape that worker's Blackbox",
-                   lambda: stack.prom_query(f'up{{job="blackbox",worker="{victim_worker}"}} == 0') or None, timeout=240, interval=10)
+        # A worker's Blackbox is scraped once per probed environment, so "can no longer scrape it" means EVERY instance
+        # of that worker is down: waiting for any one `up == 0` let run 1 on the clean branch look at the series while a
+        # second target of the same worker (10.204.6.10 next to 10.204.7.10) was still being read.
+        wait_for_absence(stack.prom_query, f'up{{job="blackbox",worker="{victim_worker}"}} == 1',
+                         what="Prometheus can no longer scrape any of that worker's Blackbox targets",
+                         timeout=240, interval=10, context=context)
         # No data, not a series of zeros: a failed scrape records nothing, so the environments there are not
-        # reported as down.
-        assert not stack.prom_query(series), "an unreachable probe host must leave no data, not 'down'"
-        assert not stack.prom_query(f'probe_success{{job="blackbox",worker="{victim_worker}"}} == 0')
+        # reported as down. The series goes stale at the next scrape of each target, so this waits too.
+        wait_for_absence(stack.prom_query, series, what="an unreachable probe host leaves no data, not 'down'",
+                         timeout=SERIES_TIMEOUT, interval=SERIES_INTERVAL, context=context)
+        assert not stack.prom_query(f'probe_success{{job="blackbox",worker="{victim_worker}"}} == 0'), \
+            "an unreachable probe host must leave no data, not 'down'"
         others = [w for w in WORKERS if w != victim_worker and w in holding]
         for w in others:
             wait_for_series(stack.prom_query, f'probe_success{{job="blackbox",worker="{w}"}} == 1', what=f"{w}'s own probes are unaffected",
