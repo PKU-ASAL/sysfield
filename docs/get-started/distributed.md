@@ -266,6 +266,8 @@ Sysbox 没有“主动注册到控制面”的流程。`./sysfield sysbox enroll
 
 ### 4. 赛题：镜像、预检、导入
 
+多机部署下 `campaign up` 不做本机制品预检（控制面没有 Sysbox 与赛题镜像），它会跳过并打印说明；这不是验收，只是把检查放回真正运行环境的机器。
+
 #### 4.1 在每台 worker 预检
 
 赛题最终可能落到任一 worker，所以每台 worker 都要能取得并检查它声明的制品。把赛题目录以只读方式放到 worker 上（例如 `/opt/sysfield-scenarios/<name>`），然后：

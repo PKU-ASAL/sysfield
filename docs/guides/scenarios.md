@@ -132,7 +132,7 @@ resource "sysbox_node" "dc01" {
 
 | 层 | 目录 | 使用方式 |
 | --- | --- | --- |
-| `prod/` | `L1-struts2`、`L2-legacy-portal`、`L2-records-intranet`、`L2-wordpress-honeytoken`、`L2-wp-portal`、`L3-ecommerce`、`L3-skylark`、`L5-manufacturing-prod`、`L5-office-intranet`、`L5-port-customs-backup` | `scenario templates` 列出；`import --all` 导入全部 10 道 |
+| `prod/` | `L1-archive-checkin`、`L1-struts2`、`L2-legacy-portal`、`L2-records-intranet`、`L2-wordpress-honeytoken`、`L2-wp-portal`、`L3-ecommerce`、`L3-skylark`、`L5-manufacturing-prod`、`L5-office-intranet`、`L5-port-customs-backup` | `scenario templates` 列出；`import --all` 导入全部 11 道 |
 | `test/` | `L0-firecracker-smoke`、`L1-firecracker-web`、`*-vm` 变体、`L2-struts2-records-mixed`、`L2-windows-ad`、`L2-windows-ad-pivot`、`L3-logistics-recovery-backup`、`L3-office-intranet`、`L3-windows-ad-chain` | 仅 `scenario import --dir`；VM / mixed 需先准备并核验宿主制品 |
 | `archive/` | `L3-five-tier(-vm)`、`L3-tree-alpha(-vm)`、`L5-manufacturing-prod-v1/-v2`、`L5-port-customs-v1/-v2`、`L*-…-v1` | 仅 `scenario import --dir` 显式复现，CLI 打印退役提示 |
 
@@ -167,6 +167,8 @@ export SYSFIELD_PREFLIGHT_HOST=local
 ```
 
 该声明意味着操作者已确认 CLI 的本地 Docker daemon、文件路径命名空间与目标 Sysbox 一致；系统无法根据平台 API URL 自动验证这一关联。远程 Docker context 被拒绝。变量须在 shell 中导出，不能仅写入部署 `.env` 后假设自动传递。
+
+**多机部署（控制面不承载环境）下 `campaign up` 不做本机制品预检。** 纯控制面没有 Sysbox，也没有赛题镜像，本机检查只会在错误的机器上失败。控制面的环境文件里写着 `SYSFIELD_WORKER_REGISTRY=database` 时，`campaign up` 自动跳过本机检查并打印一行说明；本机仍核对 YAML 与赛题目录名。此时镜像与 VM 制品必须在**每台 worker** 上预检（见[分布式部署](../get-started/distributed.md#41-在每台-worker-预检)），缺失会在 Apply 时才暴露。用 `--preflight local` 可以强制本机检查，用 `--preflight skip` 显式跳过（单机部署也适用）。
 
 检查使用 `scripts/scenario-requirements.json` 中审阅过的依赖清单，逐一核对全部 HCL 文件 SHA-256。新增或修改 HCL 必须同时复核镜像、kernel/rootfs 依赖并更新清单；未登记的自定义场景不能通过此 CLI 建赛预检。单纯 `scenario import` 仍只发布 bundle，不做宿主检查。
 

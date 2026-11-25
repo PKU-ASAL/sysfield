@@ -12,6 +12,7 @@ YAML 形状见 campaign.example.yaml。依赖 pyyaml。
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -115,6 +116,45 @@ def scoring_policy_from(defn: dict) -> dict:
     return {"mode": mode, "minimum_percent": minimum, "half_life_teams": half_life}
 
 
+
+ARTIFACT_PREFLIGHT_NOTICE = (
+    '[up] 多机部署：控制面不做赛题制品预检。镜像与 kernel/rootfs 要在每台 worker 上检查'
+    '（docs/get-started/distributed.md 4.1），缺失会在 Apply 时才暴露；本机只核对 YAML 与赛题目录名。')
+
+
+def multi_host_instance() -> bool:
+    """True when this control plane keeps its workers in the database, i.e. the environments run on other hosts.
+
+    The control plane has no Sysbox and no scenario images, so the local artifact preflight can only fail there for
+    a reason that says nothing about the worker that will run the bundle."""
+    import instance
+    try:
+        ctx = instance.resolve_instance(project=None, env_file=Path('.env'), caller_cwd=Path.cwd(), environ=os.environ)
+    except (OSError, ValueError):
+        return os.environ.get('SYSFIELD_WORKER_REGISTRY', '').strip() == 'database'
+    return (ctx.settings.get('SYSFIELD_WORKER_REGISTRY') or '').strip() == 'database'
+
+
+def preflight_mode(requested: str, *, multi_host: bool) -> str:
+    """`auto` runs the local artifact preflight only where this host runs the environments."""
+    if requested != 'auto':
+        return requested
+    return 'skip' if multi_host else 'local'
+
+
+def run_artifact_preflight(defn: dict, mode: str, *, preflight=None, out=print) -> None:
+    if mode == 'skip':
+        out(ARTIFACT_PREFLIGHT_NOTICE)
+        return
+    if preflight is None:
+        from scenario_preflight import preflight as artifact_preflight
+        preflight = artifact_preflight
+    try:
+        for name in defn['scenarios']:
+            preflight(lib.scenario_dir(name))
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+
 def cmd_up(args: argparse.Namespace) -> None:
     api = args.api_url
     defn = load_def(args.file)
@@ -125,12 +165,7 @@ def cmd_up(args: argparse.Namespace) -> None:
             lib.scenario_dir(name)
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    from scenario_preflight import preflight
-    try:
-        for name in defn["scenarios"]:
-            preflight(lib.scenario_dir(name))
-    except ValueError as error:
-        raise SystemExit(str(error)) from error
+    run_artifact_preflight(defn, preflight_mode(getattr(args, "preflight", "auto"), multi_host=multi_host_instance()))
     cid = defn["campaign_id"]
     sys.stdout = lib.Tee(lib.campaign_log_path(cid))  # 比赛日志落盘
 
@@ -226,6 +261,8 @@ def main() -> None:
     p_up.add_argument("file", type=Path)
     p_up.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
     p_up.add_argument("--timeout", type=int, default=900)
+    p_up.add_argument("--preflight", choices=("auto", "local", "skip"), default="auto",
+                      help="赛题制品预检：auto 在单机做、多机跳过（缺镜像在 Apply 时才暴露）；local 强制本机预检；skip 显式跳过")
 
     p_down = sub.add_parser("down", help="归档")
     p_down.add_argument("file", type=Path)

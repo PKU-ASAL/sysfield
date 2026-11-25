@@ -1,0 +1,24 @@
+sla:
+  external:
+    - service: portal-http
+      node: portal
+      probe:
+        type: http
+        port: 80
+        path: "/"
+    - service: archive-http
+      node: archive
+      probe:
+        type: http
+        port: 8081
+        path: "/health"
+  internal:
+    - service: portal-http
+      node: portal
+      process:
+        binary: "apache2"
+    - service: archive-http
+      node: archive
+      process:
+        binary: "python3"
+        args: "archive_server.py"
