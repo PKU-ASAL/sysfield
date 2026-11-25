@@ -22,6 +22,13 @@ def calculate_target(alerts, awards):
             "counts": score["counts"], "policy_digest": hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()}
 
 
+def describe_error(exc: BaseException) -> str:
+    """What an operator needs to see in the report: the kind and why, e.g. "ValueError: stale detection source
+    assign-x/G0". The messages raised here name assignments and generations only; one line, bounded in length."""
+    text = " ".join(str(exc).split())
+    return f"{type(exc).__name__}: {text[:200]}" if text else type(exc).__name__
+
+
 def require_sources(sources, campaign, assignment, generations, max_age):
     relevant = [row for row in sources if row["campaign_id"] == campaign
                 and row["assignment_id"] == assignment and row["generation"] in generations]
@@ -122,7 +129,7 @@ def reconcile(platform, detection, campaign, publish=False, max_age=120):
                 entry.update(version=command["version"], status="accepted")
             result["targets"][aid] = entry
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            result["errors"][aid] = type(exc).__name__
+            result["errors"][aid] = describe_error(exc)
     return result
 
 
@@ -182,7 +189,7 @@ def main():
         try:
             result = reconcile(platform, detection, os.environ["BSCORE_CAMPAIGN"], publish)
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            result = {"errors": {"poll": type(exc).__name__}}
+            result = {"errors": {"poll": describe_error(exc)}}
         temporary = directory / "report.tmp"
         result["calculated_at"] = datetime.now(timezone.utc).isoformat()
         temporary.write_text(json.dumps(result, indent=2))

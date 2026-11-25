@@ -218,3 +218,13 @@ def test_up_records_which_administrator_issued_the_credentials(tmp_path, monkeyp
     item, recorder = lay(tmp_path), Recorder(monkeypatch)
     run_up(item, recorder, tmp_path, admin="ops@example.org")
     assert detector.parse_env(item.env.read_text())["CREDENTIAL_ADMIN"] == "ops@example.org"
+
+
+def test_a_report_error_carries_its_reason_and_old_reports_still_read():
+    new = detector.summarize_report(report(errors={"a1": "ValueError: stale detection source assign-1/G0", "a2": "OSError"}))
+    assert new["error_kinds"] == ["OSError", "ValueError"]
+    assert new["error_messages"] == ["OSError", "ValueError: stale detection source assign-1/G0"]
+    problems = detector.publish_blockers(new, now=NOW, max_age_seconds=600)
+    assert any("stale detection source assign-1/G0" in problem for problem in problems)
+    old = detector.summarize_report(report(errors={"a1": "OSError"}))
+    assert old["error_kinds"] == ["OSError"] and old["error_messages"] == ["OSError"]

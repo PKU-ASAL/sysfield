@@ -11,6 +11,7 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 ## 2026-11-24（未发布）
 
+- **行为（评分服务）**：评分报告里的每条错误从只写类型名（如 `ValueError`）改成 `类型: 原因`（如 `ValueError: stale detection source assign-…/G0`，单行、最多 200 字，只含 assignment 与代次，不含令牌）；`detector publish` 被拒时的提示和 `detector status` 的摘要（新增 `error_messages`）直接显示原因。旧版报告仍可读取，`error_kinds` 语义不变。无迁移，无 API 变化。
 - **部署**：新增 `./sysfield init --mode control|single --origin … --data-dir … --image … --web-image …`，由 `.env.example` 生成 `.env`：全部密钥随机生成（不打印）、`control` 模式写好 `PROFILES=` 与 `SYSFIELD_WORKER_REGISTRY=database`、首个管理员密码写进 `LOCAL_ADMIN_PASSWORD`；文件权限 0600，已存在则拒绝。不启动任何东西。无迁移，无 API 变化。
 - **兼容（worker 部署）**：`worker init` 默认启用观测，需要 `--obs-volume-id`，不要观测就加 `--no-observe`（写 `PROFILES=access`）；`blackbox`（SLA 探测）移出 `observe` profile，每台 worker 都运行，join 文件总是带 `sla`。**已有 worker 的 `worker.env` 不变**，但它们下次执行 `worker up` 时会多起一个 `blackbox`，需要本机有 `prom/blackbox-exporter:v0.25.0`（`worker up` 会拉取缺失的镜像）。`release.json` 新增 `release` 字段（控制面源码的 `git describe`）。
 - **部署**：新增 `./sysfield worker preflight`（只读：Docker、Compose、PyYAML、时间同步、镜像、`worker.env` 与 `release.json` 是否一致）；`worker up` 开头先拉取缺失的镜像再做同一组检查，失败就在写任何东西之前停下（`--no-pull` 时缺镜像直接报错），第 5 步改为 `up -d --pull never`。无迁移，无 API 变化。
