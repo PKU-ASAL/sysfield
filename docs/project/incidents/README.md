@@ -10,6 +10,7 @@
 | --- | --- | --- | --- | --- |
 | 2026-11-20 | [Office blog 的 Apache 启动竞态](2026-11-20-office-apache-startup.md) | 赛题 Docker 初始化 | 修复待合并 | `test_office_v2_contract.py`；`e2e-office-intranet-v2` |
 | 2026-11-24 | [节点容器自行退出后整套拓扑销毁被拦](2026-11-24-node-exit-blocks-destroy.md) | Sysbox 刷新的附件观察；sysfield 展示 | 修复待合并 | Sysbox `attachment_absence_test.go`；特权端到端待补 |
+| 2026-11-25 | [worker 节点 OOM 后拓扑销毁持续失败](2026-11-25-worker-node-oom-destroy-blocked.md) | worker 内存限制；Sysbox 拓扑销毁；sysfield 清理诊断 | 根因已定位，生产仍未恢复 | Sysbox `attachment_absence_test.go`；多节点 OOM/退出特权端到端待补 |
 | 2026-11-21 | [未激活队伍无法选择或导出邀请](2026-11-21-team-activation-selection.md) | 比赛详情 HTTP 序列化 | 代码修复，待发布 | `TestCampaignTeamActivationStateVisibility` |
 | 2026-11-16 | [选手重置长时间卡住](2026-11-16-reset-stuck.md) | Sysbox 策略证据与失败收尾；sysfield 恢复闭环 | 已修复 | `make e2e-failure-recovery`；Sysbox `make test-incident-e2e` |
 | 2026-11-19 | [worker 容量准入被误判为 payload 冲突](2026-11-19-worker-admission-refused.md) | sysfield 适配与放置；部署容量 | 已修复 | `make e2e-worker-admission`；Go 适配器/reconcile 单测 |
@@ -30,7 +31,7 @@
 | 切题时新旧环境并存 | 旧租约已撤销，数据面 Destroy 异步完成 | 容量按未释放计入；放不下时等待/重试，不得把等待变成重建 | `e2e-multihost`、`e2e-worker-admission` |
 | 放置记录缺失或 worker 下线 | 多 worker、清单变化、升级遗留 | 不猜测归属；已放置的拓扑只发往原 worker；明确报错 | placement/适配器单测；`e2e-multihost` |
 | 归档时仍有未释放资源 | 未完成清理、失败释放 | 归档等待清理完成；残留必须是错误而不是成功 | 各真实套件的 cleanup 断言 |
-| 节点自行退出后其附件消失 | 外部原因停掉节点容器，veth 随命名空间删除，保存的链接索引查不到 | 刷新能证明索引、名字、所有权三者都不存在时视为已不存在，销毁继续并给出释放证明；链接被别的接口占用或归属不明时保持阻断 | Sysbox `attachment_absence_test.go`；特权端到端待补 |
+| 节点自行退出后其附件消失 | 外部停止或 OOM killer 终止节点容器，veth 随命名空间删除，保存的链接索引查不到 | 刷新能证明索引、名字、所有权三者都不存在时视为已不存在，销毁继续并给出释放证明；链接被别的接口占用或归属不明时保持阻断 | Sysbox `attachment_absence_test.go`；特权端到端待补 |
 | 观测证据不完整 | 导出中断、Loki 不可用、manifest 前缀变化 | 缺失/截断是错误；续传绑定已提交前缀与偏移 | `e2e-observation-export`、export 单测 |
 | 权限与租约越界 | 跨队请求、撤销后重连、旧包复用 | 撤销立即失效；跨队不可读写；旧租约不复活 | `e2e-access`、`e2e-boundaries` |
 | 切题、回切与重置的代际组合 | 多 worker 上三题顺序切换、回切、玩家重置 | 回切同代重复提交不重复计分；重置后旧 flag 拒绝、新 flag 按 objective 只计一次；新代遥测按 generation 导出与在线读取 | `e2e-multihost-lifecycle` |
