@@ -14,9 +14,10 @@ description: 尚未开工的缺口、已开工任务的状态与完成条件。
 | [CI 接入与验证分层](../../tests/ci/adoption-plan.md) | 仓库目前没有可用的 CI runner；普通 runner 连接及本地 smoke 曾在 2026-11-20 验证；CI 文档已建立 | 服务器派发验收、普通 job 迁移、选择规则、E2E 资源与汇总门禁 | 实际提交的完整证据，失败和缺失结果阻止合并；真实套件独占执行 |
 | 运行架构收尾 | 事故链修复、独立 Sysbox、失败重试、状态展示与端到端套件已合入两边 `dev` | 升级演练；多 worker 诊断脚本；未使用的计算；数据库集成测试连续运行；真实 provider 的残留清理验收 | 用目标旧镜像走完升级/回退演练，并把结果写入部署与运维指南 |
 | 1120 联测的检测与评分收尾 | 检测服务与评分服务已在生产运行，评分服务处于发布模式，B 榜按累计口径发布扣分 | 比赛关闭后的整场归档封存与历史告警可读核验；生产负载与故障矩阵验收 | 完成归档封存核验；记录负载参数、观察窗口、失败注入与恢复结果 |
-| 动态 worker | 表与刷新、增加 worker（含回填）、退役、`worker up` 已合入 `dev`；真实栈 `make e2e-multihost-elastic` 于 2026-11-24 通过；快速版 `make e2e-multihost-failover` 与它共用动态流程，区别只是不用 dsh 解题（真实栈结果见 PR） | 并入 `e2e-multihost`、`failures`、`worker-admission` 的默认底座；旧 `e2e-multihost-detection`/`deploy` 套件退役 | 旧套件由弹性底座取代，证据可复核 |
-| 重置时指定目标 worker 与放弃残留 | 放置提示与残留确认已合入 `dev`（迁移 041、043）；放置提示与队内重置已被弹性 E2E 覆盖 | 残留确认需要让一台 worker 失联的多宿主失败场景；前端与命令行入口未做 | 残留确认有真实栈证据，入口可用 |
-| SLA 的多机适配 | worker 侧 Blackbox、`/v1/sla-targets`、按 worker 探测与失联告警已合入 `dev`，弹性 E2E 覆盖 | 进程存活探测（`process_alive`）有意未做，仍是 TODO | 决定是否引入进程探测并有使用方 |
+| 动态 worker | 表与刷新、增加 worker（含回填）、退役、`worker up`、`worker bundle`/`preflight`、观测与 SLA 探测默认开已合入 `dev`；真实栈：完整版 `make e2e-multihost-elastic` 与快速版 `make e2e-multihost-failover` 于 2026-11-25 各通过一次（见[完整版报告](../../tests/e2e/reports/elastic-full.md)、[快速版报告](../../tests/e2e/reports/elastic-fast.md)）；两者共用 `tests/e2e/support/dynamic_flows.py` 与同一个 `ElasticStack` 底座，区别只是解题方式 | 把 `e2e-multihost`、`e2e-multihost-failures`、`e2e-worker-admission` 也迁到 `ElasticStack` 底座；旧 `e2e-multihost-detection`/`e2e-multihost-deploy` 套件退役（两条新测试已覆盖其内容，尚未删除）；**“检测发布”阶段原因未明的间歇失败**（约 12 次出现 4 次，之后多次未复现）未解释、未修复 | 旧套件由 `ElasticStack` 取代并删除；间歇失败有根因或有可靠的复现证据 |
+| 重置时指定目标 worker 与放弃残留 | 放置提示（`require`/`avoid`）与残留确认已合入 `dev`（迁移 041、043）；放置提示与队内重置由完整版覆盖，worker 失联、残留确认、恢复后自行解决由快速版覆盖（2026-11-25 通过） | 前端与命令行入口未做（目前只能用接口） | 前端与命令行有入口 |
+| SLA 的多机适配 | worker 侧 Blackbox（每台 worker 默认运行，不属于 `observe` profile）、`/v1/sla-targets`、按 worker 探测与失联告警已合入 `dev`；两条 E2E 都覆盖探测覆盖与失联（缺数据而不是 0，告警规则 `for: 3m`） | 进程存活探测（`process_alive`）有意未做，仍是 TODO | 决定是否引入进程探测并有使用方 |
+| 管理端与选手端环境列表在 worker 失联时整体 500 | 现状：`GET /v1/campaigns/{id}/assignments`、按队伍列表和选手端 `GET /v1/contestant/me` 都经 `observeAssignment`，**任一拓扑所在 worker 不可达就整体返回 500**（代码注释的取舍是不编造 `gone`）；快速版审计只在失联窗口内容忍总览接口的 500 | 新增诚实的 `unreachable` 阶段：列表继续返回其余环境，不可达的标 `unreachable`，另加 `unreachable_count`；OpenAPI 的 `phase` 枚举与前端 `Phase`、`PHASE` 显示表同步；判据只认网络层不可达，其他错误仍 500；旧前端遇到未知阶段的行为要先确认（枚举变化需前后端一起发） | 失联窗口内三个接口返回 200 且该环境为 `unreachable`；快速版把“容忍 500”改为断言；契约与前端测试通过 |
 
 ## 运行架构收尾
 
@@ -24,7 +25,7 @@ description: 尚未开工的缺口、已开工任务的状态与完成条件。
 
 当前验证基线：
 
-- 验收镜像为较早的 Sysbox 构建（`62295506`），弹性 E2E 使用 `f027fb03`；`e2e-multihost` 3 passed、`e2e-multihost-failures` 1 passed、`e2e-failure-recovery` 3 passed。
+- 验收镜像为较早的 Sysbox 构建（`62295506`），弹性 E2E 使用 `f027fb03`；`e2e-multihost` 3 passed、`e2e-multihost-failures` 1 passed、`e2e-failure-recovery` 3 passed。Sysbox dev 已合入 #130（节点自行退出后附件消失的刷新归为 NotFound，真实特权用例通过，见[事故记录](incidents/2026-11-24-node-exit-blocks-destroy.md)），生产 worker 仍是 `ca51dd56`，**尚未换镜像**。
 - 单机事故重现、失败 Apply/Destroy 收尾、独立 Sysbox、失败清理重试、运行位置与诊断展示都已合入。
 - 真实对象上只覆盖了 Docker 赛题；Firecracker、libvirt 与隔离网络对象的失败清理仍以单元测试为主。
 
