@@ -13,7 +13,7 @@ description: 让管理员在管理端看到每台 worker 的状态、容量、�
 
 - 菜单里没有 worker 页面，也没有对应接口。登记、容量、cordon 只能用 `./sysfield worker list` 看。
 - 「平台概况」的「观测归档」卡片在纯控制面上写「本实例未启用观测采集」。原因是 `SYSFIELD_OBSERVATION_EXPECTED` 按**控制面自己的** `PROFILES` 推导（纯控制面为空），而 worker 的观测其实是开着的。文档已承认「纯控制面的观测健康只反映本机」，但页面文案会让管理员以为整个实例没开观测。
-- 「资源分析」「资源用量」「CPU/内存使用率」是单机口径。控制面 Prometheus 的静态抓取目标是 `node-exporter:9100`、`tetragon:2112`、`process-exporter:39891` 等本机服务名，纯控制面上这些目标本来就是 down；worker 上的 `resource-exporter` 没有被控制面抓取。只有 SLA 探测是多机的（`sla-collector` 按登记表生成探测目标）。
+- 「资源分析」「资源用量」「CPU/内存使用率」是单机口径。控制面 Prometheus 的静态抓取目标是 `node-exporter:9100`、`tetragon:2112`、`process-exporter:39891` 等本机服务名，纯控制面上这些目标本来就是 down；worker 上的 `resource-exporter` 根本没有容器用量接口（见下文第 3 节）。只有 SLA 探测是多机的（`sla-collector` 按登记表生成探测目标）。
 - 结果：一个已经有两台 `active` worker、观测与 SLA 都开着的实例，管理端看起来像「什么都没有」。
 
 证据来自 2026-11-25 的真实 lab（1 控制面 + 2 worker，`./sysfield worker list` 显示两台 `active`，管理端「平台概况」全部「暂无采样」）。
@@ -101,13 +101,22 @@ description: 让管理员在管理端看到每台 worker 的状态、容量、�
 
 ### 3. 资源与观测指标
 
-选项：
+先说现状，因为它决定了方案（2026-11-25 真实 lab 核实：1 控制面 + 2 worker、2 个环境在 worker 上运行，「比赛概览」「平台概况」的资源面板仍全部「暂无采样」）：
 
-- **A. 控制面按注册表动态抓取各 worker 的 `resource-exporter`**，做法与 SLA 的探测目标一致：登记表变化后，目标列表在几秒内更新，不重启 Prometheus。这样「资源分析」「资源用量」能自然按 worker 聚合。需要 worker 的 exporter 端口对控制面可达，并把「worker 的 exporter 对控制面开放」写进部署文档与网络要求。
-- **B. 页面上的资源数据由接口向各 worker 现取**。不依赖 Prometheus 配置，但每次刷新都打到 worker，且没有历史。
-- **C. 本阶段不做指标**，只做上面的节点表（来自探测的 `room`）。
+- 资源面板读控制面 Prometheus 的 `sysfield_resource_*{job="resource-exporter"}`，由 `resource-exporter` 的 `/metrics` 提供。
+- 这个接口**只在带控制库的实例上存在**：它读本机 Docker 的容器用量，再用数据库里的 assignment 记录把容器对应到比赛和队伍（`services/match/cmd/resource-exporter/main.go`）。
+- worker 上的 `resource-exporter` 没有数据库凭据，只提供子网库存和观测配置；实测 `/metrics`、`/runtime-metrics` 都是 404。
+- 因此纯控制面的 exporter 看不到任何容器，**多机部署下环境的 CPU 与内存用量没有采集链路**。这不是配置遗漏，是结构缺口。
 
-建议：第一阶段做 **C**（节点表和观测卡片，见下），第二阶段做 **A**。B 会让页面刷新直接压到 worker 上，与「控制面不应放大对 worker 的访问」冲突。
+所以「让控制面去抓 worker 的 exporter」做不到，需要先补 worker 侧能力。选项：
+
+- **A. worker 侧新增只读的容器用量接口**，按 Sysbox 的拓扑标识给出每个容器的 CPU 与内存（不带数据库凭据，不认识比赛和队伍），控制面抓取后再按自己的放置记录把拓扑映射到比赛、队伍，写成现有的 `sysfield_resource_*` 指标。职责符合「控制面决定意图、worker 报告事实」。新增的是 worker 端口与接口，需要把它对控制面开放并写进网络要求。
+- **B. 页面上的资源数据由接口向各 worker 现取**。不依赖 Prometheus，但每次刷新都打到 worker，也没有历史，资源历史图无法实现。
+- **C. 本阶段不做指标**，只做节点表（来自探测的 `room`）和观测卡片。
+
+建议：第一阶段做 **C**，把 A 作为独立的大项立项，A 要改 worker 的 exporter、控制面的抓取与映射，不是配置变更。B 会让页面刷新直接压到 worker 上，与「控制面不应放大对 worker 的访问」冲突。
+
+在 A 落地之前，管理端的资源面板在多机部署下应该明确显示「资源采样尚未覆盖 worker 上的环境」，而不是「暂无采样」，后者会让管理员以为是环境还没起来。
 
 ### 4. 观测健康按 worker 显示
 
@@ -128,7 +137,7 @@ description: 让管理员在管理端看到每台 worker 的状态、容量、�
 1. **后端接口 + 单元测试**：新增 `handleListWorkers`，数据来自 `Fleet.Workers`、注册表与放置计数；测试覆盖：全部正常、一台不应答仍 200、`room=null`、注册表空、响应不含令牌。
 2. **前端「节点」页 + 观测卡片文案**：三态分离的测试、`unreachable` 与 `unknown` 的显示、`room=null` 显示「未知」。
 3. **真实栈证据**：在持久 lab（1 控制面 + 2 worker）里停掉一台 worker，页面显示 `unreachable` 而其余仍可见，恢复后回到正常；截图归档。
-4. **指标（选项 A）**：动态抓取与按 worker 聚合，另立 PR，含部署网络要求。
+4. **指标（选项 A）**：worker 侧容器用量接口、控制面抓取与拓扑到比赛/队伍的映射，作为独立的大项另立，含部署网络要求。
 
 每阶段单独一个 PR，描述写明触发条件、前后行为和证据。
 
@@ -141,5 +150,5 @@ description: 让管理员在管理端看到每台 worker 的状态、容量、�
 
 1. 第一阶段是否只读？本设计建议只读，写操作留在 `./sysfield worker`。
 2. 环境数的口径：只算「存活」，还是同时显示「待释放」？建议两个数分开显示，避免管理员把「待释放」当成容量已空出。
-3. 资源指标（选项 A）是否要求 worker 的 exporter 对控制面开放新端口？需要你确认这个网络要求可接受。
+3. 资源指标（选项 A）要在 worker 上新增接口并对控制面开放端口，是否立为独立大项？第一阶段在多机部署下资源面板应显示什么文案？
 4. 管理端节点页是否需要对非超级管理员可见？本设计按 `requireAdmin`（与资源接口一致）。
