@@ -242,8 +242,14 @@ def build_campaign(
     return 0
 
 
-def open_campaign(api_url: str, campaign_id: str) -> None:
-    http_json(f"{api_url}/v1/campaigns/{campaign_id}/open", "POST", authenticated=True)
+# What the admin console's open dialog starts on. The API keeps fixed scoring only when a client sends nothing
+# (old clients); every CLI path states the policy explicitly so `campaign up` and the console agree.
+DEFAULT_SCORING_POLICY = {"mode": "locked_exponential", "minimum_percent": 90, "half_life_teams": 5}
+
+
+def open_campaign(api_url: str, campaign_id: str, scoring_policy: dict | None = None) -> None:
+    policy = dict(DEFAULT_SCORING_POLICY) if scoring_policy is None else dict(scoring_policy)
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/open", "POST", {"scoring_policy": policy}, authenticated=True)
 
 
 def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> dict:

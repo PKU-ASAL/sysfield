@@ -89,6 +89,32 @@ def load_def(path: Path) -> dict:
     return data
 
 
+def scoring_policy_from(defn: dict) -> dict:
+    """The campaign's `scoring_policy`, defaulting to what the admin console's open dialog starts on.
+
+    YAML accepts `fixed` or a mapping that adjusts the decay: `{minimum_percent, half_life_teams}`. Validation mirrors
+    the API so a bad file fails before anything is published or created."""
+    raw = defn.get("scoring_policy")
+    if raw is None:
+        return dict(lib.DEFAULT_SCORING_POLICY)
+    if raw == "fixed":
+        return {"mode": "fixed", "minimum_percent": 0, "half_life_teams": 0}
+    if not isinstance(raw, dict) or set(raw) - {"mode", "minimum_percent", "half_life_teams"}:
+        raise SystemExit('scoring_policy: use "fixed" or a mapping of mode/minimum_percent/half_life_teams')
+    mode = raw.get("mode", "locked_exponential")
+    minimum = raw.get("minimum_percent", 90)
+    half_life = raw.get("half_life_teams", 5)
+    if mode == "fixed":
+        if minimum not in (0, None) or half_life not in (0, None):
+            raise SystemExit("scoring_policy: fixed takes no minimum_percent or half_life_teams")
+        return {"mode": "fixed", "minimum_percent": 0, "half_life_teams": 0}
+    if mode != "locked_exponential" or not isinstance(minimum, int) or not isinstance(half_life, int) \
+            or not 0 <= minimum <= 100 or not 1 <= half_life <= 1_000_000:
+        raise SystemExit("scoring_policy: mode must be locked_exponential or fixed, minimum_percent 0-100, "
+                         "half_life_teams 1-1000000")
+    return {"mode": mode, "minimum_percent": minimum, "half_life_teams": half_life}
+
+
 def cmd_up(args: argparse.Namespace) -> None:
     api = args.api_url
     defn = load_def(args.file)
@@ -147,7 +173,9 @@ def cmd_up(args: argparse.Namespace) -> None:
         for (red, blue), revisions in pairings.items():
             group_id = lib.create_pairing(api, cid, red, blue, revisions)
             print(f"[up] pairing {red} / {blue} → {group_id}", flush=True)
-    lib.open_campaign(api, cid)
+    policy = scoring_policy_from(defn)
+    print(f"[up] scoring: {policy['mode']} (minimum {policy['minimum_percent']}%, half-life {policy['half_life_teams']} teams)", flush=True)
+    lib.open_campaign(api, cid, scoring_policy=policy)
     if defn.get("mode", "offensive") == "offensive":
         for team in issued_teams:
             invitation = team.get("invitation")
