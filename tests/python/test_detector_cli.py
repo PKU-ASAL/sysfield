@@ -228,3 +228,20 @@ def test_a_report_error_carries_its_reason_and_old_reports_still_read():
     assert any("stale detection source assign-1/G0" in problem for problem in problems)
     old = detector.summarize_report(report(errors={"a1": "OSError"}))
     assert old["error_kinds"] == ["OSError"] and old["error_messages"] == ["OSError"]
+
+
+def test_extra_compose_files_are_appended_in_order(monkeypatch, tmp_path):
+    """A loopback-only control plane (its API and audit entrance on 127.0.0.1) cannot be reached from a container on
+    a Compose bridge; an operator adds a file that puts the pair on the host network instead of widening a listener."""
+    monkeypatch.delenv("DETECTOR_COMPOSE_FILES", raising=False)
+    plain = lay(tmp_path).compose("ps")
+    assert plain.count("-f") == 1 and str(detector.DETECTOR_COMPOSE) in plain
+    monkeypatch.setenv("DETECTOR_COMPOSE_FILES", "/opt/sysfield/a.yaml:/opt/sysfield/b.yaml")
+    with_extra = lay(tmp_path).compose("ps")
+    files = [with_extra[i + 1] for i, arg in enumerate(with_extra) if arg == "-f"]
+    assert files == [str(detector.DETECTOR_COMPOSE), "/opt/sysfield/a.yaml", "/opt/sysfield/b.yaml"]
+
+
+def test_an_empty_extra_file_entry_is_ignored(monkeypatch, tmp_path):
+    monkeypatch.setenv("DETECTOR_COMPOSE_FILES", ":  :")
+    assert lay(tmp_path).compose("ps").count("-f") == 1

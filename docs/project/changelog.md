@@ -11,6 +11,7 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 ## 2026-11-24（未发布）
 
+- **行为（CLI）**：`./sysfield detector` 接受 `DETECTOR_COMPOSE_FILES`（`:` 分隔）追加 Compose 文件，供控制面只监听回环的部署把检测与评分服务放到宿主机网络上，不必扩大监听面。
 <<<<<<< HEAD
 - **行为（CLI）**：`./sysfield campaign up` 建赛开赛时与管理端「开赛」对话框一致，默认动态衰减（最低分 90%、半衰 5 支队伍）；YAML 可用 `scoring_policy` 覆盖或设为 `fixed`。此前 CLI 省略策略，实际得到固定分。
 =======

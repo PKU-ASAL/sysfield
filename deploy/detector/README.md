@@ -29,6 +29,31 @@ gateway 和 worker reader 需要支持跨快照增量读取。复制本目录 `.
 
 下面是这条命令所做事情的手工等价做法，以及各个变量的含义。
 
+## 控制面只监听回环时（lab 与加固部署）
+
+默认的 `deploy/detector/compose.yaml` 把两个服务放在自己的 Compose 网络上，容器到不了控制面的 `127.0.0.1`。生产靠边缘 nginx 监听管理地址解决；**只监听回环**的部署改用宿主机网络，而不是把 API 或入口暴露到管理网：
+
+```sh
+# 一个只增加网络模式的覆盖文件（服务名与默认文件一致）
+cat > /opt/sysfield/detector-lab.override.yaml <<'YAML'
+services:
+  detector:
+    network_mode: host
+    ports: !reset []
+  scorer:
+    network_mode: host
+    ports: !reset []
+    environment:
+      BSCORE_DETECTOR_URL: http://127.0.0.1:8080
+YAML
+
+export DETECTOR_COMPOSE_FILES=/opt/sysfield/detector-lab.override.yaml
+./sysfield detector up <比赛 ID> --admin <管理员> --image sysfield-detector:<tag> \
+  --platform-url http://127.0.0.1:39888 --gateway-url http://<控制面管理地址>:39882
+```
+
+`DETECTOR_COMPOSE_FILES` 用 `:` 分隔，追加在默认文件之后，`up`/`status`/`publish`/`down` 都生效。走 `--platform-url http://127.0.0.1:39888` 时服务流量仍然经过那层审计入口，和生产的形状一致。
+
 ## 约定
 
 - 配置只来自环境变量，密钥只来自文件（变量名以 `_FILE` 结尾），不进镜像和仓库。变量及缺省值见 `.env.example`。
