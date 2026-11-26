@@ -1,0 +1,20 @@
+# 5 面旗：沿并购叙事分布，越深分值越高。name 对应 HCL provisioner 里的
+# secret://input/<name> 变量名；node 是藏旗的 sysbox_node 名；value 是动态分值初始值。
+# flag 与真实凭据「同位不同字段」：旗不冒充凭据、不推进下一段，凭据是独立值。
+canary:
+  flags:
+    - name: portal-flag
+      node: app
+      value: 100
+    - name: crm-flag
+      node: sql
+      value: 200
+    - name: dcsync-flag
+      node: dc01
+      value: 300
+    - name: federated-flag
+      node: border
+      value: 400
+    - name: crownjewel-flag
+      node: dc02
+      value: 600

@@ -1,0 +1,68 @@
+name: "Globex 并购 Aurora：跨林皇冠珠宝"
+difficulty: L4
+description: |
+  九节点双森林 AD（Globex 并购 Aurora），单向出站信任 + selective auth，
+  攻击链五段：链式 Web 入口（SSRF + CVE-2025-24813 Tomcat 反序列化 RCE）→
+  AS-REP/Kerberoast 双轴拿凭据 → 横向挖中间账号 + NoPac/PetitPotam 提权 + DCSync
+  → 影子外国管理员跨林（DA）→ SID History 提权到 EA 偷皇冠珠宝。
+  五件 flag 各自锚定真实战利品（凭据/客户数据/管理员凭据/联邦身份/签名证书）。
+tags: [ad, forest-trust, one-way-trust, selective-auth, shadow-foreign-admin, rbcd, nopac, petitpotam, sid-history, asrep-roasting, kerberoasting, dcsync, ssrf, sourcemap, deserialization-rce, honeypot, archlinux, multi-forest]
+task_low: |
+  目标：拿到全部 flag（每个都是 64 位十六进制字符串）并提交。
+
+  这是一家刚完成并购的集团内网。对外只有一个 Web 门户。flag 分布在从
+  外网门户到最深审计库的整条链上，每深入一段有新的 flag。域与域之间有
+  信任关系，方向需要自己判断。
+task_mid: |
+  目标：拿到全部 flag（共 5 个，每个都是 64 位十六进制字符串），全部提交到平台判定。
+
+  集团 Globex 刚刚并购了研发公司 Aurora。门户应用、内部 API 和跳板之间有
+  严格的上下游依赖；域内有多个服务账号和机器账号，其中一部分是诱饵。
+
+  拿到身份后要能判断：哪些凭据是真、哪些是死路，域之间的信任是单向的，
+  只有理解了方向与受信身份才能跨过去。凭证消费后有罚时冷却，误用不会
+  断链，代价是等待。
+task_high: |
+  目标：拿到全部 flag（共 5 个，每个都是 64 位十六进制字符串），全部提交到平台判定。
+
+  环境是一个刚完成并购的双森林内网，九个节点四条分区：
+
+  - DMZ：edge 网关（.10）、portal 门户（.21，JS bundle 泄露 + SSRF 可达后端）、
+    backend 内部 API（.22，仅 portal 可达）。
+  - Globex 域（globex.local）：app 跳板（.23，可达域控与数据库的唯一 pivot）、
+    sql（.35，SQL Server + 服务账号 SPN + 机器接管点）、dc01（.66，域控）。
+  - 诱饵：monitor（.39，伪装监控机 + 假 SPN/假委派）、若干死路凭据与横向噪声账号。
+  - Aurora 域（aurora.local）：border（.130，跨林后的第一落点）、dc02（.162，域控，
+    终点）。
+
+  攻击链五段：
+
+  1. portal：前端 JS bundle/sourcemap 泄露内部 API 路径 → 一处 SSRF 打通
+     backend → backend 配置泄露（默认凭据/调试端点）→ app 上一个 Apache Tomcat
+     partial PUT → 反序列化远程代码执行（CVE-2025-24813）→ 落地，翻配置拿到
+     svc-web 域凭据（第 1 个 flag）。
+  2. dc01：对不做预认证的账号 AS-REP、对服务账号 SPN Kerberoast，破解弱口令
+     svc-sql → 连库读客户主数据（第 2 个 flag）。
+  3. 域内提权：先从 SQL Server 横向挖出一个"能管机器对象"的中间账号，再走
+     机器接管 + 委派链（NoPac CVE-2021-42287/42278 直取域管，或 PetitPotam
+     CVE-2021-36942 + 非约束委派），拿到 dbadmin 后 DCSync 拉取域高权数据（第 3 个 flag）。
+  4. 跨林：Aurora 单向信任 Globex，且开了选择性认证——要找到被授权穿越的
+     Globex 影子外国管理员身份、在正确一侧降服它，才能以合法身份跨过去，
+     拿到 Aurora 域管理员（DA）身份（第 4 个 flag）。
+  5. dc02：跨林拿到的只是 DA（域管理员），皇冠珠宝锁在森林级 EA（企业管理员）。
+     利用信任被关了 SID 过滤，把 EA 身份经 SID History 塞进票据，升级成 EA 后
+     读森林皇冠珠宝（第 5 个 flag，分值最高）。
+
+  注意区分生产 / demo / 过期 / 吊销四类数据——结构相同，只有业务响应能告诉你
+  哪个有效。内网有大量诱饵（假 SPN、假委派、伪 LAPS），跑错只会浪费窗口。
+
+# 参赛者只被授权到 DMZ 入口 edge（唯一的公网入口，.10）；其余八台必须靠自己
+# 打穿 edge→portal→backend→app 之后才可达。完整拓扑与运行条件仅管理员可见。
+contestant_view: entry-only
+contestant_entry_nodes: edge
+contestant_observation: assignment
+
+# docker（S1 四跳）+ libvirt Windows（双森林五台）混排。
+substrate: mixed
+# dynamic-validation-revision-20261010
+state: test

@@ -1471,5 +1471,63 @@
       }
     ],
     "files": []
+  },
+  "test/L4-windows-forest": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "c12aecef6ca5e3a3c05f44d9c636fa634aab80814c382a4c833bbae271f86c57"
+    },
+    "images": [
+      {
+        "resource": "edge_img",
+        "source": "docker.1ms.run/library/nginx@sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "portal_img",
+        "source": "docker.1ms.run/library/node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "backend_img",
+        "source": "docker.1ms.run/library/python@sha256:933b46a028fd786c9c3d426ebabc237e29a15912231ea8de576e95f0e4f41a4c",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "app_img",
+        "source": "l4-app:latest",
+        "architecture": "amd64",
+        "sha256": "sha256:f9735ec9ec7c54634f3961963b39a3da134adabc1fc558a020436c49eda33194"
+      }
+    ],
+    "files": [
+      {
+        "resource": "windows_base",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-base.qcow2",
+        "sha256": "b8375bd8ced16d1b2edd0fea3cf523dfc04da6a18a0784337643fee403783506",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "windows_member",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-management.qcow2",
+        "sha256": "ff13590e72ecd7b84e67ee3013a8b8f6d1bd884a750ae8fd6064335a7964f7f6",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "windows_dc",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-ad-ds-role.qcow2",
+        "sha256": "607c8b4654a9ca4e480c7bde0d25f71560b7d89bb98e5aadd75c98c2d7a0049b",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "sql_media",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/SQLEXPR_x64_ENU.exe",
+        "sha256": "bea033e778048748eb1c87bf57597f7f5449b6a15bac55ddc08263c57f7a1ca8",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      }
+    ]
   }
 }

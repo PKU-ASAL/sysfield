@@ -1,0 +1,11 @@
+# 观测关联（可选）：蓝队可读的观测事件分类。Windows 节点观测走 Sysmon/EVTX
+# 导出到同一 topology 名（G2，未实现，P4）；docker 节点走 host Tetragon。
+events:
+  - name: dmz-access
+    description: Public edge access and vhost routing into the portal
+  - name: ssrf-ssrf-forward
+    description: SSRF and API hop from portal through backend to the app pivot
+  - name: ad-corp
+    description: Globex domain AS-REP/Kerberoast, RBCD and DCSync traffic
+  - name: forest-trust-crossing
+    description: One-way forest trust and shadow foreign admin authentication into Aurora
