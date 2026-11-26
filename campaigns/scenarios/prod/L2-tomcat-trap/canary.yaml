@@ -1,0 +1,8 @@
+canary:
+  flags:
+    - name: tomcat-flag
+      node: tomcat
+      value: 100
+    - name: gotenberg-flag
+      node: gotenberg
+      value: 200

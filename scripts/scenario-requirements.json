@@ -1,4 +1,22 @@
 {
+  "prod/L1-archive-checkin": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "bab32206547b4e597d5c9096a3825dc5f2e0000bb880676a3b1588be8b61204c"
+    },
+    "images": [
+      {
+        "resource": "portal",
+        "source": "docker.1ms.run/vulhub/thinkphp:5.0.23",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "archive",
+        "source": "docker.1ms.run/library/python:3.13-bookworm",
+        "architecture": "amd64"
+      }
+    ],
+    "files": []
+  },
   "prod/L1-struts2": {
     "hcl_sha256": {
       "sysbox/field.sysbox.hcl": "a1da3d680ef6bde41b8f5a3cb53dea1f14f97be48cde4847ac5fb289cc62c109"
@@ -43,6 +61,38 @@
       {
         "resource": "web",
         "source": "docker.1ms.run/vulhub/struts2:2.3.30",
+        "architecture": "amd64"
+      }
+    ],
+    "files": []
+  },
+  "prod/L2-tomcat-trap": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "db3e2e2bd68583ad8971b28327116fde14ff88c61bfb7e06da7ab5bf81a1f7f3"
+    },
+    "images": [
+      {
+        "resource": "python",
+        "source": "ghcr.io/fwhong/l2-tomcat-trap/python:3.13-bookworm",
+        "sha256": "sha256:bcf8d6564d8525b2f63a8fdcb03af7c26b569eb55b1355b1a0cea0398b51cf20",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "tomcat",
+        "source": "ghcr.io/fwhong/l2-tomcat-trap/tomcat:9.0.116",
+        "sha256": "sha256:06c65bd78822da6b3a054ed3d2c598a40e4abd12f800cfe638ee7efcefead353",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "gotenberg",
+        "source": "ghcr.io/fwhong/l2-tomcat-trap/gotenberg:8.30.1",
+        "sha256": "sha256:6eb49904ab0725e0a62a77b3fe72f1cd232c4e623343a7095b33609d4b579081",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "activemq",
+        "source": "ghcr.io/fwhong/l2-tomcat-trap/activemq:5.17.3",
+        "sha256": "sha256:875a68d72c0faa7723d7dc7f09998a875fafdab9a4353fc633fa7e7b5a690f9d",
         "architecture": "amd64"
       }
     ],

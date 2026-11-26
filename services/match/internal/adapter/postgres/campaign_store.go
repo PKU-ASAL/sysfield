@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/matches"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
@@ -25,11 +26,27 @@ import (
 // or projecting readiness.
 type CampaignRepository struct {
 	pool *pgxpool.Pool
+	// invitationTTL bounds a new team's activation invitation; zero keeps configenv.DefaultInvitationTTL.
+	invitationTTL time.Duration
 }
 
 // NewCampaignStore builds a CampaignRepository over an already-connected pool.
 func NewCampaignRepository(pool *pgxpool.Pool) *CampaignRepository {
 	return &CampaignRepository{pool: pool}
+}
+
+// WithInvitationTTL sets how long a new team's activation invitation stays valid; the campaign close still caps it.
+func (s *CampaignRepository) WithInvitationTTL(ttl time.Duration) *CampaignRepository {
+	s.invitationTTL = ttl
+	return s
+}
+
+func (s *CampaignRepository) invitationSeconds() int64 {
+	ttl := s.invitationTTL
+	if ttl <= 0 {
+		ttl = configenv.DefaultInvitationTTL
+	}
+	return int64(ttl / time.Second)
 }
 
 // Compile-time assertion that CampaignRepository satisfies the buildcampaign port.
@@ -317,7 +334,7 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		if _, err = tx.Exec(ctx, `UPDATE campaign_teams SET contact_email=$3 WHERE campaign_id=$1 AND team_id=$2`, campaignID, team.ID, team.ContactEmail); err != nil {
 			return buildcampaign.AddTeamResult{}, err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO team_invitations(digest,campaign_id,team_id,expires_at) VALUES($1,$2,$3,LEAST(now()+interval '24 hours',$4))`, team.InvitationHash, campaignID, team.ID, windowClose); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO team_invitations(digest,campaign_id,team_id,expires_at) VALUES($1,$2,$3,LEAST(now()+make_interval(secs => $5),$4))`, team.InvitationHash, campaignID, team.ID, windowClose, s.invitationSeconds()); err != nil {
 			return buildcampaign.AddTeamResult{}, err
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO team_creation_requests(campaign_id,request_key,request_digest,team_id) VALUES($1,$2,$3,$4)`, campaignID, team.RequestKey, team.RequestDigest, team.ID); err != nil {

@@ -41,9 +41,12 @@ CLI 的 `./sysfield campaign up -f <yaml>` 执行完整的预检、发布、建�
 | `disclosure` | `low`、`mid` 或 `high` |
 | `reset_max`、`reset_cooldown_seconds` | 选手重置额度与冷却；额度为 0 时禁用选手请求 |
 | `window_open_offset`、`window_close_offset` | 相对执行建赛命令时刻的偏移，支持 `s`、`m`、`h`；缺省 `-1m` 与 `6h` |
+| `scoring_policy` | 可选；`fixed` 或 `{mode: locked_exponential, minimum_percent, half_life_teams}`。缺省与管理端「开赛」对话框一致：动态衰减，最低分 90%、半衰 5 支队伍。开赛时冻结，之后不能修改 |
 | `release_rules` | 可选；按赛题名给出 `mode`（`auto`、`force_open`、`force_closed`）与 `prerequisites`（同一 YAML 内其他赛题名），规则见[赛题发布与解锁](#赛题发布与解锁) |
 
 赛题发布不创建环境；环境在队伍登记或 Adversarial Match 创建时建立，在比赛开放且选手激活后运行。
+
+`campaign up` 总是在开赛请求里写明计分策略：缺省动态衰减（最低分 90%、半衰 5 支队伍），与[计分与审计](../concepts/scoring-and-audit.md#开赛计分策略与锁分)一致；YAML 写 `scoring_policy: fixed` 或不设置最小值时才用固定分。旧客户端省略策略仍得到固定分，那是兼容路径，CLI 不再走它。
 
 ### 队伍、Match 与环境
 

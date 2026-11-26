@@ -5,6 +5,7 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"strings"
 	"sync"
@@ -118,4 +119,56 @@ func TestInvitationFailureRollsBackActivation(t *testing.T) {
 	require.True(t, unused)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT activated_at IS NULL FROM users WHERE id=$1`, uid).Scan(&notActivated))
 	require.True(t, notActivated)
+}
+
+// A new activation invitation lives for the configured TTL and never past the campaign's close.
+// claimTeam links a contestant to the seeded team, as creating the team does; resetting an invitation targets a
+// team that already has a member account.
+func claimTeam(t *testing.T, ctx context.Context, pool *pgxpool.Pool, f fixture) {
+	t.Helper()
+	var member string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('ttl team member','contestant','approved') RETURNING id`).Scan(&member))
+	_, err := pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$3 WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, f.TeamID, member)
+	require.NoError(t, err)
+}
+
+func TestActivationInvitationHonoursTheConfiguredTTLAndTheCampaignClose(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour))
+	var admin string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('ttl admin','admin','approved') RETURNING id`).Scan(&admin))
+	claimTeam(t, ctx, pool, f)
+
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET window_close_at=now()+interval '100 hours' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	store := postgres.NewTeamEnrollmentStore(pool).WithInvitationTTL(72 * time.Hour)
+	invitation, err := store.ResetInvitation(ctx, f.CampaignID, f.TeamID, strings.Repeat("a", 64), admin)
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now().Add(72*time.Hour), invitation.ExpiresAt, 2*time.Minute,
+		"a 72h TTL with a campaign closing in 100h must not be shortened")
+
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET window_close_at=now()+interval '2 hours' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	var closeAt time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT window_close_at FROM campaigns WHERE id=$1`, f.CampaignID).Scan(&closeAt))
+	capped, err := store.ResetInvitation(ctx, f.CampaignID, f.TeamID, strings.Repeat("b", 64), admin)
+	require.NoError(t, err)
+	require.WithinDuration(t, closeAt, capped.ExpiresAt, time.Second,
+		"the campaign close caps every invitation, however long the TTL")
+}
+
+// A store without a TTL keeps the product default instead of falling back to the old hardcoded day.
+func TestActivationInvitationDefaultsToThreeDays(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour))
+	var admin string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES('ttl default admin','admin','approved') RETURNING id`).Scan(&admin))
+	claimTeam(t, ctx, pool, f)
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET window_close_at=now()+interval '100 hours' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	invitation, err := postgres.NewTeamEnrollmentStore(pool).ResetInvitation(ctx, f.CampaignID, f.TeamID, strings.Repeat("c", 64), admin)
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now().Add(72*time.Hour), invitation.ExpiresAt, 2*time.Minute)
 }

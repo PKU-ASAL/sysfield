@@ -22,7 +22,7 @@ def test_offensive_campaign_binds_observer_after_team_enrollment(monkeypatch, tm
     monkeypatch.setattr(lib, "add_team", lambda *args: (calls.append("team") or {"team_id": args[2], "invitation": "invite-" + args[2]}))
     monkeypatch.setattr(lib, "list_matches", lambda *args: [{"id": "group-red", "red_team_id": "red"}, {"id": "group-blue", "red_team_id": "blue"}])
     monkeypatch.setattr(lib, "set_match_observer", lambda *args: calls.append(("observer", args[-1])))
-    monkeypatch.setattr(lib, "open_campaign", lambda *args: calls.append("open"))
+    monkeypatch.setattr(lib, "open_campaign", lambda *args, **kw: calls.append("open"))
     monkeypatch.setattr(lib, "http_json", lambda url,method,body,**kwargs: {"token": body["invitation"].replace("invite-","token-")})
     monkeypatch.setattr(lib, "login_team", lambda *args: calls.append(("login", args[-1])))
     monkeypatch.setattr(lib, "wait_ready", lambda *args: [])
@@ -42,7 +42,7 @@ def test_adversarial_campaign_creates_pairing_once_for_multiple_scenarios(monkey
     monkeypatch.setattr(lib, "build_campaign", lambda *args, **kwargs: None)
     monkeypatch.setattr(lib, "add_team", lambda *args: {"team_id": args[2], "invitation": "invite-" + args[2]})
     monkeypatch.setattr(lib, "create_pairing", lambda *args: calls.append(args[-1]))
-    monkeypatch.setattr(lib, "open_campaign", lambda *args: None)
+    monkeypatch.setattr(lib, "open_campaign", lambda *args, **kw: None)
     monkeypatch.setattr(lib, "wait_ready", lambda *args: [])
     campaign.cmd_up(type("Args", (), {"file": fixture, "api_url": "http://test", "timeout": 1})())
     assert calls == [["revision-L1-struts2", "revision-second"]]
