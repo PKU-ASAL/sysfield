@@ -23,7 +23,9 @@ from typing import Callable
 from tests.e2e.infrastructure.firecracker import ProcessIdentity
 from tests.e2e.infrastructure.workers import WorkerSpec
 
-OBSERVATION_MOUNT = "/var/lib/sysfield/campaigns"
+# The worker stack looks for its observation disk at `${SYSFIELD_DATA_DIR}/campaigns`, whose default is
+# /var/lib/sysfield-worker (scripts/worker_join.py). The template mounts it there so the default data dir works.
+OBSERVATION_MOUNT = "/var/lib/sysfield-worker/campaigns"
 VOLUME_MARKER = ".sysfield-observation-volume"
 _TOOL_PATH = os.environ.get("PATH", "") + ":/usr/sbin:/sbin"
 
