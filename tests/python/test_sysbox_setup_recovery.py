@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -359,3 +360,50 @@ def test_reports_and_errors_never_contain_secrets(tmp_path):
     for output in outputs:
         for secret in (TOKEN, 'fixture-secret-must-not-leak', 'fixture-secret-db', 'issuer-private-fixture'):
             assert secret not in output
+
+
+def test_local_override_merges_onto_tracked_template(monkeypatch, tmp_path):
+    """An operator override enables a provider without touching the template.
+
+    The merge is recursive for mappings and replacing for everything else, so a
+    deployment states only what differs from the tracked defaults.
+    """
+    config_root = Path(sysbox_setup.CONFIG_ROOT)
+    override = config_root / 'host.local.yaml'
+    if override.exists():
+        pytest.skip('host.local.yaml is already present in this checkout')
+    override.write_text(
+        'host_supervisor:\n'
+        '  allow_host_artifact_paths: true\n'
+        'providers:\n'
+        '  libvirt:\n'
+        '    enabled: true\n'
+    )
+    try:
+        configs = sysbox_setup.configurations({'host_backend': 'postgres://fixture/db'}, AGENT_ID)
+        host = json.loads(configs['host/sysbox.yaml'])
+        assert host['host_supervisor']['allow_host_artifact_paths'] is True
+        assert host['providers']['libvirt']['enabled'] is True
+        # The override says nothing about these, so the template must survive.
+        assert host['providers']['docker']['enabled'] is True
+        assert host['providers']['firecracker']['enabled'] is False
+        assert host['host_supervisor']['worker_group_id'] == 32000
+        assert host['state'] == {'backend': 'postgres://fixture/db'}
+        # The tracked templates are untouched.
+        assert yaml.safe_load((config_root / 'host.yaml').read_text())['providers']['libvirt']['enabled'] is False
+    finally:
+        override.unlink(missing_ok=True)
+
+
+def test_local_override_rejects_non_mapping(monkeypatch):
+    # The API configuration's tracked file is sysbox.yaml, so its override is
+    # sysbox.local.yaml.
+    override = Path(sysbox_setup.CONFIG_ROOT) / 'sysbox.local.yaml'
+    if override.exists():
+        pytest.skip('sysbox.local.yaml is already present in this checkout')
+    override.write_text('- not\n- a mapping\n')
+    try:
+        with pytest.raises(ValueError, match='mapping'):
+            sysbox_setup.configurations({'host_backend': 'postgres://fixture/db'}, AGENT_ID)
+    finally:
+        override.unlink(missing_ok=True)
