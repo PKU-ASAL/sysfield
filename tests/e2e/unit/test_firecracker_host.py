@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.infrastructure.firecracker import ProcessIdentity
-from tests.e2e.infrastructure.firecracker_host import DebugfsGuestDisks, IpTapInspector, LocalLauncher
+from tests.e2e.infrastructure.firecracker_host import OBSERVATION_MOUNT, DebugfsGuestDisks, IpTapInspector, LocalLauncher
 from tests.e2e.infrastructure.workers import WorkerSpec
 
 SPEC = WorkerSpec("worker-a", "10.203.254.2", "02:00:00:00:00:01", 2, 4096)
@@ -216,7 +216,7 @@ def test_observation_disk_is_a_separate_labelled_volume_mounted_by_label(built):
                             capture_output=True, text=True).stdout
     assert f"Filesystem volume name:   {guest['observation_label']}" in header
     assert debugfs(observation, "cat /.sysfield-observation-volume").strip() == guest["observation_volume_id"]
-    assert f"LABEL={guest['observation_label']} /var/lib/sysfield/campaigns ext4" in debugfs(root, "cat /etc/fstab")
+    assert f"LABEL={guest['observation_label']} {OBSERVATION_MOUNT} ext4" in debugfs(root, "cat /etc/fstab")
     assert root != observation and observation.stat().st_size == 16 << 20
 
 

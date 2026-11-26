@@ -31,7 +31,7 @@ MULTIHOST_COMPOSE = ROOT / "tests/e2e/compose.multihost.yaml"
 SYSBOX_PORT, GATEWAY_CONTROL_PORT, GATEWAY_DATA_PORT, INVENTORY_PORT, OBSERVATION_LINK_PORT = 39876, 39881, 39820, 39892, 39883
 SYSBOX_DATABASE_IMAGE = "postgres:16-alpine"  # as named by the worker stack
 GUEST_HOME = "/opt/sysfield"
-GUEST_DATA = "/var/lib/sysfield"
+GUEST_DATA = "/var/lib/sysfield-worker"  # the worker default, where the template mounts the observation disk
 GUEST_ENV = f"{GUEST_HOME}/worker.env"
 
 
