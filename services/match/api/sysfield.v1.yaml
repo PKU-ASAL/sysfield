@@ -2678,13 +2678,18 @@ paths:
   /v1/assignments/{assignment_id}/generations/{generation}/residue:
     post:
       operationId: acknowledgeResidue
-      summary: Administrator acknowledges that an older generation may be stranded on an unreachable worker
+      summary: Administrator acknowledges that an older generation may be stranded on a worker that cannot release it
       description: >-
-        For a reset that is waiting for the old generation to be cleaned up on a worker that cannot be
-        reached. The worker is observed first: if it still answers as a runtime and accepts work the
-        request is refused (409 residue_worker_answering), because a healthy worker is cleaned up
-        normally. A worker that is cordoned, retired, unregistered or not answering qualifies. Once
-        acknowledged, the reset stops waiting for that generation's own unfinished operation, live peer and
+        For a reset that is waiting for the old generation to be cleaned up on a worker that cannot do it:
+        one that cannot be reached, or one that answers but whose release the runtime keeps refusing. The
+        worker is observed first: if it still answers as a runtime and accepts work the request is refused
+        (409 residue_worker_answering), because a healthy worker is cleaned up normally, unless the
+        generation's release has ended needs_operator at least three finished attempts in a row with none
+        succeeding (the runtime will not guess, so waiting cannot help). A worker that is cordoned, retired,
+        unregistered or not answering qualifies without that condition. The evidence stored with the
+        acknowledgement (residue.probe) records what was observed, and for a healthy worker also why the
+        release is stuck. Once acknowledged, the reset stops waiting for that generation's own unfinished
+        operation, live peer and
         missing suspend proof and moves on to a new generation, which is placed away from that worker
         unless the request named one. **Nothing is marked released**: the operation stays unfinished, the
         peer stays registered and its address reserved, the subnet and quarantine stay held, and the

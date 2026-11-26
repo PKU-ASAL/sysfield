@@ -3,6 +3,7 @@ package reset
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,10 +67,19 @@ type residueRecorder struct {
 	target   string
 	targetEr error
 	acked    []ResidueEvidence
+	// What the release history says; the zero value is a release that is still being retried normally.
+	stuck        bool
+	stuckSummary string
+	stuckEr      error
+	stuckAsked   int
 }
 
 func (r *residueRecorder) ResidueTarget(context.Context, string, int, identity.Principal) (string, error) {
 	return r.target, r.targetEr
+}
+func (r *residueRecorder) ReleaseStuck(context.Context, string, int) (string, bool, error) {
+	r.stuckAsked++
+	return r.stuckSummary, r.stuck, r.stuckEr
 }
 func (r *residueRecorder) AcknowledgeResidue(_ context.Context, _ string, _ int, _ identity.Principal, _ string, e ResidueEvidence) error {
 	r.acked = append(r.acked, e)
@@ -104,4 +114,66 @@ func TestResidueIsAcknowledgedOnlyForAWorkerThatIsNotAnswering(t *testing.T) {
 	if err := u.AcknowledgeResidue(t.Context(), identity.Principal{}, "a", 0, "why"); !errors.Is(err, ErrResidueNotNeeded) || len(rec.acked) != 1 {
 		t.Fatalf("a refused target stops everything: %v", err)
 	}
+}
+
+// A worker that answers is normally cleaned up, not written off. The exception is a release the runtime has refused
+// to guess about again and again: it will not get better by waiting, and the team behind it is blocked.
+func TestResidueIsAcknowledgedForAnAnsweringWorkerOnlyWhenTheReleaseNeedsAnOperator(t *testing.T) {
+	answering := func(context.Context, string) (string, bool) { return "worker answers as a runtime", true }
+	ask := func(rec *residueRecorder) error {
+		u := New(&admitRecorder{}, ClockFunc(time.Now), time.Minute).WithResidue(rec, answering)
+		return u.AcknowledgeResidue(t.Context(), identity.Principal{}, "a", 0, "why")
+	}
+
+	t.Run("a release still being retried is refused", func(t *testing.T) {
+		rec := &residueRecorder{target: "worker-b"}
+		if err := ask(rec); !errors.Is(err, ErrWorkerAnswering) {
+			t.Fatalf("a healthy worker with a normal release must be cleaned up normally: %v", err)
+		}
+		if len(rec.acked) != 0 {
+			t.Fatal("nothing may be recorded")
+		}
+	})
+
+	t.Run("a release that needs an operator is acknowledged with both facts as evidence", func(t *testing.T) {
+		rec := &residueRecorder{target: "worker-b", stuck: true,
+			stuckSummary: "release needs an operator: the last 7 suspend attempts all ended needs_operator (state_conflict) and none succeeded"}
+		if err := ask(rec); err != nil {
+			t.Fatalf("a release the runtime keeps refusing is exactly what the administrator must be able to write off: %v", err)
+		}
+		if len(rec.acked) != 1 || rec.acked[0].Worker != "worker-b" {
+			t.Fatalf("one acknowledgement for the worker that holds the generation: %+v", rec.acked)
+		}
+		probe := rec.acked[0].Probe
+		for _, want := range []string{"worker answers as a runtime", "state_conflict", "needs_operator"} {
+			if !strings.Contains(probe, want) {
+				t.Errorf("the evidence must say the worker was healthy and why the release is stuck; %q is missing from %q", want, probe)
+			}
+		}
+	})
+
+	t.Run("a failure to read the release history stops everything", func(t *testing.T) {
+		rec := &residueRecorder{target: "worker-b", stuck: true, stuckEr: errors.New("database unavailable")}
+		if err := ask(rec); err == nil || errors.Is(err, ErrWorkerAnswering) {
+			t.Fatalf("an unreadable history is neither permission nor a refusal on the merits: %v", err)
+		}
+		if len(rec.acked) != 0 {
+			t.Fatal("nothing may be recorded when the history could not be read")
+		}
+	})
+
+	t.Run("a worker that does not answer needs no history", func(t *testing.T) {
+		rec := &residueRecorder{target: "worker-b"}
+		silent := func(_ context.Context, worker string) (string, bool) { return "probe of " + worker, false }
+		u := New(&admitRecorder{}, ClockFunc(time.Now), time.Minute).WithResidue(rec, silent)
+		if err := u.AcknowledgeResidue(t.Context(), identity.Principal{}, "a", 0, "why"); err != nil {
+			t.Fatal(err)
+		}
+		if rec.stuckAsked != 0 {
+			t.Fatal("the existing rule already allows it; the release history is not consulted")
+		}
+		if len(rec.acked) != 1 || rec.acked[0].Probe != "probe of worker-b" {
+			t.Fatalf("the evidence stays exactly what the probe saw: %+v", rec.acked)
+		}
+	})
 }
