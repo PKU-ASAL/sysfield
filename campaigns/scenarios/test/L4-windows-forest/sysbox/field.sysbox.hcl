@@ -732,7 +732,7 @@ check "aurora_domain" {
     timeout = 600
     argv = [
       "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-      "if ((Get-ADDomain).Name -eq 'aurora.local') { exit 0 } else { exit 1 }"
+      "if ((Get-ADDomain).DNSRoot -eq 'aurora.local') { exit 0 } else { exit 1 }"
     ]
   }
   assert {
