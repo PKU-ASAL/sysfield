@@ -26,6 +26,7 @@ chmod 600 .env
 | `SYSFIELD_AUTH_MODE` | `local` 本地认证或 `oidc` 身份提供方登录 |
 | `SYSFIELD_LOCAL_REGISTRATION_ENABLED` | `false`（默认）或 `true`，控制普通用户名/密码自助注册；关闭时包括持平台注册邀请码注册，已有登录和队伍激活不受影响 |
 | `SYSFIELD_AUTH_ORIGIN` | 唯一浏览器公开来源，两种认证模式均必填 |
+| `SYSFIELD_INVITATION_TTL` | 队伍激活邀请的有效期，Go duration（`1h` 到 `720h`），缺省 `72h`；始终以比赛关闭时间为上限 |
 | `SYSBOX_IMAGE` | API/agent 共用的已验证镜像，部署时固定版本 |
 | `SYSFIELD_WG_ENDPOINT` | 参赛者可达的 WireGuard 地址和端口 |
 | `PROFILES` | 空格分隔，默认 `access observe`；显式空值只启用基础服务 |
