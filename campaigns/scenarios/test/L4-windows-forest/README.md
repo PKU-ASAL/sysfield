@@ -73,6 +73,12 @@ sysbox/files/windows/              # forest-*.ps1（题目）+ promote-domain.ps
 metadata.yaml / canary.yaml / sla.yaml / observation.yaml
 ```
 
+`promote-domain.ps1` 会先查 pending restart：分层镜像首次启动常带一个未完成的重启，
+此时 `Install-ADDSForest` 会拒绝执行（"Role change is in progress or this computer needs
+to be restarted"）。脚本把续跑任务注册在开机自启，遇到 pending restart 就先重启，由续跑
+任务在干净的下一次启动里建林；建林完成后的那次重启再由续跑任务跑 `forest-*-dc.ps1`。
+所以每台 DC 至少重启两次，这是设计行为，不是卡住。
+
 `promote-domain.ps1` 和 `install-sql-express.ps1` 是 sysbox 仓库提供的通用脚本，随 bundle
 一起发布，保证 revision 自包含；它们的契约见设计文档 §5.4 / §5.5。
 

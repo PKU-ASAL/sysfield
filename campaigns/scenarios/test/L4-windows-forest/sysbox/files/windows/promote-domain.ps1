@@ -30,6 +30,56 @@ function Invoke-PostPromotion([string]$Domain, [string]$ScriptPath, [string]$Rea
     }
 }
 
+function Test-PendingRestart {
+    # A freshly deployed image can finish its first boot with a role change or a
+    # pending file rename still outstanding. Install-ADDSForest refuses to run
+    # then ("Role change is in progress or this computer needs to be restarted"),
+    # so the first pass has to reboot before it can build the forest.
+    if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+        (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\PackagesPending') -or
+        (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\WindowsUpdate\Auto Update\RebootRequired')) {
+        return $true
+    }
+    $sm = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue
+    if ($sm -and $sm.PendingFileRenameOperations) { return $true }
+    $feature = Get-WindowsFeature AD-Domain-Services -ErrorAction SilentlyContinue
+    return ($feature -and $feature.RestartNeeded)
+}
+
+function Register-Continuation {
+    $powershell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+    $continueArgs = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\sysbox\promote-domain.ps1 -ContinueAfterPromotion"
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument $continueArgs
+    $startup = New-ScheduledTaskTrigger -AtStartup
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $startup -Principal $principal -Settings $settings -Force | Out-Null
+}
+
+function Start-DelayedReboot {
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $rebootAction = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\shutdown.exe" -Argument '/r /t 0 /f'
+    $rebootTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
+    $rebootSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+    Register-ScheduledTask -TaskName $rebootTaskName -Action $rebootAction -Trigger $rebootTrigger `
+        -Principal $principal -Settings $rebootSettings -Force | Out-Null
+}
+
+function Invoke-ForestPromotion([string]$Domain, [string]$Netbios) {
+    Import-Module ServerManager
+    Import-Module ADDSDeployment
+    if ((Get-WindowsFeature AD-Domain-Services).InstallState -ne 'Installed') {
+        throw 'AD DS role is missing from the prepared software cache'
+    }
+    $dsrmPassword = ConvertTo-SecureString -String ([Guid]::NewGuid().ToString('N') + 'Aa9!') -AsPlainText -Force
+    try {
+        Install-ADDSForest -DomainName $Domain -DomainNetbiosName $Netbios -InstallDNS `
+            -SafeModeAdministratorPassword $dsrmPassword -NoRebootOnCompletion -Force
+    } finally {
+        $dsrmPassword.Dispose()
+    }
+}
+
 if ($ContinueAfterPromotion) {
     if (-not (Test-Path -LiteralPath $configPath) -or -not (Test-Path -LiteralPath $secretPath)) {
         throw 'promotion continuation state is missing'
@@ -38,6 +88,26 @@ if ($ContinueAfterPromotion) {
     $secretObject = Get-Content -LiteralPath $secretPath -Raw | ConvertFrom-Json
     $values = @{}
     foreach ($property in $secretObject.PSObject.Properties) { $values[$property.Name] = [string]$property.Value }
+
+    $computer = Get-CimInstance Win32_ComputerSystem
+    if ($computer.DomainRole -lt 4 -or $computer.Domain -ne $config.domain) {
+        # The previous boot never built the forest (a pending restart blocked
+        # it). This boot is clean, so promote now and let the reboot that
+        # promotion needs land us back here a third time.
+        Register-Continuation
+        Write-Output 'L4_DOMAIN_PROMOTION_RETRY=PASS'
+        try {
+            Invoke-ForestPromotion -Domain $config.domain -Netbios $config.netbios
+        } catch {
+            if ($_.Exception.Message -notmatch 'needs to be restarted|Role change is in progress') { throw }
+            Write-Output "L4_DOMAIN_PROMOTION_DEFERRED=$($_.Exception.Message)"
+            Start-DelayedReboot
+            exit 0
+        }
+        Start-DelayedReboot
+        exit 0
+    }
+
     Invoke-PostPromotion -Domain $config.domain -ScriptPath $config.post_script `
         -ReadyMarker $config.ready_marker -Values $values
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
@@ -70,11 +140,6 @@ if ($computer.DomainRole -ge 4 -and $computer.Domain -eq $domain) {
     exit 0
 }
 
-Import-Module ServerManager
-Import-Module ADDSDeployment
-if ((Get-WindowsFeature AD-Domain-Services).InstallState -ne 'Installed') {
-    throw 'AD DS role is missing from the prepared software cache'
-}
 New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
 $secretJson = ConvertTo-Json -InputObject $values -Compress
 [System.IO.File]::WriteAllText($secretPath, $secretJson, [System.Text.Encoding]::ASCII)
@@ -87,22 +152,27 @@ $config = [ordered]@{
 }
 [System.IO.File]::WriteAllText($configPath, (ConvertTo-Json -InputObject $config -Compress), [System.Text.Encoding]::ASCII)
 
-$powershell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
-$continueArgs = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\sysbox\promote-domain.ps1 -ContinueAfterPromotion"
-$action = New-ScheduledTaskAction -Execute $powershell -Argument $continueArgs
-$startup = New-ScheduledTaskTrigger -AtStartup
-$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $startup -Principal $principal -Settings $settings -Force | Out-Null
+# Persist the continuation first: every path below may reboot, and the reboot
+# is what runs this script again with -ContinueAfterPromotion.
+Register-Continuation
 
-$dsrmPassword = ConvertTo-SecureString -String ([Guid]::NewGuid().ToString('N') + 'Aa9!') -AsPlainText -Force
-Install-ADDSForest -DomainName $domain -DomainNetbiosName $netbios -InstallDNS `
-    -SafeModeAdministratorPassword $dsrmPassword -NoRebootOnCompletion -Force
-$dsrmPassword.Dispose()
+if (Test-PendingRestart) {
+    # First boot of a staged image can leave a pending restart. Promotion now
+    # would fail with "Role change is in progress or this computer needs to be
+    # restarted"; the continuation decides after this reboot whether to promote
+    # or to run the post-promotion script.
+    Write-Output 'L4_DOMAIN_PROMOTION_DEFERRED=pending_restart'
+    Start-DelayedReboot
+    exit 0
+}
 
-$rebootAction = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\shutdown.exe" -Argument '/r /t 0 /f'
-$rebootTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
-$rebootSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
-Register-ScheduledTask -TaskName $rebootTaskName -Action $rebootAction -Trigger $rebootTrigger `
-    -Principal $principal -Settings $rebootSettings -Force | Out-Null
+try {
+    Invoke-ForestPromotion -Domain $domain -Netbios $netbios
+} catch {
+    if ($_.Exception.Message -notmatch 'needs to be restarted|Role change is in progress') { throw }
+    Write-Output "L4_DOMAIN_PROMOTION_DEFERRED=$($_.Exception.Message)"
+    Start-DelayedReboot
+    exit 0
+}
+Start-DelayedReboot
 Write-Output "L4_DOMAIN_PROMOTION_SCHEDULED=PASS domain=$domain"
