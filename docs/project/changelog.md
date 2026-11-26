@@ -12,12 +12,10 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 ## 2026-11-24（未发布）
 
 - **行为（CLI）**：`./sysfield detector` 接受 `DETECTOR_COMPOSE_FILES`（`:` 分隔）追加 Compose 文件，供控制面只监听回环的部署把检测与评分服务放到宿主机网络上，不必扩大监听面。
-<<<<<<< HEAD
+- **行为（邀请）**：队伍激活邀请的有效期由 `SYSFIELD_INVITATION_TTL` 配置（Go duration，`1h` 到 `720h`，缺省 `72h`，此前写死 24 小时）；建队、重置凭据与批量重发三处一致，仍以比赛关闭时间为上限。
 - **行为（CLI）**：`./sysfield campaign up` 建赛开赛时与管理端「开赛」对话框一致，默认动态衰减（最低分 90%、半衰 5 支队伍）；YAML 可用 `scoring_policy` 覆盖或设为 `fixed`。此前 CLI 省略策略，实际得到固定分。
-=======
 - **行为（CLI）**：`./sysfield campaign up` 在数据库登记 worker 的多机控制面上自动跳过本机赛题制品预检并打印说明（此前在控制面必然失败）；新增 `--preflight auto|local|skip`，单机默认行为不变。
 - **文档**：新增[管理端节点视图设计](designs/worker-node-view.md)（草案）：管理端目前没有 worker 页面，观测卡片在纯控制面上误报「未启用」，资源面板是单机口径。
->>>>>>> origin/dev
 - **修复（CLI）**：一次性容器命令（如 `worker add` 里的注册表命令）失败时，`./sysfield` 现在会打印它的输出再退出；此前输出被捕获后丢弃，例如 `--admin` 不是已批准管理员时只剩退出码 1，没有任何提示。
 - **修复（CLI）**：`./sysfield init --mode control` 写入的 `SYSFIELD_WORKER_REGISTRY=database` 此前不会被 `worker` 子命令读到（它不在环境文件选择器里），新部署的 `worker add --from -` 会落入旧的文件模式并报 `No such file or directory: '-'`；现在按环境文件识别数据库模式。由第一次真实 lab 部署发现。
 - **文档**：路线图同步到 2026-11-25 的现状：动态 worker、重置与残留、SLA 三行改写成真实验证过的状态（完整版与快速版各通过一次，共用 `dynamic_flows` 与 `ElasticStack`；旧 `e2e-multihost-detection`/`deploy` 已被覆盖但尚未删除）；修正“动态 worker”一行缺少“完成条件”列的格式问题；新增“列表接口在 worker 失联时整体 500”一项（含管理端与选手端的影响面和方案方向），并记录 Sysbox #130 已合入但生产尚未换镜像。不改行为。

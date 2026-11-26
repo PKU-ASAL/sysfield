@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>内部应用接入说明</title></head>
+<body style="font-family:system-ui;max-width:800px;margin:40px auto;line-height:1.6">
+<h1>内部应用接入说明</h1><p>内部应用承担发布中心的业务页面和应用处理。</p><ul><li>HTTP 入口：<code>edge:8080/tomcat/</code>。</li><li>另有 TCP 接口经 edge 的 <code>4000</code> 端口转发。</li><li>从发布中心访问内部服务，不要假定内部节点可直接连接。</li></ul>
+<p>接入说明和 relay 客户端见 <a href="/kit.tar.gz">接入工具包</a>。</p>
+<p><a href="/">返回发布中心</a></p></body></html>

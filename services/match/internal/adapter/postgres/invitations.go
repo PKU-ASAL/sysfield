@@ -74,7 +74,7 @@ func (s *TeamEnrollmentStore) ResetInvitation(ctx context.Context, campaign, tea
 	if status != "approved" || (role != "admin" && role != "super_admin") {
 		return out, errors.New("administrator required")
 	}
-	if err = tx.QueryRow(ctx, `SELECT id,LEAST(window_close_at,now()+interval '24 hours') FROM campaigns WHERE id=$1 AND state IN ('committed','open') AND window_close_at>now() FOR SHARE`, campaign).Scan(&out.CampaignID, &out.ExpiresAt); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT id,LEAST(window_close_at,now()+make_interval(secs => $2)) FROM campaigns WHERE id=$1 AND state IN ('committed','open') AND window_close_at>now() FOR SHARE`, campaign, s.invitationSeconds()).Scan(&out.CampaignID, &out.ExpiresAt); err != nil {
 		return out, err
 	}
 	if err = tx.QueryRow(ctx, `SELECT team_id,name,member_user_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 FOR UPDATE`, campaign, team).Scan(&out.TeamID, &out.Name, &uid); err != nil {
