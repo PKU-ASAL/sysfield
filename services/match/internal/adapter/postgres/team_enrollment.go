@@ -3,17 +3,37 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type TeamEnrollmentStore struct{ pool *pgxpool.Pool }
+type TeamEnrollmentStore struct {
+	pool *pgxpool.Pool
+	// invitationTTL bounds a new activation invitation; zero keeps configenv.DefaultInvitationTTL.
+	invitationTTL time.Duration
+}
 
 func NewTeamEnrollmentStore(pool *pgxpool.Pool) *TeamEnrollmentStore {
 	return &TeamEnrollmentStore{pool: pool}
+}
+
+// WithInvitationTTL sets how long a new activation invitation stays valid; the campaign close still caps it.
+func (s *TeamEnrollmentStore) WithInvitationTTL(ttl time.Duration) *TeamEnrollmentStore {
+	s.invitationTTL = ttl
+	return s
+}
+
+func (s *TeamEnrollmentStore) invitationSeconds() int64 {
+	ttl := s.invitationTTL
+	if ttl <= 0 {
+		ttl = configenv.DefaultInvitationTTL
+	}
+	return int64(ttl / time.Second)
 }
 
 func (s *TeamEnrollmentStore) RedeemTeamToken(ctx context.Context, hash, sessionHash string) (enrollment.Enrollment, error) {

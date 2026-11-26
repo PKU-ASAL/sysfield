@@ -121,6 +121,11 @@ func run() error {
 		return fmt.Errorf("SYSFIELD_RUNTIME_INPUTS_JSON: %w", err)
 	}
 
+	invitationTTL, err := configenv.InvitationTTL(os.Getenv("SYSFIELD_INVITATION_TTL"))
+	if err != nil {
+		return err
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -198,7 +203,7 @@ func run() error {
 
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
-	campaignStore := postgres.NewCampaignRepository(pool)
+	campaignStore := postgres.NewCampaignRepository(pool).WithInvitationTTL(invitationTTL)
 	campaignStateStore := campaignStore
 	accessStore := postgres.NewAccessStore(pool)
 	if cfg.localAdminUsername != "" {
@@ -270,7 +275,7 @@ func run() error {
 	api := httpapi.New(httpapi.Dependencies{BScore: bscore,
 		Submissions:           postgres.NewScoringStore(pool),
 		TeamProgress:          postgres.NewScoringStore(pool),
-		TeamNames:             &enrollment.Names{Store: postgres.NewTeamEnrollmentStore(pool)},
+		TeamNames:             &enrollment.Names{Store: postgres.NewTeamEnrollmentStore(pool).WithInvitationTTL(invitationTTL)},
 		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
@@ -312,8 +317,8 @@ func run() error {
 		Admins:          postgres.NewAdminStore(pool, cfg.oauth.Issuer),
 		Users:           identities,
 		ArchivedExports: exportService,
-		Enrollment:      postgres.NewTeamEnrollmentStore(pool),
-		Invitations: &enrollment.Invitations{Store: postgres.NewTeamEnrollmentStore(pool), CreateTeam: func(ctx context.Context, input enrollment.TeamInput) (enrollment.TeamResult, error) {
+		Enrollment:      postgres.NewTeamEnrollmentStore(pool).WithInvitationTTL(invitationTTL),
+		Invitations: &enrollment.Invitations{Store: postgres.NewTeamEnrollmentStore(pool).WithInvitationTTL(invitationTTL), CreateTeam: func(ctx context.Context, input enrollment.TeamInput) (enrollment.TeamResult, error) {
 			result, err := builder.AddTeam(ctx, cfg.masterKey, buildcampaign.AddTeamInput{CampaignID: input.CampaignID, Name: input.Name, ContactEmail: input.Email, InvitationHash: input.InvitationHash, RequestKey: input.RequestKey, RequestDigest: input.RequestDigest})
 			return enrollment.TeamResult{TeamID: result.TeamID, Created: result.Created}, err
 		}},

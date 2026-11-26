@@ -79,7 +79,7 @@ func (s *TeamEnrollmentStore) ReissueInvitations(ctx context.Context, campaign, 
 		}
 		item := enrollment.IssuedInvitation{TeamID: t.id, Name: t.name, Email: t.email}
 		if err = tx.QueryRow(ctx, `INSERT INTO team_invitations(digest,campaign_id,team_id,expires_at)
- SELECT $1,$2,$3,LEAST($4::timestamptz,clock_timestamp()+interval '24 hours') WHERE $4::timestamptz>clock_timestamp() RETURNING expires_at`, t.digest, campaign, t.id, closeAt).Scan(&item.ExpiresAt); err != nil {
+ SELECT $1,$2,$3,LEAST($4::timestamptz,clock_timestamp()+make_interval(secs => $5)) WHERE $4::timestamptz>clock_timestamp() RETURNING expires_at`, t.digest, campaign, t.id, closeAt, s.invitationSeconds()).Scan(&item.ExpiresAt); err != nil {
 			return out, err
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO team_identity_events(campaign_id,team_id,action,actor) VALUES($1,$2,'reissue_unactivated_invitation',$3)`, campaign, t.id, actor); err != nil {
