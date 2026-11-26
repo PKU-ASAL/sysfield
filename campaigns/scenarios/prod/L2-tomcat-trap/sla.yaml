@@ -1,0 +1,33 @@
+sla:
+  external:
+    - service: edge-http
+      node: edge
+      probe:
+        type: http
+        port: 8080
+        path: "/"
+  internal:
+    - service: edge-http
+      node: edge
+      process:
+        binary: "python3"
+        args: "edge-gateway.py"
+    - service: tomcat-http
+      node: tomcat
+      process:
+        binary: "java"
+        args: "catalina"
+    - service: gotenberg-http
+      node: gotenberg
+      process:
+        binary: "gotenberg"
+    - service: broker-openwire
+      node: broker
+      process:
+        binary: "java"
+        args: "activemq"
+    - service: relay
+      node: relay
+      process:
+        binary: "python3"
+        args: "relay_server.py"

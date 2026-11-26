@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>消息队列接入说明</title></head>
+<body style="font-family:system-ui;max-width:800px;margin:40px auto;line-height:1.6">
+<h1>消息队列接入说明</h1><p>消息队列服务用于发布中心的消息传递和异步处理。</p><ul><li>broker 的消息接口为 <code>61616</code>，管理页面为 <code>8161</code>；地址见发布中心首页。</li><li>broker 出站仅允许 relay 的 <code>18000/18001</code>，不能直接回连参赛端或互联网。</li><li>需要本地 HTTP 服务时可使用 <code>python3 -m http.server 8000</code>，并通过 relay 客户端映射对应端口。</li></ul>
+<p>接入说明和 relay 客户端见 <a href="/kit.tar.gz">接入工具包</a>。</p>
+<p><a href="/">返回发布中心</a></p></body></html>
