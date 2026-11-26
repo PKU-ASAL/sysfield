@@ -11,6 +11,7 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 ## 2026-11-24（未发布）
 
+- **行为（CLI）**：`./sysfield detector` 接受 `DETECTOR_COMPOSE_FILES`（`:` 分隔）追加 Compose 文件，供控制面只监听回环的部署把检测与评分服务放到宿主机网络上，不必扩大监听面。
 - **行为（worker）**：`worker preflight` 与 `worker up` 核对观测盘是否挂在 `${SYSFIELD_DATA_DIR}/campaigns` 且卷标识匹配；不匹配时失败并说明，此前采集会静默不写归档。Firecracker 测试模板与 elastic 测试栈改用 worker 的默认数据目录 `/var/lib/sysfield-worker`。
 - **行为（邀请）**：队伍激活邀请的有效期由 `SYSFIELD_INVITATION_TTL` 配置（Go duration，`1h` 到 `720h`，缺省 `72h`，此前写死 24 小时）；建队、重置凭据与批量重发三处一致，仍以比赛关闭时间为上限。
 - **行为（CLI）**：`./sysfield campaign up` 建赛开赛时与管理端「开赛」对话框一致，默认动态衰减（最低分 90%、半衰 5 支队伍）；YAML 可用 `scoring_policy` 覆盖或设为 `fixed`。此前 CLI 省略策略，实际得到固定分。

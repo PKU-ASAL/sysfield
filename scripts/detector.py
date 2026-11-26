@@ -35,6 +35,16 @@ DEFAULT_UID = 10001
 FIRST_PORT = 39920
 MODES = ('preview', 'publish')
 
+def compose_files() -> list[str]:
+    """The Compose files of the pair: this one always, plus any an operator adds.
+
+    `DETECTOR_COMPOSE_FILES` is for deployments the default file cannot serve — a control plane whose API and audit
+    entrance listen on loopback only, which a container on a Compose bridge cannot reach. Adding a file that puts the
+    pair on the host network is better than widening a listener. Entries are separated by `:`; empty ones are ignored."""
+    extra = [entry for entry in (part.strip() for part in os.environ.get('DETECTOR_COMPOSE_FILES', '').split(':')) if entry]
+    return ['-f', str(DETECTOR_COMPOSE), *[item for path in extra for item in ('-f', path)]]
+
+
 # Runs a Compose command against the *main* stack (the one that has the `api` service).
 MainCompose = Callable[..., subprocess.CompletedProcess]
 
@@ -55,7 +65,7 @@ class Layout:
 
     def compose(self, *args: str) -> list[str]:
         return ['docker', 'compose', '-p', self.project, '--env-file', str(self.env),
-                '-f', str(DETECTOR_COMPOSE), '--profile', 'scoring', *args]
+                '--profile', 'scoring', *compose_files(), *args]
 
 
 def validate_campaign(campaign: str) -> str:
