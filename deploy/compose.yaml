@@ -109,6 +109,9 @@ services:
       # （公网 IP 或内网 IP）；127.0.0.1 只在单机自测时成立。
       SYSFIELD_WG_ENDPOINT: ${SYSFIELD_WG_ENDPOINT:-127.0.0.1:39820}
       SYSFIELD_WG_LISTEN_ADDR: ${SYSFIELD_WG_LISTEN_ADDR:-:39881}
+      # TUN 接口名。宿主已有同名接口（另一个实例、VPN）时改成空闲名字；进程会在
+      # 启动时校验并拒绝非法名，绝不复用别人已占用的设备。
+      SYSFIELD_WG_TUN_NAME: ${SYSFIELD_WG_TUN_NAME:-cfwg0}
       # FORWARD 放行策略：auto（默认，探测 DOCKER-USER 否则 FORWARD）|
       # docker-user | forward | none（不碰防火墙，operator 自行配置规则）。
       SYSFIELD_WG_FORWARD_POLICY: ${SYSFIELD_WG_FORWARD_POLICY:-auto}

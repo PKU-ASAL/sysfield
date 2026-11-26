@@ -146,3 +146,56 @@ func TestLoadConfigForwardPolicy(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestParseTUNName(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		"empty keeps the historical default": {"", defaultTUNName, false},
+		"explicit name":                     {"sfwg0", "sfwg0", false},
+		"dots and digits":                   {"wg-lab01.2", "wg-lab01.2", false},
+		"fifteen characters":                {"abcdefghijklmno", "abcdefghijklmno", false},
+		"too long for IFNAMSIZ":             {"abcdefghijklmnop", "", true},
+		"leading separator":                 {"-wg0", "", true},
+		"slash":                             {"wg/0", "", true},
+		"space":                             {"wg 0", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parseTUNName(tc.in)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestLoadConfigTUNName(t *testing.T) {
+	t.Setenv("SYSFIELD_WG_CONTROL_TOKEN", testControlToken)
+	t.Setenv("SYSFIELD_WG_PRIVATE_KEY", testPrivateKey)
+	t.Setenv("SYSFIELD_WG_ENDPOINT", "")
+
+	t.Run("default is cfwg0", func(t *testing.T) {
+		t.Setenv("SYSFIELD_WG_TUN_NAME", "")
+		cfg, err := loadConfig()
+		require.NoError(t, err)
+		require.Equal(t, "cfwg0", cfg.tunName)
+	})
+
+	t.Run("deployment can avoid an occupied name", func(t *testing.T) {
+		t.Setenv("SYSFIELD_WG_TUN_NAME", "sfwg0")
+		cfg, err := loadConfig()
+		require.NoError(t, err)
+		require.Equal(t, "sfwg0", cfg.tunName)
+	})
+
+	t.Run("invalid name is rejected at startup", func(t *testing.T) {
+		t.Setenv("SYSFIELD_WG_TUN_NAME", "not a name")
+		_, err := loadConfig()
+		require.Error(t, err)
+	})
+}

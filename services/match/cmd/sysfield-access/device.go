@@ -8,7 +8,11 @@ import (
 	"golang.zx2c4.com/wireguard/tun"
 )
 
-var tunName = "cfwg0"
+// tunName is the interface this process owns. It starts at the historical
+// default and is replaced by run() with the validated SYSFIELD_WG_TUN_NAME, so
+// the routing helpers below keep reading one name and a deployment can move off
+// a cfwg0 another instance already owns.
+var tunName = defaultTUNName
 
 const (
 	// tunMTU leaves headroom for the outer UDP/IP encapsulation so the inner
