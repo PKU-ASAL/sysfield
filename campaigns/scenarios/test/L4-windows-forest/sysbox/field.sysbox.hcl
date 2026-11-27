@@ -103,10 +103,19 @@ resource "sysbox_image" "app_img" {
 #     base          OS + VirtIO（无 QGA）
 #     management    + QGA / WinRM / SYSNET
 #     ad-ds-role    + AD DS 角色文件（不建林）
-# dc01 / dc02 用 ad-ds-role，sql / monitor / border 用 management。
+# 镜像链（每层的 parent 必须与磁盘上真实的 backing 一致，校验器会核对）：
 #
-# 三层都声明出来而不只声明末端：windows_cache 的 parent 既记录了真实的 backing
-# 链（校验器会检查），也让 sysbox 按“复用只读基线”处理，而不是每台节点再复制整盘。
+#   base ──► member(management) ──► activated            (成员机节点)
+#                         └─────► dc_role ──► dc          (域控节点)
+#
+# 激活层各自建在它所继承的那条链上：成员的 activated 建在 management 上，域控的
+# 建在 ad-ds-role 上。不能用 rebase 把一层挂到另一条链上——差量数据与新 backing
+# 不对应，guest 起不来。
+#
+# member 资源指向 management 层（QGA / WinRM / SYSNET），activated 在它之上只加
+# 授权状态，dc 在 activated 之上再加 AD DS 角色文件。
+# 全部声明出来而不只声明末端：windows_cache 的 parent 既记录了真实的 backing
+# 链，也让 sysbox 按“复用只读基线”处理，而不是每台节点再复制整盘。
 # 镜像本身由 sysbox 的 windows_cache 配方离线构建，这里不带 build_script。
 resource "sysbox_image" "windows_base" {
   substrate    = substrate.libvirt.kvm
@@ -120,6 +129,25 @@ resource "sysbox_image" "windows_base" {
     os_version     = "Windows Server 2025 Evaluation"
     os_build       = "26100"
     virtio_version = "0.1.285"
+  }
+}
+
+# 激活层：把 Eval 转成 ServerStandard(KMS/GVLK) 并激活后固化。不含域/账号/flag，
+# 只有授权状态，所以各队共享不泄露任何题目信息。180 天有效，到期前重做这一层即可。
+resource "sysbox_image" "windows_activated" {
+  substrate    = substrate.libvirt.kvm
+  kind         = "qcow2"
+  source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-activated.qcow2"
+  sha256       = "4a6f69993bccb56eaf51e33e17d4f5f4181bd958548f59e5a8b3daa9abc8fc6b"
+  architecture = "amd64"
+  guest_family = "windows"
+  windows_cache {
+    role           = "software"
+    os_version     = "Windows Server 2025 Evaluation"
+    os_build       = "26100"
+    virtio_version = "0.1.285"
+    parent         = sysbox_image.windows_member.id
+    components     = { activation = "serverstandard-kms-20261127" }
   }
 }
 
@@ -144,7 +172,7 @@ resource "sysbox_image" "windows_member" {
   }
 }
 
-resource "sysbox_image" "windows_dc" {
+resource "sysbox_image" "windows_dc_role" {
   substrate    = substrate.libvirt.kvm
   kind         = "qcow2"
   source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-ad-ds-role.qcow2"
@@ -158,6 +186,25 @@ resource "sysbox_image" "windows_dc" {
     virtio_version = "0.1.285"
     parent         = sysbox_image.windows_member.id
     components     = { adds = "ad-domain-services-rsat-server-2025-26100-v1" }
+  }
+}
+
+# DC 的激活层建在 ad-ds-role 之上（不是 activated 之上）：AD DS 角色文件属于这一层
+# 的差量，换掉它的 backing 会让角色数据失效。
+resource "sysbox_image" "windows_dc" {
+  substrate    = substrate.libvirt.kvm
+  kind         = "qcow2"
+  source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-ad-ds-role-activated.qcow2"
+  sha256       = "25e8ef0773f864a67aa40c535ed9db29b38fb1937ddeb711ea0596de7c17576c"
+  architecture = "amd64"
+  guest_family = "windows"
+  windows_cache {
+    role           = "software"
+    os_version     = "Windows Server 2025 Evaluation"
+    os_build       = "26100"
+    virtio_version = "0.1.285"
+    parent         = sysbox_image.windows_dc_role.id
+    components     = { activation = "serverstandard-kms-20261127" }
   }
 }
 
@@ -366,13 +413,13 @@ resource "sysbox_node" "app" {
 resource "sysbox_node" "dc01" {
   substrate = substrate.libvirt.kvm
   image     = sysbox_image.windows_dc.id
-  vcpus     = 4
-  memory    = "6144"
+  vcpus     = 2
+  memory    = "4096"
 
   provider "libvirt" {
     network_init = "preconfigured"
-    vcpus        = 4
-    memory       = "6144"
+    vcpus        = 2
+    memory       = "4096"
   }
 
   link "lab" {
@@ -429,14 +476,14 @@ resource "sysbox_node" "dc01" {
 
 resource "sysbox_node" "sql" {
   substrate = substrate.libvirt.kvm
-  image     = sysbox_image.windows_member.id
-  vcpus     = 4
-  memory    = "6144"
+  image     = sysbox_image.windows_activated.id
+  vcpus     = 2
+  memory    = "4096"
 
   provider "libvirt" {
     network_init = "preconfigured"
-    vcpus        = 4
-    memory       = "6144"
+    vcpus        = 2
+    memory       = "4096"
   }
 
   link "lab" {
@@ -511,14 +558,14 @@ resource "sysbox_node" "sql" {
 
 resource "sysbox_node" "monitor" {
   substrate = substrate.libvirt.kvm
-  image     = sysbox_image.windows_member.id
-  vcpus     = 2
-  memory    = "4096"
+  image     = sysbox_image.windows_activated.id
+  vcpus     = 1
+  memory    = "3072"
 
   provider "libvirt" {
     network_init = "preconfigured"
-    vcpus        = 2
-    memory       = "4096"
+    vcpus        = 1
+    memory       = "3072"
   }
 
   link "lab" {
@@ -567,16 +614,16 @@ resource "sysbox_node" "monitor" {
 resource "sysbox_node" "dc02" {
   substrate = substrate.libvirt.kvm
   image     = sysbox_image.windows_dc.id
-  vcpus     = 4
-  memory    = "6144"
+  vcpus     = 2
+  memory    = "4096"
 
   # 跨林信任与 DNS 转发都需要 Globex 先就绪。
   depends_on = [sysbox_node.dc01.id]
 
   provider "libvirt" {
     network_init = "preconfigured"
-    vcpus        = 4
-    memory       = "6144"
+    vcpus        = 2
+    memory       = "4096"
   }
 
   link "lab" {
@@ -632,14 +679,14 @@ resource "sysbox_node" "dc02" {
 
 resource "sysbox_node" "border" {
   substrate = substrate.libvirt.kvm
-  image     = sysbox_image.windows_member.id
-  vcpus     = 4
-  memory    = "6144"
+  image     = sysbox_image.windows_activated.id
+  vcpus     = 2
+  memory    = "3072"
 
   provider "libvirt" {
     network_init = "preconfigured"
-    vcpus        = 4
-    memory       = "6144"
+    vcpus        = 2
+    memory       = "3072"
   }
 
   link "lab" {

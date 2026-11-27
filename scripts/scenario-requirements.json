@@ -1474,7 +1474,7 @@
   },
   "test/L4-windows-forest": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "ae3568584cd0ad25507b48ac487323c1e9d3f0be1ef8ba89082c8cf577714f0f"
+      "sysbox/field.sysbox.hcl": "c7f747d6634f940e7ecdeffc5cc9bf0c9fb9a3ae760657c551b4af78b6e452c3"
     },
     "images": [
       {
@@ -1515,9 +1515,23 @@
         "backend": "libvirt"
       },
       {
-        "resource": "windows_dc",
+        "resource": "windows_activated",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-activated.qcow2",
+        "sha256": "4a6f69993bccb56eaf51e33e17d4f5f4181bd958548f59e5a8b3daa9abc8fc6b",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "windows_dc_role",
         "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-ad-ds-role.qcow2",
         "sha256": "607c8b4654a9ca4e480c7bde0d25f71560b7d89bb98e5aadd75c98c2d7a0049b",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "windows_dc",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-ad-ds-role-activated.qcow2",
+        "sha256": "25e8ef0773f864a67aa40c535ed9db29b38fb1937ddeb711ea0596de7c17576c",
         "architecture": "amd64",
         "backend": "libvirt"
       },
