@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/jackc/pgx/v5"
@@ -25,6 +26,32 @@ func (s *AssignmentRepository) ResidueTarget(ctx context.Context, assignmentID s
 	defer tx.Rollback(ctx)
 	worker, _, err := residueChecks(ctx, tx, assignmentID, generation, p)
 	return worker, err
+}
+
+// ReleaseStuck reads the generation's own release history and asks reconcile.ReleaseNeedsOperator whether retrying
+// can still help. It only reads; the decision is the one the administrator's runtime view is built on.
+func (s *AssignmentRepository) ReleaseStuck(ctx context.Context, assignmentID string, generation int) (string, bool, error) {
+	// Oldest first, the order the decision reads them in. It is the reverse of FindLatest's, so the administrator's
+	// runtime view and this agree on which attempt is the newest.
+	rows, err := s.pool.Query(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations
+ WHERE assignment_id=$1 AND generation=$2 ORDER BY intent_revision, created_at, id`, assignmentID, generation)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+	var ops []reconcile.RuntimeOperation
+	for rows.Next() {
+		op, err := scanRuntimeOperation(rows)
+		if err != nil {
+			return "", false, err
+		}
+		ops = append(ops, op)
+	}
+	if err := rows.Err(); err != nil {
+		return "", false, err
+	}
+	summary, stuck := reconcile.ReleaseNeedsOperator(ops)
+	return summary, stuck, nil
 }
 
 // AcknowledgeResidue records that an administrator knows generation g of the assignment may still exist on a worker

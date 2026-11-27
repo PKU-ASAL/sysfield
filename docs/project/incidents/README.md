@@ -8,6 +8,7 @@
 
 | 日期 | 事故 | 组件 | 状态 | 回归入口 |
 | --- | --- | --- | --- | --- |
+| 2026-11-26 | [从未建成的拓扑让 suspend 永久 state_conflict](2026-11-26-unadmitted-topology-blocks-suspend.md) | sysfield-match reconcile 的 suspend 结算；Sysbox 清理回执 | 管理员出口已修，按缺席结算待做 | `TestReleaseNeedsOperatorOnlyAfterRepeatedOperatorAnswers`；`TestAnAnsweringWorkerWithAStuckReleaseLetsTheResetMoveOn`（`make test-db`） |
 | 2026-11-20 | [Office blog 的 Apache 启动竞态](2026-11-20-office-apache-startup.md) | 赛题 Docker 初始化 | 修复待合并 | `test_office_v2_contract.py`；`e2e-office-intranet-v2` |
 | 2026-11-24 | [节点容器自行退出后整套拓扑销毁被拦](2026-11-24-node-exit-blocks-destroy.md) | Sysbox 刷新的附件观察；sysfield 展示 | 修复待合并 | Sysbox `attachment_absence_test.go`；特权端到端待补 |
 | 2026-11-25 | [worker 节点 OOM 后拓扑销毁持续失败](2026-11-25-worker-node-oom-destroy-blocked.md) | worker 内存限制；Sysbox 拓扑销毁；sysfield 清理诊断 | 根因已定位，生产仍未恢复 | Sysbox `attachment_absence_test.go`；多节点 OOM/退出特权端到端待补 |
@@ -25,6 +26,7 @@
 | 不可变 payload 冲突 | 同一幂等 key 绑定了不同请求 | 不重试、不换 key；进入 `blocked`，等待重建/重置/归档接手 | 适配器与 reconcile 单测 |
 | 镜像主进程与初始化竞态 | provisioner 的重载隐式另起服务 | 等待镜像主进程，只发重载信号；超时必须失败 | Office contract 单测；`e2e-office-intranet-v2` |
 | 首次 Apply 在 worker 上失败 | 构建中途失败、资源障碍 | 关闭 Run 并产生停止回执；按预算重建；旧代在原 worker 释放 | `e2e-failure-recovery`、`e2e-multihost-failures` |
+| 从未建成的拓扑被当作旧环境清理 | apply 多次收敛超时，Sysbox 无持久状态、无资源，操作仍带 run 引用 | 管理员可在健康 worker 上确认残留以解封队伍（释放连续 `needs_operator`）；证明该拓扑从未存在后按缺席结算，不下发 Destroy；不得伪造清理回执 | `TestReleaseNeedsOperatorOnlyAfterRepeatedOperatorAnswers`、`TestAnAnsweringWorkerWith*`；按缺席结算待补 |
 | 执行进程被中断 | Apply/Destroy 进行中 host-supervisor 或 agent 被杀 | 恢复时先证明子进程终止，再提交终态；授权不得凭过期释放 | `e2e-failure-recovery`；Sysbox `test-incident-e2e` |
 | 证据身份冲突 | 命名空间 inode 复用、旧策略记录残留 | 按命名空间生命周期区分；旧证据无法证明时拒绝，不回退 inode | Sysbox policy lifetime 单测 |
 | 释放反复失败 | 外来端点占用网络、清理回执不完整 | 每轮先问 worker 是否已释放，再按退避重试；升级为 `needs_recovery`；人工在原 worker 上销毁后自行推进 | `e2e-multihost-failures`、`e2e-failure-recovery` |
