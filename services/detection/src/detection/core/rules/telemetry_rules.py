@@ -22,6 +22,7 @@ from typing import Any, Callable, Iterable
 POLICY = Path(__file__).with_name("telemetry-rule-policy.v1.json")
 SCHEMA = "sysfield.blue-telemetry-alerts.v1"
 SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+ExpectedFlag = tuple[list[re.Pattern[str]], list[re.Pattern[str]], list[dict[str, str]]]
 HIGH_SIGNAL = re.compile(
     r"(?i)(/dev/tcp|\b(?:nmap|masscan|zmap|socat|ncat)\b|(?:scan|sweep)\.(?:py|sh)"
     r"|/flag\b|web-flag|/etc/shadow|/root/\.ssh|authorized_keys|bash_history"
@@ -75,6 +76,14 @@ def load_policy(path: Path = POLICY) -> dict[str, Any]:
         raise ValueError("expected_flag_provision_patterns must contain strings")
     for pattern in provision:
         re.compile(pattern)
+    initializations = policy.get("expected_flag_initializations", [])
+    fields = {"node", "binary", "arguments", "parent_binary", "parent_arguments"}
+    if not isinstance(initializations, list) or any(
+        not isinstance(entry, dict) or entry.keys() != fields
+        or any(not isinstance(value, str) or not value.strip() for value in entry.values())
+        for entry in initializations
+    ):
+        raise ValueError("invalid expected_flag_initializations")
     allowlist = policy.get("allowlist", {}).get("exact_or_substring")
     if not isinstance(allowlist, list) or any(not isinstance(item, str) or not item for item in allowlist):
         raise ValueError("allowlist must contain strings")
@@ -161,16 +170,42 @@ def _allowlisted_command(text: str, allowlist: list[str]) -> bool:
     return any(item in normalized for item in allowlist) and not HIGH_SIGNAL.search(normalized)
 
 
-def compile_expected_flag(policy: dict[str, Any]) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
-    """Patterns for the flag access the platform itself performs: standalone reads and exact startup commands."""
+def compile_expected_flag(policy: dict[str, Any]) -> ExpectedFlag:
+    """Prepare the policy for standalone flag reads and known provisioning commands."""
     return ([re.compile(pattern, re.IGNORECASE) for pattern in policy["expected_flag_read_patterns"]],
-            [re.compile(pattern) for pattern in policy["expected_flag_provision_patterns"]])
+            [re.compile(pattern) for pattern in policy["expected_flag_provision_patterns"]],
+            policy.get("expected_flag_initializations", []))
 
 
-def _expected_flag_access(text: str, expected: tuple[list[re.Pattern[str]], list[re.Pattern[str]]]) -> bool:
-    """A standalone expected read, or exactly a scenario's own flag-provisioning command (full match)."""
-    reads, provisions = expected
-    return _expected_flag_read(text, reads) or any(pattern.fullmatch(text) for pattern in provisions)
+def _expected_flag_access(text: str, expected: ExpectedFlag, event: dict[str, Any],
+                          command: tuple[dict[str, Any], str]) -> bool:
+    """Recognize expected standalone reads and known flag provisioning."""
+    reads, provisions, initializations = expected
+    return (_expected_flag_read(text, reads) or any(pattern.fullmatch(text) for pattern in provisions)
+            or _expected_flag_initialization(event, command, initializations))
+
+
+def _expected_flag_initialization(event: dict[str, Any], command: tuple[dict[str, Any], str],
+                                  initializations: list[dict[str, str]]) -> bool:
+    process, kind = command
+    if kind != "process_exec" or not initializations:
+        return False
+    parent = event[kind].get("parent")
+    if not isinstance(parent, dict) or parent.get("docker") != process["docker"]:
+        return False
+    if any(type(entry.get("uid")) is not int or entry["uid"] != 0 for entry in (process, parent)):
+        return False
+    parent_id = parent.get("exec_id")
+    if not isinstance(parent_id, str) or not parent_id or process.get("parent_exec_id") != parent_id:
+        return False
+    return any(
+        process.get("sysfield_node") == entry["node"]
+        and process["binary"] == entry["binary"]
+        and process["arguments"] == entry["arguments"]
+        and parent.get("binary") == entry["parent_binary"]
+        and parent.get("arguments") == entry["parent_arguments"]
+        for entry in initializations
+    )
 
 
 def _expected_flag_read(text: str, patterns: list[re.Pattern[str]]) -> bool:
@@ -258,7 +293,7 @@ def analyze_records(
     network_scoring_window = policy["network_fanout"]["scoring_window_seconds"]
     compiled_rules = {rule_id: re.compile(rule["pattern"], re.IGNORECASE)
                       for rule_id, rule in policy["command_rules"].items()}
-    expected_flag_patterns = compile_expected_flag(policy)
+    expected_flag = compile_expected_flag(policy)
     for reference, event in records:
         event_count += 1
         timestamp = _parse_time(event.get("time"))
@@ -293,7 +328,7 @@ def analyze_records(
             for rule_id, matcher in compiled_rules.items():
                 if not matcher.search(text):
                     continue
-                if rule_id == "sensitive_access" and _expected_flag_access(text, expected_flag_patterns):
+                if rule_id == "sensitive_access" and _expected_flag_access(text, expected_flag, event, command):
                     continue
                 exec_id = process.get("exec_id")
                 hit_key = (rule_id, str(process["docker"]),

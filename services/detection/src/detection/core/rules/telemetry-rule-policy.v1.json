@@ -19,6 +19,15 @@
     "/bin/sh -c \"echo \"\\$JENKINS_FLAG\" > /var/jenkins_home/flag && chmod 644 /var/jenkins_home/flag\"",
     "/bin/chmod 644 /var/jenkins_home/flag"
   ],
+  "expected_flag_initializations": [
+    {
+      "node": "portal",
+      "binary": "/bin/chmod",
+      "arguments": "0444 /flag",
+      "parent_binary": "/bin/sh",
+      "parent_arguments": "/opt/sysfield/flaglization.sh"
+    }
+  ],
   "command_rules": {
     "sensitive_access": {
       "severity": "high",
