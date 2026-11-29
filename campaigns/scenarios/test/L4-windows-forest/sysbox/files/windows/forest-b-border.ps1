@@ -46,6 +46,27 @@ function Wait-DomainDns([string]$Domain, [string]$Server, [int]$TimeoutSeconds =
 # 并复用那个对象。实测 `Add-Computer -NewName X` 走的是另一条路——先按**旧名**入域、
 # 再在 AD 里把旧名对象改名为 X；目标名对象已存在时改名报 "The account already exists"，
 # 而且此时机器已经入域（旧名对象新建、预建对象上的 selective-auth ACL 全部没用上）。
+# SYSBOX-L4-MEMBER-JOIN-RACE
+# dc02 的 promote-domain.ps1 是异步的：重启之后才由 forest-b-dc.ps1 收敛 Administrator
+# 口令、预建 BORDER$ 并开 selective auth 白名单。sysbox 的 depends_on 只保证 DC 的
+# apply step 结束，不保证那些对象已就绪，成员机入域会拿到 "The user name or password
+# is incorrect"（实测）。用最终要用的那组凭据做 LDAP 绑定探测，成功才继续入域。
+function Wait-DomainCredential([string]$Server, [string]$DomainName, [string]$User, [string]$Password, [int]$TimeoutSeconds = 900) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $base = 'DC=' + ($DomainName -replace '\.', ',DC=')
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $entry = New-Object System.DirectoryServices.DirectoryEntry("LDAP://$Server/$base", "$DomainName\$User", $Password)
+            $null = $entry.psbase.Children.Count
+            Write-Output "domain credential ready: $DomainName\$User via $Server"
+            return $true
+        } catch {
+            Start-Sleep -Seconds 20
+        }
+    }
+    return $false
+}
+
 function Join-DomainWithRetry([string]$Domain, [string]$Name, [pscredential]$Credential, [int]$Attempts = 3) {
     for ($i = 1; $i -le $Attempts; $i++) {
         $cs = Get-CimInstance Win32_ComputerSystem
@@ -115,6 +136,10 @@ if (-not $cs.PartOfDomain) {
     $adminPassword = $env:L4_ADMIN_PASSWORD
     if (-not $adminPassword) { throw 'L4_ADMIN_PASSWORD was not injected' }
     $adminPassword = $adminPassword + 'Aa9!'
+    if (-not (Wait-DomainCredential -Server $dc -DomainName $domain -User 'Administrator' -Password $adminPassword)) {
+        Write-JoinDiagnostics $domain $dc
+        throw 'aurora Administrator credential never became usable (dc02 post-promotion did not finish)'
+    }
     $sec = ConvertTo-SecureString $adminPassword -AsPlainText -Force
     Join-DomainWithRetry -Domain $domain -Name 'BORDER' -Credential (New-Object PSCredential("$domain\Administrator", $sec))
     $joinedNow = $true

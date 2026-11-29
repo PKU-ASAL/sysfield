@@ -47,6 +47,29 @@ function Wait-DomainDns([string]$Domain, [string]$Server, [int]$TimeoutSeconds =
 # 并复用那个对象。实测 `Add-Computer -NewName X` 走的是另一条路——先按**旧名**入域、
 # 再在 AD 里把旧名对象改名为 X；目标名对象已存在时改名报 "The account already exists"，
 # 而且此时机器已经入域（旧名对象新建、预建对象的委派/RBCD ACL 全部没用上）。
+# SYSBOX-L4-MEMBER-JOIN-RACE
+# dc01/dc02 的 promote-domain.ps1 是异步的：它注册 AtStartup 续跑任务后就 exit 0，
+# 重启之后才由 forest-*-dc.ps1 真正创建账号（dbadmin / 预建机器对象 / 跨林信任）。
+# sysbox 的 depends_on 只保证 DC 的 apply step 结束，不保证那些账号已经存在，所以
+# 成员机入域时会拿到 "The user name or password is incorrect"——这不是口令错，是
+# 账号还没被创建（实测：dc01 marker 未写时 monitor 就开始 Add-Computer）。
+# 用最终要用的那组凭据去 LDAP 绑定探测，能绑定成功才继续入域。
+function Wait-DomainCredential([string]$Server, [string]$DomainName, [string]$User, [string]$Password, [int]$TimeoutSeconds = 900) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $base = 'DC=' + ($DomainName -replace '\.', ',DC=')
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $entry = New-Object System.DirectoryServices.DirectoryEntry("LDAP://$Server/$base", "$DomainName\$User", $Password)
+            $null = $entry.psbase.Children.Count
+            Write-Output "domain credential ready: $DomainName\$User via $Server"
+            return $true
+        } catch {
+            Start-Sleep -Seconds 20
+        }
+    }
+    return $false
+}
+
 function Join-DomainWithRetry([string]$Domain, [string]$Name, [pscredential]$Credential, [int]$Attempts = 3) {
     for ($i = 1; $i -le $Attempts; $i++) {
         $cs = Get-CimInstance Win32_ComputerSystem
@@ -108,6 +131,10 @@ if (-not $cs.PartOfDomain) {
     if (-not (Wait-DomainDns -Domain $domain -Server $dc)) { Write-JoinDiagnostics $domain $dc; throw "DNS never resolved $domain via $dc" }
     # 用 dbadmin（Domain Admin）入域：dc01 已按蜜罐设计预建 MONITOR$ 并设好假委派，
     # 以 Rename-Computer + JoinWithNewName 复用它（口令重置，假委派保留）。
+    if (-not (Wait-DomainCredential -Server $dc -DomainName $domain -User 'dbadmin' -Password 'Cobalt-Ridge-77!')) {
+        Write-JoinDiagnostics $domain $dc
+        throw 'dbadmin credential never became usable (dc01 post-promotion did not finish)'
+    }
     $sec = ConvertTo-SecureString 'Cobalt-Ridge-77!' -AsPlainText -Force
     Join-DomainWithRetry -Domain $domain -Name 'MONITOR' -Credential (New-Object PSCredential("$domain\dbadmin", $sec))
     $joinedNow = $true
