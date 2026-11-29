@@ -1474,7 +1474,7 @@
   },
   "test/L4-windows-forest": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "dc27d5b3407bbfde576f6a0003a7c27487ae18a5396dc1d4db9b882a99864719"
+      "sysbox/field.sysbox.hcl": "7170b2ff78c321f441f93110f495a70cbf5bf9fb1883b05e0f782c595274f3c5"
     },
     "images": [
       {

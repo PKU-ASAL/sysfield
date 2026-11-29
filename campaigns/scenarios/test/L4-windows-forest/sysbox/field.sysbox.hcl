@@ -742,6 +742,9 @@ check "portal_up" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.portal.id
     timeout = 120
+    # 容器探测同样需要重试：容器启动早期会短暂拒绝连接。
+    retry_timeout  = 900
+    retry_interval = 15
     # portal 镜像是 node:22-slim，没有 curl/wget；用 node 自带 fetch 探测。
     argv = [
       "node", "-e",
@@ -758,6 +761,10 @@ check "dc01_domain" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.dc01.id
     timeout = 600
+    # QGA 在 Windows 重启/服务重排后会丢 guest-exec 的 PID 记录，
+    # 报 "PID N does not exist"。这是可恢复的瞬时故障：只读探测重试即可。
+    retry_timeout  = 900
+    retry_interval = 15
     argv = [
       "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
       "if ((Get-ADUser svc-web) -and (Get-ADUser svc-sql) -and (Get-ADUser dbadmin) -and ((Get-Content C:/sysbox/dcsync-flag-ready -Raw).Trim() -eq 'ready')) { exit 0 } else { exit 1 }"
@@ -773,6 +780,10 @@ check "aurora_domain" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.dc02.id
     timeout = 600
+    # QGA 在 Windows 重启/服务重排后会丢 guest-exec 的 PID 记录，
+    # 报 "PID N does not exist"。这是可恢复的瞬时故障：只读探测重试即可。
+    retry_timeout  = 900
+    retry_interval = 15
     argv = [
       "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
       "if ((Get-ADDomain).DNSRoot -eq 'aurora.local') { exit 0 } else { exit 1 }"
@@ -797,6 +808,10 @@ check "dc01_healthy" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.dc01.id
     timeout = 1200
+    # QGA 在 Windows 重启/服务重排后会丢 guest-exec 的 PID 记录，
+    # 报 "PID N does not exist"。这是可恢复的瞬时故障：只读探测重试即可。
+    retry_timeout  = 900
+    retry_interval = 15
     argv = [
       "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
       "$d=(Get-Date).AddMinutes(18); while((Get-Date) -lt $d){ if (Test-Path C:\\sysbox\\channel-ok) { exit 0 }; Start-Sleep -Seconds 15 }; exit 1"
@@ -812,6 +827,10 @@ check "dc02_healthy" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.dc02.id
     timeout = 1200
+    # QGA 在 Windows 重启/服务重排后会丢 guest-exec 的 PID 记录，
+    # 报 "PID N does not exist"。这是可恢复的瞬时故障：只读探测重试即可。
+    retry_timeout  = 900
+    retry_interval = 15
     argv = [
       "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
       "$d=(Get-Date).AddMinutes(18); while((Get-Date) -lt $d){ if (Test-Path C:\\sysbox\\channel-ok) { exit 0 }; Start-Sleep -Seconds 15 }; exit 1"
@@ -827,6 +846,10 @@ check "sql_healthy" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.sql.id
     timeout = 1200
+    # QGA 在 Windows 重启/服务重排后会丢 guest-exec 的 PID 记录，
+    # 报 "PID N does not exist"。这是可恢复的瞬时故障：只读探测重试即可。
+    retry_timeout  = 900
+    retry_interval = 15
     argv = [
       "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
       "$d=(Get-Date).AddMinutes(18); while((Get-Date) -lt $d){ if ((Test-Path C:\\sysbox\\channel-ok) -and (Test-Path C:\\sysbox\\sql-flag-ready)) { exit 0 }; Start-Sleep -Seconds 15 }; exit 1"
@@ -842,6 +865,10 @@ check "monitor_healthy" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.monitor.id
     timeout = 1200
+    # QGA 在 Windows 重启/服务重排后会丢 guest-exec 的 PID 记录，
+    # 报 "PID N does not exist"。这是可恢复的瞬时故障：只读探测重试即可。
+    retry_timeout  = 900
+    retry_interval = 15
     argv = [
       "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
       "$d=(Get-Date).AddMinutes(18); while((Get-Date) -lt $d){ if (Test-Path C:\\sysbox\\channel-ok) { exit 0 }; Start-Sleep -Seconds 15 }; exit 1"
@@ -857,6 +884,10 @@ check "border_healthy" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.border.id
     timeout = 1200
+    # QGA 在 Windows 重启/服务重排后会丢 guest-exec 的 PID 记录，
+    # 报 "PID N does not exist"。这是可恢复的瞬时故障：只读探测重试即可。
+    retry_timeout  = 900
+    retry_interval = 15
     argv = [
       "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
       # 联邦共享由入域后的 post-join 任务建立（安全通道就绪前解析不了 GLOBEX\fed-svc），
