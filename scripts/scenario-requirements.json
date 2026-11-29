@@ -1471,5 +1471,27 @@
       }
     ],
     "files": []
+  },
+  "test/L3-windows-ad-rbcd": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "34dbea14d0349ae113c23e1449d9cbc23f6dadb75445d848fae7616f721efc7d"
+    },
+    "images": [],
+    "files": [
+      {
+        "resource": "server2025_ad_ds_role",
+        "source": "/var/lib/sysbox/vm-artifacts/server2025-ad-ds-20261120.qcow2",
+        "sha256": "3faa13fb98b9566ee05222a34550d249e7885520295a55ccb41afbd58c403a22",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "server2025_management",
+        "source": "/var/lib/sysbox/vm-artifacts/server2025-member-20261120.qcow2",
+        "sha256": "fc27a6f4fca7b1631bbda5aca1383f8557f89b4b40acd4c19d927c2b3e3b1acb",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      }
+    ]
   }
 }
