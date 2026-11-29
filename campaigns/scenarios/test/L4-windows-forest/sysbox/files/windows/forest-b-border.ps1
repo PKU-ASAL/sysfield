@@ -112,7 +112,10 @@ if (-not $cs.PartOfDomain) {
     # account was blocked by security policy" 挡下——实测即使授了 Reset Password +
     # Write Account Restrictions 也不行，只有对该对象 GenericAll 才放行。不给 svc-fed
     # 加这个权限（那会改变 S4 的 ACL 面），所以入域用域管理员；svc-fed 仍只出现在题面链里。
-    $sec = ConvertTo-SecureString 'CyberField!Build2026' -AsPlainText -Force
+    $adminPassword = $env:L4_ADMIN_PASSWORD
+    if (-not $adminPassword) { throw 'L4_ADMIN_PASSWORD was not injected' }
+    $adminPassword = $adminPassword + 'Aa9!'
+    $sec = ConvertTo-SecureString $adminPassword -AsPlainText -Force
     Join-DomainWithRetry -Domain $domain -Name 'BORDER' -Credential (New-Object PSCredential("$domain\Administrator", $sec))
     $joinedNow = $true
 }

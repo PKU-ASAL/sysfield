@@ -137,8 +137,8 @@ resource "sysbox_image" "windows_base" {
 resource "sysbox_image" "windows_activated" {
   substrate    = substrate.libvirt.kvm
   kind         = "qcow2"
-  source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-activated.qcow2"
-  sha256       = "4a6f69993bccb56eaf51e33e17d4f5f4181bd958548f59e5a8b3daa9abc8fc6b"
+  source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-activated-v2.qcow2"
+  sha256       = "9796149ee332b5b2dd92e744feab0f58d6a300e7afdec6d8660f1e42d4a465dc"
   architecture = "amd64"
   guest_family = "windows"
   windows_cache {
@@ -172,30 +172,14 @@ resource "sysbox_image" "windows_member" {
   }
 }
 
-resource "sysbox_image" "windows_dc_role" {
-  substrate    = substrate.libvirt.kvm
-  kind         = "qcow2"
-  source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-ad-ds-role.qcow2"
-  sha256       = "607c8b4654a9ca4e480c7bde0d25f71560b7d89bb98e5aadd75c98c2d7a0049b"
-  architecture = "amd64"
-  guest_family = "windows"
-  windows_cache {
-    role           = "software"
-    os_version     = "Windows Server 2025 Evaluation"
-    os_build       = "26100"
-    virtio_version = "0.1.285"
-    parent         = sysbox_image.windows_member.id
-    components     = { adds = "ad-domain-services-rsat-server-2025-26100-v1" }
-  }
-}
-
-# DC 的激活层建在 ad-ds-role 之上（不是 activated 之上）：AD DS 角色文件属于这一层
-# 的差量，换掉它的 backing 会让角色数据失效。
+# DC 的激活层建在 activated 之上（activated 已包含 management 的 QGA/WinRM/SYSNET），
+# AD DS 角色是这一层新装的差量。两层都跑过 sysprep /generalize：镜像里固化 machine
+# SID 会让所有克隆得到相同的域 SID，两个独立森林 SID 相同后跨林认证永远失败。
 resource "sysbox_image" "windows_dc" {
   substrate    = substrate.libvirt.kvm
   kind         = "qcow2"
-  source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-ad-ds-role-activated.qcow2"
-  sha256       = "25e8ef0773f864a67aa40c535ed9db29b38fb1937ddeb711ea0596de7c17576c"
+  source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-dc-activated-v2.qcow2"
+  sha256       = "79d2ab2eea3a601d96801aef1de901a9babad9a3378b87154413848f6e6327a7"
   architecture = "amd64"
   guest_family = "windows"
   windows_cache {
@@ -203,8 +187,8 @@ resource "sysbox_image" "windows_dc" {
     os_version     = "Windows Server 2025 Evaluation"
     os_build       = "26100"
     virtio_version = "0.1.285"
-    parent         = sysbox_image.windows_dc_role.id
-    components     = { activation = "serverstandard-kms-20261127" }
+    parent         = sysbox_image.windows_activated.id
+    components     = { adds = "ad-domain-services-rsat-server-2025-26100-v1", activation = "serverstandard-kms-20261127" }
   }
 }
 
@@ -464,9 +448,16 @@ resource "sysbox_node" "dc01" {
     environment = {
       L4_DOMAIN            = "globex.local"
       L4_NETBIOS           = "GLOBEX"
+      # 每台 DC 在 promotion 前改成唯一名字（<名字>-<4 位随机>）。同一镜像被所有环境
+      # 克隆，若沿用镜像里的随机名，两个林会发布相同的 HOST/<name> SPN，Kerberos 无法
+      # 区分，跨林绑定报"用户名或密码不正确"（实测并发必失败、串行必成功）。
+      L4_DC_NAME           = "dc01"
       L4_POST_SCRIPT       = "C:/sysbox/forest-a-dc.ps1"
       L4_READY_MARKER      = "C:/sysbox/dcsync-flag-ready"
       L4_SECRET_ENV_NAMES  = "DCSYNC_FLAG,AURORA_IP"
+      # 域管理员口令按 assignment 注入，不落进脚本文件。选手能在任意 Windows
+      # 节点读到 C:\sysbox\*.ps1，明文口令写在那里等于把域管理员送出去。
+      L4_ADMIN_PASSWORD    = "secret://input/l4-admin-password"
       DCSYNC_FLAG          = "secret://input/dcsync-flag"
       AURORA_IP            = local.dc02
     }
@@ -664,9 +655,11 @@ resource "sysbox_node" "dc02" {
     environment = {
       L4_DOMAIN           = "aurora.local"
       L4_NETBIOS          = "AURORA"
+      L4_DC_NAME          = "dc02"
       L4_POST_SCRIPT      = "C:/sysbox/forest-b-dc.ps1"
       L4_READY_MARKER     = "C:/sysbox/aurora-flag-ready"
       L4_SECRET_ENV_NAMES = "CROWN_FLAG,GLOBEX_IP"
+      L4_ADMIN_PASSWORD   = "secret://input/l4-admin-password"
       CROWN_FLAG = "secret://input/crownjewel-flag"
       # 跨林信任需要先解析 globex.local（条件转发器）。
       GLOBEX_IP = local.dc01
@@ -723,8 +716,9 @@ resource "sysbox_node" "border" {
       "-File", "C:/sysbox/forest-b-border.ps1"
     ]
     environment = {
-      FEDERATED_FLAG = "secret://input/federated-flag"
-      DC_IP          = local.dc02
+      FEDERATED_FLAG   = "secret://input/federated-flag"
+      L4_ADMIN_PASSWORD = "secret://input/l4-admin-password"
+      DC_IP            = local.dc02
     }
     shell = "none"
   }

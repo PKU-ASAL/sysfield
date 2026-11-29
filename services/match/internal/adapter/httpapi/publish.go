@@ -136,15 +136,28 @@ func (s *Server) handleRemoveScenarios(w http.ResponseWriter, r *http.Request) {
 }
 
 // canaryFile is the shape of canary.yaml: a "canary" mapping carrying the
-// multi-flag list. Missing the file means "no canary declared".
+// scored flag list and, separately, the non-scored apply inputs. Missing the
+// file means "no canary declared".
+//
+// inputs exist because secret://input/<name> resolves from the apply's inputs
+// map, and that map is populated from exactly what canary.yaml declares. A
+// bundle that needs a deployment secret in a provisioner environment (a domain
+// recovery password, say) has to name it here or the reference never resolves.
+// An input is not an objective: score 0 keeps it out of the board and out of
+// scoring, while the value still materialises at apply time.
 type canaryFile struct {
 	Canary struct {
-		Flags []campaign.FlagSpec `yaml:"flags"`
+		Flags  []campaign.FlagSpec `yaml:"flags"`
+		Inputs []campaign.FlagSpec `yaml:"inputs"`
 	} `yaml:"canary"`
 }
 
 // parseCanaryFlags extracts the flag list from canary.yaml. An absent file is
 // not an error (canary.yaml is optional); a present-but-malformed file is.
+//
+// Non-scored inputs are folded into the same list so the apply-input builder
+// injects them; their Name is the only field that matters and their Value is
+// zero, which keeps them off the scoring board.
 func parseCanaryFlags(raw []byte) ([]campaign.FlagSpec, error) {
 	if len(raw) == 0 {
 		return nil, nil
@@ -153,7 +166,13 @@ func parseCanaryFlags(raw []byte) ([]campaign.FlagSpec, error) {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, userError("canary.yaml 格式有误")
 	}
-	return doc.Canary.Flags, nil
+	combined := make([]campaign.FlagSpec, 0, len(doc.Canary.Flags)+len(doc.Canary.Inputs))
+	combined = append(combined, doc.Canary.Flags...)
+	for _, input := range doc.Canary.Inputs {
+		input.Value = 0
+		combined = append(combined, input)
+	}
+	return combined, nil
 }
 
 // parseMetadata validates supplied metadata; publication additionally requires explicit visibility.

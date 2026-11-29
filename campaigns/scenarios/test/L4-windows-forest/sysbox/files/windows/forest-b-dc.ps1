@@ -245,7 +245,10 @@ if ($globexIp) {
 #    都用 AURORA\Administrator，先把它收敛成题面约定的值，否则信任会建不出来
 #    （表现为 netdom/Forest API 返回 NTLM 认证失败，且 trusts 列表为空）。
 #    旧镜像在构建期 bake 了这个口令，所以原脚本没有这一步；分层后必须有。
-$domainAdminSecure = ConvertTo-SecureString 'CyberField!Build2026' -AsPlainText -Force
+$adminPassword = $env:L4_ADMIN_PASSWORD
+if (-not $adminPassword) { throw 'L4_ADMIN_PASSWORD was not injected' }
+$adminPassword = $adminPassword + 'Aa9!'
+$domainAdminSecure = ConvertTo-SecureString $adminPassword -AsPlainText -Force
 try {
     Set-ADAccountPassword -Identity 'Administrator' -Reset -NewPassword $domainAdminSecure -ErrorAction Stop
     Unlock-ADAccount -Identity 'Administrator' -ErrorAction SilentlyContinue
@@ -261,9 +264,9 @@ try {
 #    所以用 .NET Forest API 建森林信任：一次就得到 forest=True / 单向 / SID filtering 关。
 #    selective auth 用未写进 /help 的参数 `/SelectiveAuth:yes`（写全名会 87）。
 $globexAdmin = 'GLOBEX\Administrator'
-$globexPass = 'CyberField!Build2026'
+$globexPass = $adminPassword
 $auroraAdmin = 'AURORA\Administrator'
-$auroraPass = 'CyberField!Build2026'
+$auroraPass = $adminPassword
 
 # 解析对端林需要时间：刚设完条件转发器、DNS 服务重启后，SRV 查询可能短暂失败。
 # 先等到能解析到对端 DC，再建信任；失败时把诊断信息落盘，避免只剩一句 GetForest 报错。
@@ -309,6 +312,32 @@ if (-not (Get-ADObject -SearchBase "CN=System,$((Get-ADDomain).DistinguishedName
         Write-TrustDiagnostics
         throw 'globex.local DC records never resolved (see diagnostics above)'
     }
+
+    # SYSBOX-L4-CROSS-FOREST-CREDENTIAL-RACE
+    # DNS SRV 记录在 dc01 的 Install-ADDSForest 完成时就出现了，但那时 forest-a-dc.ps1
+    # 还没跑，GLOBEX\Administrator 的口令仍是镜像构建期的随机值。两台 DC 并发建林时，
+    # dc02 会在这个空隙里用约定的口令去绑 globex → "The user name or password is
+    # incorrect."，信任永远建不出来（实测：并发必失败，串行必成功，同一镜像同一脚本）。
+    # 所以不能只等 DNS，要等到"最终要用的那个认证"真正能绑定为止。
+    $globexReady = $false
+    $lastAuthError = ''
+    for ($attempt = 0; $attempt -lt 90; $attempt++) {
+        try {
+            $probeCtx = New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext(
+                'Forest', 'globex.local', $globexAdmin, $globexPass)
+            $null = [System.DirectoryServices.ActiveDirectory.Forest]::GetForest($probeCtx)
+            $globexReady = $true
+            break
+        } catch {
+            $lastAuthError = $_.Exception.Message
+            Start-Sleep -Seconds 10
+        }
+    }
+    if (-not $globexReady) {
+        Write-TrustDiagnostics
+        throw "globex Administrator credentials never became usable: $lastAuthError (see diagnostics above)"
+    }
+
     try {
         $ctx = New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext(
             'Forest', 'globex.local', $globexAdmin, $globexPass)

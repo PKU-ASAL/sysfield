@@ -140,7 +140,10 @@ $flag = $env:DCSYNC_FLAG
 # 不把任何固定口令写进共享只读层）。成员机入域和跨林信任都用域 Administrator，所以
 # 必须先把域账号收敛成题面约定的值，否则 AURORA\Administrator 认证会失败。
 # 旧镜像在构建期就把这个口令 bake 死了，所以脚本里不需要这一步；分层后必须有。
-$domainAdminSecure = ConvertTo-SecureString 'CyberField!Build2026' -AsPlainText -Force
+$adminPassword = $env:L4_ADMIN_PASSWORD
+if (-not $adminPassword) { throw 'L4_ADMIN_PASSWORD was not injected' }
+$adminPassword = $adminPassword + 'Aa9!'
+$domainAdminSecure = ConvertTo-SecureString $adminPassword -AsPlainText -Force
 try {
     Set-ADAccountPassword -Identity 'Administrator' -Reset -NewPassword $domainAdminSecure -ErrorAction Stop
     Unlock-ADAccount -Identity 'Administrator' -ErrorAction SilentlyContinue

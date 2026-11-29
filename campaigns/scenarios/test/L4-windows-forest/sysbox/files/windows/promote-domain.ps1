@@ -80,6 +80,32 @@ function Invoke-ForestPromotion([string]$Domain, [string]$Netbios) {
     }
 }
 
+# Every environment clones the same image, so the baked computer name is shared by
+# every DC of every team. Two forests then publish the same HOST/<name> SPN and
+# Kerberos can no longer tell them apart: cross-forest binding fails with "the user
+# name or password is incorrect" even though the password is right. Give each DC a
+# name that is unique per environment before promotion.
+function Get-UniqueComputerName([string]$Base, [string]$Suffix) {
+    # NetBIOS caps at 15 characters; the suffix is fixed by the first run so a
+    # reboot lands on the same name.
+    if (-not $Suffix) {
+        $Suffix = -join ((48..57) + (97..122) | Get-Random -Count 4 | ForEach-Object { [char]$_ })
+    }
+    $room = 15 - $Suffix.Length - 1
+    if ($Base.Length -gt $room) { $Base = $Base.Substring(0, $room) }
+    return "$Base-$Suffix"
+}
+
+function Rename-ForPromotion([string]$Base, [string]$Suffix) {
+    $target = Get-UniqueComputerName -Base $Base -Suffix $Suffix
+    if ((Get-CimInstance Win32_ComputerSystem).Name -ne $target) {
+        # Rename-Computer only stages the change; it lands on the reboot below and
+        # the continuation then promotes under the new name.
+        Rename-Computer -NewName $target -Force
+    }
+    return $target
+}
+
 if ($ContinueAfterPromotion) {
     if (-not (Test-Path -LiteralPath $configPath) -or -not (Test-Path -LiteralPath $secretPath)) {
         throw 'promotion continuation state is missing'
@@ -121,8 +147,9 @@ $domain = $env:L4_DOMAIN
 $netbios = $env:L4_NETBIOS
 $postScript = $env:L4_POST_SCRIPT
 $readyMarker = $env:L4_READY_MARKER
+$dcName = $env:L4_DC_NAME
 $secretNames = @($env:L4_SECRET_ENV_NAMES -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-if (-not $domain -or -not $netbios -or -not $postScript -or -not $readyMarker -or $secretNames.Count -eq 0) {
+if (-not $domain -or -not $netbios -or -not $postScript -or -not $readyMarker -or -not $dcName -or $secretNames.Count -eq 0) {
     throw 'L4 forest promotion configuration is incomplete'
 }
 if (-not (Test-Path -LiteralPath $postScript)) { throw "post-promotion script not found: $postScript" }
@@ -140,6 +167,16 @@ if ($computer.DomainRole -ge 4 -and $computer.Domain -eq $domain) {
     exit 0
 }
 
+# Reuse the suffix from an earlier run so the reboot cycle converges on one name.
+$nameSuffix = $env:L4_DC_NAME_SUFFIX
+if (-not $nameSuffix -and (Test-Path -LiteralPath $configPath)) {
+    $previous = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    if ($previous.PSObject.Properties.Name -contains 'name_suffix') { $nameSuffix = $previous.name_suffix }
+}
+if (-not $nameSuffix) {
+    $nameSuffix = -join ((48..57) + (97..122) | Get-Random -Count 4 | ForEach-Object { [char]$_ })
+}
+
 New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
 $secretJson = ConvertTo-Json -InputObject $values -Compress
 [System.IO.File]::WriteAllText($secretPath, $secretJson, [System.Text.Encoding]::ASCII)
@@ -149,12 +186,23 @@ $config = [ordered]@{
     netbios = $netbios
     post_script = $postScript
     ready_marker = $readyMarker
+    dc_name = $dcName
+    name_suffix = $nameSuffix
 }
 [System.IO.File]::WriteAllText($configPath, (ConvertTo-Json -InputObject $config -Compress), [System.Text.Encoding]::ASCII)
 
 # Persist the continuation first: every path below may reboot, and the reboot
 # is what runs this script again with -ContinueAfterPromotion.
 Register-Continuation
+
+# Rename before the forest exists: promotion publishes HOST/<name> as the DC SPN,
+# so the unique name has to be in force by then.
+$targetName = Rename-ForPromotion -Base $dcName -Suffix $nameSuffix
+if ($computer.Name -ne $targetName) {
+    Write-Output "L4_DOMAIN_RENAME_PENDING=$targetName"
+    Start-DelayedReboot
+    exit 0
+}
 
 if (Test-PendingRestart) {
     # First boot of a staged image can leave a pending restart. Promotion now

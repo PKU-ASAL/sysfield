@@ -18,3 +18,12 @@ canary:
     - name: crownjewel-flag
       node: dc02
       value: 600
+# 非 flag 的注入值：platform 只从 secret://input/<name> 取 assignment 级输入，
+# 而可注入的名字由这里声明。域管理员口令如果写进脚本文件，选手在任意 Windows
+# 节点 `type C:\sysbox\*.ps1` 就能拿到域管理员；声明成输入后值只在 apply 时
+# 物化进 provisioner 环境，不落盘。
+# value 为 0 表示不参与计分（它不是一个目标）。
+  inputs:
+    - name: l4-admin-password
+      node: dc01
+      value: 0
