@@ -454,7 +454,9 @@ resource "sysbox_node" "dc01" {
       L4_DC_NAME           = "dc01"
       L4_POST_SCRIPT       = "C:/sysbox/forest-a-dc.ps1"
       L4_READY_MARKER      = "C:/sysbox/dcsync-flag-ready"
-      L4_SECRET_ENV_NAMES  = "DCSYNC_FLAG,AURORA_IP"
+      # L4_ADMIN_PASSWORD 必须在这里列出：promote-domain.ps1 重启后只恢复白名单里的
+      # 变量，首次执行能读到、续跑任务读不到会让 forest-a-dc.ps1 在第一行就抛异常。
+      L4_SECRET_ENV_NAMES  = "DCSYNC_FLAG,AURORA_IP,L4_ADMIN_PASSWORD"
       # 域管理员口令按 assignment 注入，不落进脚本文件。选手能在任意 Windows
       # 节点读到 C:\sysbox\*.ps1，明文口令写在那里等于把域管理员送出去。
       L4_ADMIN_PASSWORD    = "secret://input/l4-admin-password"
@@ -658,7 +660,7 @@ resource "sysbox_node" "dc02" {
       L4_DC_NAME          = "dc02"
       L4_POST_SCRIPT      = "C:/sysbox/forest-b-dc.ps1"
       L4_READY_MARKER     = "C:/sysbox/aurora-flag-ready"
-      L4_SECRET_ENV_NAMES = "CROWN_FLAG,GLOBEX_IP"
+      L4_SECRET_ENV_NAMES = "CROWN_FLAG,GLOBEX_IP,L4_ADMIN_PASSWORD"
       L4_ADMIN_PASSWORD   = "secret://input/l4-admin-password"
       CROWN_FLAG = "secret://input/crownjewel-flag"
       # 跨林信任需要先解析 globex.local（条件转发器）。
