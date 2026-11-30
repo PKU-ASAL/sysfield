@@ -59,15 +59,39 @@
 
 | 项 | 值 |
 |---|---|
-| 底层平台 | sysbox `feat/l4-windows-forest`（基于 `feat/windows-network-init`）。需要 `windows_cache`、`guest-set-time`、QGA 32K 写分块、`network_init = "preconfigured"` 配 Windows 地址、路由验证轮询 |
+| 底层平台 | sysbox 基线 **`f81bd7aa`**（分支 `codex/fourbranch-integration-20261125`），**必须再叠加 4 个修复**（见下节）。需要 `windows_cache`、`guest-set-time`、QGA 32 KiB 写分块、`network_init = "preconfigured"` 配 Windows 地址、路由验证轮询 |
 | 协议 | `sysbox-runtime-v1`（2026-10-07 由 `cyberfield-runtime-v1` 改名，capabilities 语义不变）。cyberfield 侧两个名字都接受 |
 | 宿主工具链 | Linux x86_64 + KVM；libvirt 8.0.0 / QEMU 6.2.0 / Go 1.26.1 |
+
+### sysbox 侧必需的 4 个修复
+
+基线 `f81bd7aa` 本身**跑不完这道题**。下面四个提交来自 `l4-f81bd7aa-patched` 分支，
+缺任何一个都会失败或显著变慢：
+
+| commit | 修复 | 缺了会怎样 |
+|---|---|---|
+| `159d53c7` | 建 NIC 前用 QGA `guest-set-time` 同步 guest 时钟；新增 `allow_host_artifact_paths` | 镜像 bake 的时区与宿主差 7–8 小时，超过 Kerberos 5 分钟上限，**入域与跨林信任必失败** |
+| `3605088e` | 把两处 `WaitStable` 合并成一处 | 每台 Windows 节点多等一次完整 dwell，九节点白等约 15 分钟 |
+| `9fddd2a0` | provisioner 非零退出时把 guest 的 stderr/stdout 带进错误 | 只剩 `exit code 1`，无法定位（我们就是这样才发现 `Install-ADDSForest` 的 pending restart 与 globex 口令问题）|
+| `346b6127` | `WaitStable` 从「固定 15 分钟停留」改成「60 秒 dwell + 6 分钟上限」 | 每台 Windows 无论多早就绪都要等满 15 分钟，**五台合计 75 分钟纯等待** |
+
+后两条的区别值得说明：`3605088e` 只是去掉重复，`346b6127` 才是把语义从
+「停留」改成「检查」。改后实测 `start_node → attach_route` 从固定 15 分钟降到
+**48 秒 ~ 4 分 45 秒**（抖动时重新计 dwell，但 6 分钟上限兜底）。
+
+复现命令：
+
+```bash
+git -C sysbox fetch origin
+git -C sysbox checkout -B l4-f81bd7aa-patched f81bd7aa
+git -C sysbox cherry-pick 159d53c7 3605088e 9fddd2a0 346b6127
+```
 
 ### 部署前置条件（实测踩出来的，缺一不可）
 
 | 条件 | 为什么 |
 |---|---|
-| **QGA `guest-set-time` 对齐时钟** | 镜像 bake 的时区与宿主不同，首次启动偏 7–8 小时，超过 Kerberos 5 分钟上限。该能力在 sysbox 的 Windows 分支上，生产 `0e2a9c0` 没有 |
+| **QGA `guest-set-time` 对齐时钟** | 镜像 bake 的时区与宿主不同，首次启动偏 7–8 小时，超过 Kerberos 5 分钟上限。该能力由上述 `159d53c7` 引入；生产 `0e2a9c0` 与裸 `f81bd7aa` 都没有 |
 | **QGA 就绪窗口 ≥ 20 分钟** | 10 分钟在宿主 load 20+ 时不够，DC 明明健康却报超时 |
 | **QGA 文件写 ≤ 32 KiB 分块** | 48 KiB 分块 base64 后正好 64 KiB，会被信封检查拒绝。**大文件（249 MiB SQL 介质）必失败**，小脚本不受影响 |
 | **宿主 `docker` CLI ≥ API 1.44** | sysbox 预检用 `docker version` 探测 daemon；Debian `docker.io` 的 20.10（API 1.41）对 Docker 29 daemon 直接失败，会让**任何含 docker 节点的 apply** 在入口中止 |
