@@ -11,7 +11,23 @@ import time
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .detection_policy import load_policy, score_alerts
+from .detection_policy import GLOBAL_CAP, load_policy, score_alerts
+
+BIZ_SCHEMA = "sysfield.business-adjustments.v1"
+DEFAULT_FINAL_CAP_BPS = round(GLOBAL_CAP * 10000)   # 6000：不设置 BSCORE_FINAL_CAP_BPS 时与旧版一致
+SCAN_POC_CAP_BPS = 2000                              # 业务批次分项上限：扫描 10% + POC 10%
+DECOY_ENUM_CAP_BPS = 4000                            # 业务批次分项上限：诱饵类 25% 与枚举 15% 合计 40%
+
+
+def final_cap_from_environment():
+    """最终扣分总上限（基点）。只作用于 scorer 最终合成；detector 策略里的 global_cap 不变。"""
+    raw = os.environ.get("BSCORE_FINAL_CAP_BPS")
+    if raw is None:
+        return DEFAULT_FINAL_CAP_BPS
+    cap = int(raw)
+    if not DEFAULT_FINAL_CAP_BPS <= cap <= 10000:
+        raise ValueError(f"BSCORE_FINAL_CAP_BPS must be between {DEFAULT_FINAL_CAP_BPS} and 10000")
+    return cap
 
 
 def calculate_target(alerts, awards):
@@ -20,6 +36,54 @@ def calculate_target(alerts, awards):
     bps = round(score["total_penalty"] * 10000)
     return {"basis_points": bps, "net_score": sum((row["base_score"] * (10000 - bps) + 5000) // 10000 for row in awards),
             "counts": score["counts"], "policy_digest": hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()}
+
+
+def load_business_adjustments(path, cap_bps=DEFAULT_FINAL_CAP_BPS):
+    """Read the daily business batch (a file maintained outside the detector). Never raises: any problem degrades to
+    behavior-only scoring and is reported, so the real-time behavior deduction is never blocked by this file.
+    Returns (bps_by_assignment, meta). The file is re-read every round, so a new batch needs no restart."""
+    meta = {"path": str(path), "status": "absent"}
+    if not path or not Path(path).is_file():
+        return {}, meta
+    try:
+        doc = json.loads(Path(path).read_text())
+        if doc.get("schema") != BIZ_SCHEMA:
+            raise ValueError("unexpected schema")
+        rows = doc["adjustments"]
+        canonical = json.dumps(rows, sort_keys=True, separators=(",", ":"))
+        if hashlib.sha256(canonical.encode()).hexdigest() != doc["digest"]:
+            raise ValueError("digest mismatch")
+        out = {}
+        for aid, row in rows.items():
+            parts = [row["bps"], row["scan_poc"], row["decoy_enum"]]
+            if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in parts):
+                raise ValueError(f"invalid bps for {aid}")
+            bps, scan_poc, decoy_enum = parts
+            if scan_poc > SCAN_POC_CAP_BPS or decoy_enum > DECOY_ENUM_CAP_BPS:
+                raise ValueError(f"component cap exceeded for {aid}")
+            if bps != min(cap_bps, scan_poc + decoy_enum):
+                raise ValueError(f"bps does not match components for {aid}")
+            out[aid] = bps
+        meta.update(status="loaded", batch_day=doc["batch_day"], generated_at=doc.get("generated_at"),
+                    digest=doc["digest"], entries=len(out))
+        return out, meta
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        meta.update(status="ignored", error=describe_error(exc))
+        return {}, meta
+
+
+def apply_business(calculated, awards, business_bps, cap_bps=DEFAULT_FINAL_CAP_BPS):
+    """Final deduction = min(global cap, live behavior + batch business). The detector must not also report business
+    alerts for the target, or they would be counted twice; that target is refused instead of guessed."""
+    if business_bps is None:
+        return calculated
+    counts = calculated["counts"]
+    if any(counts.get(f"business.{name}", 0) for name in ("scan", "poc", "honeypot")):
+        raise ValueError("business alerts present in detector; refusing to add batch business deduction twice")
+    behavior_bps = calculated["basis_points"]
+    bps = min(cap_bps, behavior_bps + business_bps)
+    return {**calculated, "basis_points": bps, "behavior_bps": behavior_bps, "business_bps": business_bps,
+            "net_score": sum((row["base_score"] * (10000 - bps) + 5000) // 10000 for row in awards)}
 
 
 def describe_error(exc: BaseException) -> str:
@@ -70,7 +134,8 @@ def all_pages(client, path, field):
         seen.add(after)
 
 
-def reconcile(platform, detection, campaign, publish=False, max_age=120):
+def reconcile(platform, detection, campaign, publish=False, max_age=120, business=None, business_required=False,
+              cap_bps=DEFAULT_FINAL_CAP_BPS):
     prefix = "/v1/campaigns/" + quote(campaign, safe="")
     contexts = {row["assignment_id"]: row for row in
                 all_pages(platform, prefix + "/b-score/targets", "targets")}
@@ -116,9 +181,14 @@ def reconcile(platform, detection, campaign, publish=False, max_age=120):
                     seen.add(cursor)
                     query["after"] = cursor
             calculated = calculate_target(alerts, current["awards"])
+            if business is not None:
+                calculated = apply_business(calculated, current["awards"], business.get(aid, 0), cap_bps)
             entry = {**calculated, "alert_count": len(alerts), "detection_revisions": revisions,
                      "version": current["accepted_version"], "status": "preview"}
-            if publish and calculated["basis_points"] != current["deduction_basis_points"]:
+            if business_required and business is None:
+                # 业务批次文件应当生效却读不到/校验失败：不能降级成“仅行为”再发布，否则会把已写入的业务扣分撤销。保留平台当前值。
+                entry["status"] = "held_business_unavailable"
+            elif publish and calculated["basis_points"] != current["deduction_basis_points"]:
                 command = {"assignment_id": aid, "scenario_revision_id": target["scenario_revision_id"],
                            "generation": target["generation"], "version": current["accepted_version"] + 1,
                            "deduction_basis_points": calculated["basis_points"]}
@@ -182,12 +252,28 @@ def main():
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())
+    cap_bps = final_cap_from_environment()
+    biz_path = os.environ.get("BSCORE_BUSINESS_FILE", "")   # 空 = 功能关闭，行为与旧版完全一致
     interval = float(os.environ.get("BSCORE_INTERVAL", "3600"))
     if interval <= 0:
         raise ValueError("interval must be positive")
     while not stop.is_set():
         try:
-            result = reconcile(platform, detection, os.environ["BSCORE_CAMPAIGN"], publish)
+            business, biz_meta = load_business_adjustments(biz_path, cap_bps) if biz_path else (None, None)
+            if biz_meta is not None:
+                cache = directory / "business-last-good.json"
+                if biz_meta["status"] == "loaded":
+                    cache.write_text(json.dumps({"bps": business, "meta": biz_meta}))
+                else:   # 文件缺失/损坏：沿用最近一次成功加载的批次，行为扣分照常实时发布，业务部分不被撤销
+                    try:
+                        saved = json.loads(cache.read_text())
+                        business, biz_meta = saved["bps"], {**saved["meta"], "status": "cached", "current_file": biz_meta}
+                    except (OSError, ValueError, KeyError):
+                        business = None
+            result = reconcile(platform, detection, os.environ["BSCORE_CAMPAIGN"], publish,
+                               business=business, business_required=bool(biz_path), cap_bps=cap_bps)
+            if biz_meta is not None:
+                result["business"] = biz_meta
         except (OSError, ValueError, KeyError, TypeError) as exc:
             result = {"errors": {"poll": describe_error(exc)}}
         temporary = directory / "report.tmp"
