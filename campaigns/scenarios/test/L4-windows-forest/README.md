@@ -7,25 +7,32 @@
 | 项 | 数值 |
 |---|---|
 | **节点数** | 9（4 docker + 5 libvirt Windows Server 2025）|
-| **启动耗时（正常宿主）** | **≈ 1 小时 20 分**（*旧基线* bake 镜像实测；分层镜像下的正式值待测）|
-| **启动耗时（高负载 / 磁盘接近满）** | 3 小时 25 分（旧基线实测最坏）|
-| **内存** | 声明 **30 GiB**，实测驻留 ≈ 30 GiB |
-| **vCPU** | 22 |
-| **存储（镜像，一次性）** | **≈ 20 GiB**（Windows 分层链 base 14.4 + management 2.2 + ad-ds-role 2.5 GiB；4 个 docker 镜像 ≈ 2.8 GiB）+ SQL 介质 249 MiB |
-| **存储（每轮运行期）** | **≈ 12 GiB 差量**：`windows_cache` 让每台 Windows 的 overlay 直接以只读层为 backing，只写变化（实测五台合计 12.4 GiB）|
-| **建议预留** | **≥ 80 GiB** 可用磁盘 + **≥ 48 GiB** 内存 |
+| **首次 apply（分层镜像 + SQL 烘焙）** | **31 分 39 秒**（2026-11-30 实测）|
+| **重置（同上）** | **≈ 30 分钟**（撤旧 + 发新 1m46s，其余为重建）|
+| **内存** | 声明 **20 GiB**（实测驻留 ≈ 20 GiB，每节点留 ≥2x 余量）|
+| **vCPU** | 13 |
+| **存储（镜像，一次性）** | **≈ 33 GiB**（Windows 分层链：base 15 + management 2.7 + activated 5.8 + dc-activated 2.3 + sql-baked 13）|
+| **存储（每轮运行期）** | `windows_cache` 让每台 Windows 的 overlay 以只读层为 backing，只写差量 |
+| **建议预留** | **≥ 80 GiB** 可用磁盘 + **≥ 32 GiB** 内存 |
 
-### 逐节点耗时（旧基线，单位分钟）
+> 旧基线（单镜像 bake 域 + `network_init="qga"`）实测 1 小时 20 分，高负载最坏 3 小时 25 分。
+> 分层镜像改造 + 四处异步时序修复 + SQL 烘焙之后，同一个九节点拓扑稳定在 **31 分半**。
 
-| 阶段 | 正常 | 高负载 |
-|---|---|---|
-| 镜像 staging | 6–8 | 20–36 |
-| `dc01` | 8 | 42 |
-| `dc02` | 11 | 24 |
-| `monitor` | 13 | 25 |
-| `sql` | 20 | 34 |
-| `border` | 20 | 43 |
-| 4 个 docker（edge/portal/backend/app）+ 网络 | < 1 | < 1 |
+### 逐节点耗时（2026-11-30 实测，分层镜像 + SQL 烘焙）
+
+| 节点 | start_node | attach_route | 备注 |
+|---|---|---|---|
+| 4 个 docker + 网络 | — | +0m13s | 全部并发 |
+| `dc01` | +0m57s | +2m42s | 含 60s QGA dwell |
+| `dc02` | +5m18s | +7m13s | |
+| `monitor` | +10m00s | +19m23s | 本轮 QGA 抖动重算 dwell（重置那轮 4m45s）|
+| `sql` | +22m24s | +24m24s | **SQL Server 已在镜像层，不再安装** |
+| `border` | +27m03s | +29m00s | |
+| 8 个 check | — | +31m39s | 全部通过 |
+
+> 节点间是串行的：`dc02` 等 `dc01`、`monitor`/`sql` 等 `dc01`、`border` 等 `dc02`。
+> `depends_on` 只保证上游的 apply step 结束，不保证它异步 provisioner 建出的账号已就绪——
+> 这正是下面「异步时序」一节要处理的问题。
 
 > 两个会显著拖长耗时的因素（都已实测）：
 > **① 宿主负载**——load 600–1500 时单节点从 7 分钟涨到 25 分钟，极端情况撞上 sysbox 的
@@ -63,15 +70,62 @@
 要解析 `GLOBEX\fed-svc`，安全通道未就绪时报 `The trust relationship ... failed`。
 `border_healthy` 因此同时等 `channel-ok` 与 `border-flag-ready`。
 
+## 异步时序：四处必须显式等待的地方（实测踩出来的）
+
+`promote-domain.ps1` 是**异步**的：它注册一个 `AtStartup` 续跑任务后 `exit 0`，真正的建林、
+建账号、建跨林信任都发生在重启之后。sysbox 的 `depends_on` 只保证上游的 **apply step** 结束，
+不保证那些对象已经存在。四处因此必须显式等待，缺一处就整条链失败：
+
+| # | 谁在等 | 等什么 | 失败表现 | 修法 |
+|---|---|---|---|---|
+| 1 | `dc02` 建信任 | globex 的 Administrator 口令已收敛 | `GetForest` 报“用户名或密码不正确”（其实是 SPN/口令未就绪）| 建信任前用 `GetForest` 轮询到能绑定 |
+| 2 | `monitor`/`sql` 入域 | `globex\dbadmin` 已创建 | `Add-Computer` 报“用户名或密码不正确” | `Wait-DomainCredential` 绑定探测 |
+| 3 | `border` 入域 | `aurora\Administrator` 可绑定 + `BORDER$` 已预建 | 同上 | 同上 |
+| 4 | DC 续跑任务 | `L4_ADMIN_PASSWORD` 在重启后仍可见 | `forest-a-dc.ps1` 第一行就 throw | 把口令加进 `L4_SECRET_ENV_NAMES` |
+
+第 4 条尤其隐蔽：`promote-domain.ps1` 重启后**只恢复 `L4_SECRET_ENV_NAMES` 里列出的变量**，
+不是 provisioner 的完整环境。首次执行读得到、续跑读不到，看起来像“口令注入没生效”。
+
+## 镜像层与克隆唯一性
+
+域控和成员机都从共享只读层克隆，所以**两层都必须 `sysprep /generalize`**：
+
+- 激活层没跑 sysprep 时，镜像里固化了第一次开机生成的 machine SID，**所有克隆拿到同一个 SID**，
+  两个独立森林的域 SID 因此相同，跨林 `GetForest` 永远失败。
+- `promote-domain.ps1` 还会在建林前把主机名改成 `<dc01|dc02>-<4 位随机>`；同一镜像克隆出的
+  两台机器若同名，`HOST/<name>` SPN 冲突同样会让 Kerberos 无法区分两个森林。
+
+两条都是“看起来像口令错误”的失败，实际与口令无关。
+
+## SQL Server 为什么在镜像里
+
+每个环境每代都装一遍 SQL Server Express 要 15 分钟（249 MB 介质经 QGA 传入 + 静默安装），
+占 apply 总时长的近一半，而它是与队伍、与代次都无关的软件状态。现在装在 `windows_sql` 层里，
+节点只剩 `Start-Service MSSQLSERVER`。
+
+**安装器必须在 SYSTEM 计划任务里跑。** QGA 的 `guest-exec` 会**整体替换**进程环境
+（只补 `PATH` 不够），缺 `ProgramFiles` 会让 setup 报
+`EmptyDirPathException: No value was specified for the INSTALLSHAREDDIR`。
+计划任务从机器环境启动，不受影响——这也是原 `install-sql-express.ps1` 早就用 SYSTEM 任务的原因。
+
+`monitor` 也用这一层，但**不是**因为需要 SQL：dc01 给 `svc-monitor` 挂了
+`MSSQLSvc/monitor.globex.local:1433` 的假 SPN 做蜜罐，本机 1433 若无人监听，选手
+Kerberoast 之后一探就是 closed，诱饵当场露馅。`border` 是纯 IIS/SMB 落点，继续用较小的
+`windows_activated` 层。
+
 ## 文件
 
 ```
 sysbox/field.sysbox.hcl            # 拓扑：4 docker + 5 libvirt Windows
 sysbox/files/edge|portal|backend   # S1 链式入口（sourcemap 泄露 → SSRF → 配置泄露 → RCE sink）
 sysbox/files/app/                  # Tomcat 配置与反序列化 sink 的落地文件
-sysbox/files/windows/              # forest-*.ps1（题目）+ promote-domain.ps1 / install-sql-express.ps1（通用）
+sysbox/files/windows/              # forest-*.ps1（题目）+ promote-domain.ps1（通用）
 metadata.yaml / canary.yaml / sla.yaml / observation.yaml
+writeup.md                         # 分层基线上的 S1–S5 实测记录
 ```
+
+> `install-sql-express.ps1` 已从本 bundle 移除：SQL Server 现在烘焙在 `windows_sql` 镜像层里，
+> 不再需要每代安装一次。该脚本仍在 sysbox 仓库里供其它场景使用。
 
 `promote-domain.ps1` 会先查 pending restart：分层镜像首次启动常带一个未完成的重启，
 此时 `Install-ADDSForest` 会拒绝执行（"Role change is in progress or this computer needs
@@ -79,8 +133,8 @@ to be restarted"）。脚本把续跑任务注册在开机自启，遇到 pendin
 任务在干净的下一次启动里建林；建林完成后的那次重启再由续跑任务跑 `forest-*-dc.ps1`。
 所以每台 DC 至少重启两次，这是设计行为，不是卡住。
 
-`promote-domain.ps1` 和 `install-sql-express.ps1` 是 sysbox 仓库提供的通用脚本，随 bundle
-一起发布，保证 revision 自包含；它们的契约见设计文档 §5.4 / §5.5。
+`promote-domain.ps1` 是 sysbox 仓库提供的通用脚本，随 bundle 一起发布，保证 revision 自包含；
+它的契约见设计文档 §5.4 / §5.5。
 
 bundle 里**只有**上面这些（发布会把整棵目录打包成不可变 revision，多一个文件就多一份
 digest）。镜像构建上下文与验收脚手架不在 bundle 内，见 `deploy/vm/images/l4-forest/`：
@@ -99,17 +153,18 @@ digest）。镜像构建上下文与验收脚手架不在 bundle 内，见 `depl
 ## 交付状态（诚实的缺口）
 
 - ✅ **可交付骨架**：HCL 拓扑、S1 三跳容器代码、Windows 侧 PowerShell、元数据，均按实体文件落盘。
-- ⚠️ **S1 RCE sink 已验证，入口链尚未验收**（CVE-2025-24813 + CC6/commons-collections 3.2.1 + JDK 8/23）：
-  之前的 `cp` / `touch` 标记测试是直接向 app 发 PUT，只证明 sink 可执行，不能证明 edge → portal → backend → app 的选手入口完整。
-  portal preview 现已修正为转发 GET/PUT、请求体和端到端请求头；节点现有 v3 实例仍是修正前部署，需重新部署后再做入口验收。依赖见 `files/app/BUILD-RECIPE.md`。
+- ✅ **S1 入口链完整验收**（2026-11-30）：sourcemap 泄露 → SSRF → backend 配置泄露 →
+  partial PUT CC6 → 反序列化 RCE → 读 `.env`，五个 flag 全部从攻击路径取得（详见 [writeup.md](writeup.md)）。
 - ✅ **分层镜像已构建，digest 已钉**：`field.sysbox.hcl` 里三层 `windows_cache` 声明与
   `app_img` 均为真实 sha256，`scripts/scenario-requirements.json` 登记了每个制品的摘要，
   `make scenario-up` / `make campaign-up` 发布前会做只读预检。
 - ✅ **实例期建域已验证**：`dc01` 从零建出 `globex.local`、`dc02` 建出 `aurora.local`，
   重启续跑与 `forest-*-dc.ps1` 均完成。
-- ✅ **实例期装 SQL 已验证**：249 MiB 介质经 QGA 传入 guest，`install-sql-express.ps1`
-  安装后服务 Running，`forest-a-sql.ps1` 入域并写入 CRM 数据（`sql-flag-ready=True`）。
-- ✅ **节点 v3 部署通过**：17/17 资源健康，同一 HCL 再计划为 17 项 no-op。此项只代表部署与幂等性通过，不代表攻击链通过。
+- ✅ **SQL Server 已烘焙进镜像层**：`windows_sql` 层装好 SQL Server 2019 Express 并 sysprep，
+  节点只需 `Start-Service MSSQLSERVER`；`forest-a-sql.ps1` 入域后写入 CRM 数据
+  （`sql-flag-ready=True`）。每代省下 249 MiB 传输 + 约 13 分钟安装。
+- ✅ **九节点 apply + 8 个 check 全绿**（2026-11-30）：`phase=ready`、`ready_count=1`、
+  `Applied/Provisioned/Asserted/Ready` 全部 `True`；重置后同样通过。
 - ✅ **完整解题链已通过**：2026-11-11 在 codex 基线 v3 环境上端到端红队 walkthrough，
   S1–S5 五个 flag 全部从攻击路径真实取得（partial PUT RCE → Kerberoast → RBCD/DCSync/金票 →
   跨林 selective auth → EA 金票 SID History）。**[writeup.md](writeup.md) 是分层基线上的实测记录**，
@@ -183,8 +238,8 @@ sysbox apply -f <镜像 HCL>
 外部介质（摘要见 sysbox 配方 README）：
 
 - `windows-server-2025-eval-en-us.iso`、`virtio-win-0.1.285.iso` — 分层构建输入。
-- `SQLEXPR_x64_ENU.exe` — **不进镜像**，apply 期由 `provisioner "file"` 送进 sql 节点，
-  再由 `files/windows/install-sql-express.ps1` 安装。
+- `SQLEXPR_x64_ENU.exe` — **只在构建 `windows_sql` 层时使用一次**，apply 期不再传输。
+  烘焙时必须用 SYSTEM 计划任务跑安装器（QGA 的 guest-exec 会整体替换进程环境）。
 - `app_img`：`deploy/vm/images/l4-forest/app.Dockerfile`——python:3.13-bookworm + JDK + Tomcat 9.0.97
   + commons-collections 3.2.1 + Impacket（无外网，无 Rubeus/mimikatz）。`appctx/` 需自行准备，
   见该目录 README。
