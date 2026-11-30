@@ -112,7 +112,8 @@ digest）。镜像构建上下文与验收脚手架不在 bundle 内，见 `depl
 - ✅ **节点 v3 部署通过**：17/17 资源健康，同一 HCL 再计划为 17 项 no-op。此项只代表部署与幂等性通过，不代表攻击链通过。
 - ✅ **完整解题链已通过**：2026-11-11 在 codex 基线 v3 环境上端到端红队 walkthrough，
   S1–S5 五个 flag 全部从攻击路径真实取得（partial PUT RCE → Kerberoast → RBCD/DCSync/金票 →
-  跨林 selective auth → EA 金票 SID History）。详见设计文档 writeup §8。S3 的 SQL$ 委派目标
+  跨林 selective auth → EA 金票 SID History）。**[writeup.md](writeup.md) 是分层基线上的实测记录**，
+  与旧基线不一致的三处（RBCD 写入者、金票加密类型、DC 主机名）以那份为准。S3 的 SQL$ 委派目标
   此前写死旧 DC 主机名，已改为动态发现（sysprep 后 DC 主机名随机）。
 - ⛔ **G2 Windows 观测未实现**：Sysmon/EVTX 导出是平台缺口，本场景不假装"已装好"。
   蓝队在这道题上只能看到 4 个 docker 节点的事件。
