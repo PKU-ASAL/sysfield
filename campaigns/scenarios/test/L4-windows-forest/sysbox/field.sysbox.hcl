@@ -172,6 +172,28 @@ resource "sysbox_image" "windows_member" {
   }
 }
 
+# SQL 层：SQL Server 2019 Express 已装好并 sysprep 过。装 SQL 原本每次 apply
+# 都要传 249 MB 介质再跑一遍安装（约 13-15 分钟），但它与本队/本次无关，
+# 属于可共享的软件状态，所以固化进层。安装器必须在 SYSTEM 计划任务里跑：
+# QGA 的 guest-exec 会整体替换进程环境，缺 ProgramFiles 会让 setup 报
+# EmptyDirPathException，而计划任务从机器环境启动，不受影响。
+resource "sysbox_image" "windows_sql" {
+  substrate    = substrate.libvirt.kvm
+  kind         = "qcow2"
+  source       = "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-sql-baked.qcow2"
+  sha256       = "18ef61d7fe09d346e89ef010596f7e6dc6625567084f9fecf94d00387773addb"
+  architecture = "amd64"
+  guest_family = "windows"
+  windows_cache {
+    role           = "software"
+    os_version     = "Windows Server 2025 Evaluation"
+    os_build       = "26100"
+    virtio_version = "0.1.285"
+    parent         = sysbox_image.windows_activated.id
+    components     = { mssql = "sqlserver-2019-express-cu-15.0.2000.5" }
+  }
+}
+
 # DC 的激活层建在 activated 之上（activated 已包含 management 的 QGA/WinRM/SYSNET），
 # AD DS 角色是这一层新装的差量。两层都跑过 sysprep /generalize：镜像里固化 machine
 # SID 会让所有克隆得到相同的域 SID，两个独立森林 SID 相同后跨林认证永远失败。
@@ -469,7 +491,7 @@ resource "sysbox_node" "dc01" {
 
 resource "sysbox_node" "sql" {
   substrate = substrate.libvirt.kvm
-  image     = sysbox_image.windows_activated.id
+  image     = sysbox_image.windows_sql.id
   vcpus     = 2
   memory    = "4096"
 
@@ -502,34 +524,12 @@ resource "sysbox_node" "sql" {
     source      = "files/windows/L4-NodeHealth.ps1"
     destination = "C:/sysbox/L4-NodeHealth.ps1"
   }
-  # SQL Server 不进镜像层：介质随包送到实例，由通用脚本在这里安装。
-  # 目标目录同样要显式建：management 层只创建 C:\ProgramData\Sysbox，
-  # 不会创建 L4\SQL2019Express 这个题目专用子目录。
+  # SQL Server 已经烘焙在 windows_sql 层里，这里只确认服务在位：
+  # 每代环境不再传 249 MB 介质、也不再跑一遍安装。
   provisioner "exec" {
     program = "powershell.exe"
-    args    = ["-NoProfile", "-NonInteractive", "-Command", "New-Item -ItemType Directory -Path C:\\ProgramData\\Sysbox\\L4\\SQL2019Express -Force | Out-Null"]
+    args    = ["-NoProfile", "-NonInteractive", "-Command", "if (-not (Get-Service MSSQLSERVER -ErrorAction SilentlyContinue)) { exit 1 }; Start-Service MSSQLSERVER -ErrorAction SilentlyContinue"]
     shell   = "none"
-  }
-  provisioner "file" {
-    source      = "/var/lib/sysbox/vm-artifacts/windows-forest/SQLEXPR_x64_ENU.exe"
-    destination = "C:/ProgramData/Sysbox/L4/SQL2019Express/SQLEXPR_x64_ENU.exe"
-  }
-  provisioner "file" {
-    source      = "files/windows/install-sql-express.ps1"
-    destination = "C:/sysbox/install-sql-express.ps1"
-  }
-  provisioner "exec" {
-    program = "powershell.exe"
-    args = [
-      "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-      "-File", "C:/sysbox/install-sql-express.ps1"
-    ]
-    environment = {
-      DC_IP           = local.dc01
-      SQL_JOIN_DOMAIN = "globex.local"
-      SQL_MEDIA       = "C:/ProgramData/Sysbox/L4/SQL2019Express/SQLEXPR_x64_ENU.exe"
-    }
-    shell = "none"
   }
   provisioner "file" {
     source      = "files/windows/forest-a-sql.ps1"
@@ -551,7 +551,10 @@ resource "sysbox_node" "sql" {
 
 resource "sysbox_node" "monitor" {
   substrate = substrate.libvirt.kvm
-  image     = sysbox_image.windows_activated.id
+  # 蜜罐要经得起细看：dc01 给 svc-monitor 挂了 MSSQLSvc/monitor.globex.local:1433，
+  # 若本机 1433 无人监听，Kerberoast 之后一探就是 closed，诱饵当场露馅。
+  # 所以这一台真的跑 SQL Server（border 不需要，继续用轻层）。
+  image     = sysbox_image.windows_sql.id
   vcpus     = 1
   memory    = "3072"
 
