@@ -208,6 +208,13 @@ digest）。镜像构建上下文与验收脚手架不在 bundle 内，见 `depl
   跨林 selective auth → EA 金票 SID History）。**[writeup.md](writeup.md) 是分层基线上的实测记录**，
   与旧基线不一致的三处（RBCD 写入者、金票加密类型、DC 主机名）以那份为准。S3 的 SQL$ 委派目标
   此前写死旧 DC 主机名，已改为动态发现（sysprep 后 DC 主机名随机）。
+- ✅ **清理无残留**（2026-12-02 实测）：归档后容器 0、VM 0、netns 0、拓扑记录 0、
+  运行期 qcow2 0；只留 `sysbox/runs/<topology>/` 下 732 KB 的操作日志与 HCL 快照，
+  那是 destroy 的释放证据，不是运行资源。
+- ⚠️ **观测归档（4c）在本机实例未验证**：采集链路与赛题无关（Tetragon 按 topology 归属
+  事件，`observation.yaml` 只声明分类），但本实例缺 `sysfield-tetragon-source:local`
+  镜像且 `PROFILES` 只有 `access`，所以 `tetragon` 服务未启动、`observations` 为空。
+  部署好该镜像并启用 `observe` profile 后，四个 docker 节点的采集路径与其余 prod 题完全相同。
 - ⛔ **G2 Windows 观测未实现**：Sysmon/EVTX 导出是平台缺口，本场景不假装"已装好"。
   蓝队在这道题上只能看到 4 个 docker 节点的事件。
 

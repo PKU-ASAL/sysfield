@@ -65,4 +65,4 @@ contestant_observation: assignment
 # docker（S1 四跳）+ libvirt Windows（双森林五台）混排。
 substrate: mixed
 # dynamic-validation-revision-20261010
-state: test
+state: prod

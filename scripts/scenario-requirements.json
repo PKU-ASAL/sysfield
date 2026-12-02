@@ -1472,7 +1472,7 @@
     ],
     "files": []
   },
-  "test/L4-windows-forest": {
+  "prod/L4-windows-forest": {
     "hcl_sha256": {
       "sysbox/field.sysbox.hcl": "9858856e7da620a868340986fb28bca168e4853e2b859ba6fb112da68a8817a7"
     },
