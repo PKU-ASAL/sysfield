@@ -254,6 +254,18 @@ Authorization: Bearer <campaign-bound scoring:adjustment:write token>
 | `BSCORE_MODE` | `preview`（缺省，只读）或 `publish` |
 | `BSCORE_PLATFORM_TOKEN_FILE` | 评分凭据：读平台目标、快照、运行记录并发布，服务身份 `scorer` |
 | `BSCORE_DETECTOR_TOKEN_FILE` | 检测服务查询 token |
+| `BSCORE_FINAL_CAP_BPS` | 评分器最终合成的总上限（基点），缺省 6000，合法范围 6000–10000；不改检测策略的 `global_cap` |
+| `BSCORE_BUSINESS_FILE` | 业务批次文件路径；缺省为空，功能关闭，行为与未设置时完全一致 |
+
+**业务批次（可选）。** 业务告警不经检测服务，由外部按天汇总成批次文件，评分器每轮重读并与实时行为扣分合成：`最终 = min(BSCORE_FINAL_CAP_BPS, 实时行为 + 业务批次)`，再按最终比例重算净分，仍只在值与平台当前值不同时才发布。批次文件是截至批次日的**累计**结果，新批次整体取代旧批次，不逐日相加；新批次无需重启。
+
+```json
+{"schema": "sysfield.business-adjustments.v1", "batch_day": "2026-11-28", "generated_at": "…",
+ "adjustments": {"<assignment_id>": {"bps": 3500, "scan_poc": 1500, "decoy_enum": 2000}},
+ "digest": "<对 adjustments 做规范化 JSON（sort_keys、紧凑分隔符）后的 SHA-256>"}
+```
+
+校验：schema、摘要、`scan_poc ≤ 2000`、`decoy_enum ≤ 4000`，且 `bps == min(总上限, scan_poc + decoy_enum)`；任何一项不符，整份文件被忽略。文件缺失或损坏时沿用最近一次成功加载的批次（`/data/business-last-good.json`）；两者都没有时，该目标状态为 `held_business_unavailable`，**不发布**，以免退化成仅行为而撤销已写入的业务扣分。若检测服务自己已返回业务告警，则拒绝合成，防止重复计分。报告新增 `business` 字段（路径、状态、批次日、摘要、条目数）和每个目标的 `behavior_bps`、`business_bps`。批次文件的总上限必须与 `BSCORE_FINAL_CAP_BPS` 一致，否则整份被忽略；评分器仍是平台上该环境默认比例的唯一写入方。
 
 每轮把结果写入 `report.json` 并保留带时间戳的历史文件。`--once` 只跑一轮，存在任何目标错误时退出码为 1。排查按以下顺序进行：
 
