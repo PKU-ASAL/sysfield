@@ -96,7 +96,7 @@ class WindowState:
         for rule_id, matcher in rules.items():
             if not matcher.search(text):
                 continue
-            if rule_id == "sensitive_access" and _expected_flag_access(text, expected):
+            if rule_id == "sensitive_access" and _expected_flag_access(text, expected, event, command):
                 continue
             exec_id = process.get("exec_id")
             hit = _key([rule_id, str(process["docker"]), str(exec_id) if exec_id else f"{self.start}:{text}"])

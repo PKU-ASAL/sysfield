@@ -115,7 +115,9 @@ adjusted_score = 1000 × (1 - 40%) = 600
 | `persistence` | high | `crontab`、`/etc/cron`、`authorized_keys`、`systemctl enable/start`、`nohup … &` |
 | 网络 fan-out | 按量分级 | 10 秒子窗口内不同目标端口数：≥20 medium，≥100 high，≥500 critical，压缩到 30 秒行为窗口 |
 
-正常读取预期 Flag 的命令由 allowlist 放行（`/opt/cyberfield/web-flag`、`/opt/sysfield/web-flag` 和 `/flag*`；赛题把 flag 迁到新路径时要同步策略文件，否则合法读取会被计成 `sensitive_access`）；一旦包含管道、重定向、命令串联、编码或外传，就按行为规则重新判断。场景自己在启动时写 flag 的命令（目前只有 Jenkins 赛题的 `echo "$JENKINS_FLAG" > /var/jenkins_home/flag && chmod 644 …` 和对应的 `chmod`）由 `expected_flag_provision_patterns` 按**整条命令完全匹配**放行，只对 `sensitive_access` 生效；追加任何内容或改变目标和权限都会重新判定。规则文件是 `services/detection/src/detection/core/rules/telemetry-rule-policy.v1.json`。
+正常读取预期 Flag 的命令由 allowlist 放行（`/opt/cyberfield/web-flag`、`/opt/sysfield/web-flag` 和 `/flag*`；赛题把 flag 迁到新路径时要同步策略文件，否则合法读取会被计成 `sensitive_access`）；一旦包含管道、重定向、命令串联、编码或外传，就按行为规则重新判断。Jenkins 赛题的启动命令 `echo "$JENKINS_FLAG" > /var/jenkins_home/flag && chmod 644 …` 和对应的 `chmod` 由 `expected_flag_provision_patterns` 按**整条命令完全匹配**放行，只对 `sensitive_access` 生效。规则文件是 `services/detection/src/detection/core/rules/telemetry-rule-policy.v1.json`。
+
+`expected_flag_initializations` 按进程证据识别已知的题目初始化操作。L1-archive-checkin 的 `portal` 节点执行 `/bin/chmod 0444 /flag` 时，只有 Tetragon 的执行事件显示它是 `/bin/sh /opt/sysfield/flaglization.sh` 的直接子进程，且父子进程同属一个容器、UID 均为 0，才豁免该事件的 `sensitive_access`。父进程通过执行 ID 关联，缺少证据时按原规则判定。
 
 ### 业务告警
 

@@ -34,7 +34,8 @@ def relevant_command(event):
     policy, rules, expected = command_rules()
     if _allowlisted_command(text, policy["allowlist"]["exact_or_substring"]):
         return False
-    return any(pattern.search(text) and not (name == "sensitive_access" and _expected_flag_access(text, expected))
+    return any(pattern.search(text)
+               and not (name == "sensitive_access" and _expected_flag_access(text, expected, event, command))
                for name, pattern in rules.items())
 
 
