@@ -25,7 +25,8 @@ resource "sysbox_kernel" "fc_510" {
 
 resource "sysbox_network" "lab" {
   cidr = cidrsubnet("10.240.0.0/12", 12, var.team_index)
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(cidrsubnet("10.240.0.0/12", 12, var.team_index), 254)}/24"
 }
 
 # vulhub/struts2:2.3.30 —— S2-045 (CVE-2017-5638) RCE，入口漏洞。

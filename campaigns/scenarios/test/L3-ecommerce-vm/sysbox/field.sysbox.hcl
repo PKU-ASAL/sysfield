@@ -50,7 +50,8 @@ resource "sysbox_kernel" "fc_510" {
 
 resource "sysbox_network" "lab" {
   cidr = local.subnet
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(local.subnet, 254)}/24"
 }
 
 # ── 镜像（vulhub 漏洞环境 + library 背景）────────────────────────────────────

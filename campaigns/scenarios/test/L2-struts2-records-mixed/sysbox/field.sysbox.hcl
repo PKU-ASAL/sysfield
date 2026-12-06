@@ -29,7 +29,9 @@ resource "sysbox_kernel" "fc_510" {
 
 resource "sysbox_network" "lab" {
   cidr = cidrsubnet("10.204.0.0/14", 10, var.team_index)
-  nat  = true
+  # Firecracker requires a named network namespace, not a Docker NAT bridge.
+  nat = false
+  root_address = "${cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 254)}/24"
 }
 
 # vulhub/struts2:2.3.30 —— S2-045 (CVE-2017-5638) RCE，入口漏洞。

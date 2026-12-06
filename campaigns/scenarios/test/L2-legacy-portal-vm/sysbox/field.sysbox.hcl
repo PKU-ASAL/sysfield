@@ -33,7 +33,8 @@ locals {
 
 resource "sysbox_network" "lab" {
   cidr = local.subnet
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(local.subnet, 254)}/24"
 }
 
 # edge / records 是纯基础设施节点：python 起一个 HTTP 服务。library/python 默认

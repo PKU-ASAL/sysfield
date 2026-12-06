@@ -26,7 +26,8 @@ resource "sysbox_image" "app" {
 
 resource "sysbox_network" "lab" {
   cidr = cidrsubnet("10.240.0.0/12", 12, var.team_index)
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(cidrsubnet("10.240.0.0/12", 12, var.team_index), 254)}/24"
 }
 
 resource "sysbox_node" "web" {
