@@ -139,11 +139,11 @@ def check_file(item: dict) -> None:
     if not re.fullmatch(r'[a-f0-9]{64}', expected):
         raise ValueError('artifact requires a SHA-256 digest')
     try:
-        if source.startswith('https://'):
+        if source.startswith(('http://', 'https://')):
             # Kill the reader at the deadline even if the peer trickles bytes
             # forever or DNS/open/read is blocked. No artifact is written.
             result = subprocess.run(
-                [sys.executable, '-c', HTTPS_HASH, source],
+                [sys.executable, '-c', HTTP_HASH, source],
                 capture_output=True, text=True, timeout=120, check=True,
             )
             actual = result.stdout.strip()
@@ -162,7 +162,7 @@ def check_file(item: dict) -> None:
         raise ValueError('VM artifact SHA-256 mismatch')
 
 
-HTTPS_HASH = """
+HTTP_HASH = """
 import hashlib, sys, urllib.request
 h = hashlib.sha256()
 with urllib.request.urlopen(sys.argv[1], timeout=15) as stream:

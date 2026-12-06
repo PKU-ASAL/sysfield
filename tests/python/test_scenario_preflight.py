@@ -171,9 +171,10 @@ def test_vm_host_without_kvm_is_rejected(monkeypatch):
         preflight.check_vm()
 
 
-def test_http_artifact_checks_bytes_not_just_status(monkeypatch):
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_http_artifact_checks_bytes_not_just_status(monkeypatch, scheme):
     import subprocess
-    item = {'source': 'https://example.test/kernel', 'sha256': hashlib.sha256(b'kernel').hexdigest()}
+    item = {'source': f'{scheme}://example.test/kernel', 'sha256': hashlib.sha256(b'kernel').hexdigest()}
     def run(argv, **kwargs):
         assert argv[-1] == item['source']
         assert kwargs['timeout'] == 120
