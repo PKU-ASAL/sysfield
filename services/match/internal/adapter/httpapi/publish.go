@@ -288,11 +288,18 @@ func (s *Server) handleGetScenario(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Flags = nil
-		if c.Campaign.Disclosure != "high" {
-			out.TaskHigh = ""
+		disclosure := c.Campaign.Disclosure
+		if disclosure == "mid" && out.TaskMid == "" || disclosure == "high" && out.TaskHigh == "" {
+			disclosure = "low"
 		}
-		if c.Campaign.Disclosure == "low" {
+		if disclosure != "low" {
+			out.TaskLow = ""
+		}
+		if disclosure != "mid" {
 			out.TaskMid = ""
+		}
+		if disclosure != "high" {
+			out.TaskHigh = ""
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

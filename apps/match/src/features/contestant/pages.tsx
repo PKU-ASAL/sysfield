@@ -287,9 +287,9 @@ function Task({
   const task =
     detail.data &&
     (disclosure === "high"
-      ? detail.data.task_high
+      ? detail.data.task_high || detail.data.task_low
       : disclosure === "mid"
-        ? detail.data.task_mid
+        ? detail.data.task_mid || detail.data.task_low
         : disclosure === "low"
           ? detail.data.task_low
           : undefined);
