@@ -193,7 +193,6 @@ resource "sysbox_node" "edge" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -225,7 +224,6 @@ resource "sysbox_node" "web" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -271,7 +269,6 @@ resource "sysbox_node" "app_api" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -299,7 +296,6 @@ resource "sysbox_node" "admin" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -327,7 +323,6 @@ resource "sysbox_node" "search" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -355,7 +350,6 @@ resource "sysbox_node" "mq" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -383,7 +377,6 @@ resource "sysbox_node" "redis" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -433,7 +426,6 @@ resource "sysbox_node" "mysql" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   env = {
@@ -497,7 +489,6 @@ resource "sysbox_node" "postgres" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   env = {
@@ -559,7 +550,6 @@ resource "sysbox_node" "mongo" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -587,7 +577,6 @@ resource "sysbox_node" "jenkins" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   # 旧 Java 8u181 只认 CPU affinity（不认 CFS quota）：--cpus=1 仍会让进程
@@ -637,7 +626,6 @@ resource "sysbox_node" "grafana" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -665,7 +653,6 @@ resource "sysbox_node" "nexus" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -693,7 +680,6 @@ resource "sysbox_node" "log" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
 
@@ -722,7 +708,6 @@ resource "sysbox_node" "dns" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
 

@@ -38,7 +38,6 @@ resource "sysbox_node" "web" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {

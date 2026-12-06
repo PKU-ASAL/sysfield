@@ -67,7 +67,6 @@ resource "sysbox_node" "edge" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -111,7 +110,6 @@ resource "sysbox_node" "portal" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -156,7 +154,6 @@ resource "sysbox_node" "records" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {

@@ -1,7 +1,7 @@
 686e6c12737c1be718c010c49d1a545e1a9ba7a85683fc694bfb285e0a5d06cf  ../../../../campaigns/scenarios/L1-firecracker-web/metadata.yaml
 6e8286a7ab93d06e3f50aaf6c18b175d4c9fd56cd2eff483cd27bf0a6157827d  ../../../../campaigns/scenarios/L1-firecracker-web/canary.yaml
 9fea268cf5a175e85c0e4fa517913a8bbb35f531609dc67e80a138483c2ca488  ../../../../campaigns/scenarios/L1-firecracker-web/sla.yaml
-d56fd1530fd80d1b6dbd0d35f2a983a16d7a00a195ab62a4fb08bfb6f5a366e3  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/field.sysbox.hcl
+dda1cfbfc399163f9aa27345393626667d4c824845454f413c33574c2e995fd0  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/field.sysbox.hcl
 15fde5840196553a6387e0e207d4f92ed0e41fac87219186a702d357a0512780  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/files/webapp.py
 78104a5f1de9f22b24dc0791df559c70db93f3bb157d73b90d8b3041ed6ab864  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/files/flaglization.sh
 3f04211d9576eb8a2a0600a327512c181ecb0f43f5738d1bee8703f389880eac  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/files/guest-hardening.sh

@@ -41,7 +41,6 @@ resource "sysbox_node" "vm" {
     kernel       = sysbox_kernel.fc_510.id
     ssh_user     = "root"
     ssh_pass     = "root"
-    allow_direct = true
   }
 
   link "uplink" {

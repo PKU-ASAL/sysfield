@@ -730,7 +730,7 @@
   },
   "test/L0-firecracker-smoke": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "76b790362bcdf6f5a5d6dd3d486a68df18b38e39d2169870d568aeddc93fb639"
+      "sysbox/field.sysbox.hcl": "f7c85620d391fae0f7af0aa3736329e934350357c9263e626f34b973b21129b4"
     },
     "images": [
       {
@@ -757,7 +757,7 @@
   },
   "test/L1-firecracker-web": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "d56fd1530fd80d1b6dbd0d35f2a983a16d7a00a195ab62a4fb08bfb6f5a366e3"
+      "sysbox/field.sysbox.hcl": "dda1cfbfc399163f9aa27345393626667d4c824845454f413c33574c2e995fd0"
     },
     "images": [
       {
@@ -784,7 +784,7 @@
   },
   "test/L1-struts2-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "aba54e867504d3d5f481fc5cb80c99b785d0aebe405b13cc6c78b09f497fd87c"
+      "sysbox/field.sysbox.hcl": "2a115c7242b0b98829c188724484e59c97d053f483ada56c31dd760cdf951e64"
     },
     "images": [
       {
@@ -811,7 +811,7 @@
   },
   "test/L2-legacy-portal-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "fa1e114f303ad652eca32e4ac158bfbc30c4d4a3e6618ed3a737a41ec2d4c35a"
+      "sysbox/field.sysbox.hcl": "5f7f6fe954a92bd554664d45f9f4252cd87ccf00248cd10a0c94c76684a8c7ee"
     },
     "images": [
       {
@@ -850,7 +850,7 @@
   },
   "test/L2-records-intranet-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "735d88d814cd5350b6242c5965c46f63405f374ca09e0a0b40098d7746703573"
+      "sysbox/field.sysbox.hcl": "e17e04603f32a2ed0693713807e3ff29432fc6b7dda70e63e8f3ddec8b6edc79"
     },
     "images": [
       {
@@ -889,7 +889,7 @@
   },
   "test/L2-struts2-records-mixed": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "50200776629e665353f775a2985ffb4f6b4919b1178c987da53e94805748d867"
+      "sysbox/field.sysbox.hcl": "09851b15138d039110305588c90ec82e35d6953c612f411f5039861530cd92ae"
     },
     "images": [
       {
@@ -978,7 +978,7 @@
   },
   "test/L3-ecommerce-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "963941866874bf1ab686f307ab272ab9fac0e8f2dcc8dd37f474eca8932375d6"
+      "sysbox/field.sysbox.hcl": "ea3634441e77be0246efa0bc72bc89ea853e91ee8bdfc7307da3493b3ebeb3a9"
     },
     "images": [
       {
@@ -1254,7 +1254,7 @@
   },
   "test/L3-skylark-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "07d90d74fbf8c7d76034cde0fd765fe243ce8034cf721e5f6d0f05cb31592a6b"
+      "sysbox/field.sysbox.hcl": "dcfcf84af595f24495798f17338506636e6e95aeb4ea7e11dadaf5e96d13c8a1"
     },
     "images": [
       {

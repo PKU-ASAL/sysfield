@@ -40,7 +40,6 @@ resource "sysbox_node" "web" {
     kernel       = sysbox_kernel.fc_510.id
     # This pinned guest uses sysbox-init/vsock. Do not ship static SSH fallback
     # credentials in a participant-facing scenario revision.
-    allow_direct = true
   }
 
   link "uplink" {
