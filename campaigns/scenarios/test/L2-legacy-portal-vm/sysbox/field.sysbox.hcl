@@ -141,9 +141,8 @@ resource "sysbox_node" "portal" {
   }
 
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "mvn", "-o", "jetty:run"]
     shell      = "none"
   }
 }

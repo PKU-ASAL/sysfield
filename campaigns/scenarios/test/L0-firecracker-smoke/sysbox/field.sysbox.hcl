@@ -54,13 +54,11 @@ resource "sysbox_node" "vm" {
     shell = "none"
   }
 
-  # Use the provider's managed background-exec path. A bare `nohup ... &` runs
-  # under the foreground vsock request and may be reaped when that request ends.
+  # Guest systemd owns the service so the provisioner can return and Apply finish.
   provisioner "exec" {
-    program    = "python3"
-    args       = ["-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/opt/sysfield"]
-    shell      = "none"
-    background = true
+    program = "systemd-run"
+    args    = ["--unit=sysfield-l0-http", "--collect", "--property=Type=exec", "python3", "-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/opt/sysfield"]
+    shell   = "none"
   }
 }
 

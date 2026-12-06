@@ -238,9 +238,8 @@ resource "sysbox_node" "web" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -284,9 +283,8 @@ resource "sysbox_node" "app_api" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -313,9 +311,8 @@ resource "sysbox_node" "admin" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -342,9 +339,8 @@ resource "sysbox_node" "search" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -371,9 +367,8 @@ resource "sysbox_node" "mq" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -576,9 +571,8 @@ resource "sysbox_node" "mongo" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -611,9 +605,8 @@ resource "sysbox_node" "jenkins" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -656,9 +649,8 @@ resource "sysbox_node" "grafana" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -685,9 +677,8 @@ resource "sysbox_node" "nexus" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -715,9 +706,8 @@ resource "sysbox_node" "log" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 
@@ -745,9 +735,8 @@ resource "sysbox_node" "dns" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 

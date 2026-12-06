@@ -97,12 +97,11 @@ resource "sysbox_node" "web" {
     shell = "none"
   }
 
-  # Managed background exec survives the provisioner request's vsock lifetime.
+  # Guest systemd owns the long-lived service so Apply can finish.
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/webapp.py"]
-    shell      = "none"
-    background = true
+    program = "systemd-run"
+    args    = ["--unit=sysfield-l1-web", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/webapp.py"]
+    shell   = "none"
   }
 }
 

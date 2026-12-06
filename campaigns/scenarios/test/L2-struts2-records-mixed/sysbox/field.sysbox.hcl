@@ -89,10 +89,9 @@ resource "sysbox_node" "web" {
   }
 
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
-    shell      = "none"
+    program = "systemd-run"
+    args    = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "mvn", "-o", "jetty:run"]
+    shell   = "none"
   }
 }
 
