@@ -20,6 +20,8 @@ task_mid: |
 task_high: |
   目标是拿到 flag（64 位十六进制字符串）。
 
+  初始凭据：analyst@arena.test / Winter2026!Lab。
+
   这是一个 L3 域渗透链，可用 Linux 上的标准 Impacket 工具完成：
 
   1. 枚举并 Kerberoast：用 analyst 查询带 ServicePrincipalName 的账户，发现
