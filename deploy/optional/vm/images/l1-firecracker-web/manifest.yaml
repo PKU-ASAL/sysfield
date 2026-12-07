@@ -30,7 +30,7 @@ service:
     flaglization.sh: 78104a5f1de9f22b24dc0791df559c70db93f3bb157d73b90d8b3041ed6ab864
     guest-hardening.sh: 3f04211d9576eb8a2a0600a327512c181ecb0f43f5738d1bee8703f389880eac
     readme.txt: 28ec61b7d0be156f66056a9e66b1a5312fec1330a125da494c05965ef083d815
-    field.sysbox.hcl: 46543bdd60143299fbcd9df382d8440ceec756faa3562bac4df7812892e6e800
+    field.sysbox.hcl: dda1cfbfc399163f9aa27345393626667d4c824845454f413c33574c2e995fd0
 security:
   purpose: isolated_authorized_ctf_challenge
   challenge_path_confined_to_guest_app: true

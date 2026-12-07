@@ -33,7 +33,8 @@ locals {
 
 resource "sysbox_network" "lab" {
   cidr = local.subnet
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(local.subnet, 254)}/24"
 }
 
 # edge / records 是纯基础设施节点：python 起一个 HTTP 服务。library/python 默认
@@ -66,7 +67,6 @@ resource "sysbox_node" "edge" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -110,7 +110,6 @@ resource "sysbox_node" "portal" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -141,9 +140,8 @@ resource "sysbox_node" "portal" {
   }
 
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "mvn", "-o", "jetty:run"]
     shell      = "none"
   }
 }
@@ -156,7 +154,6 @@ resource "sysbox_node" "records" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {

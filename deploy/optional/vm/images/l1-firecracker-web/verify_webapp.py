@@ -12,7 +12,7 @@ from urllib.request import urlopen
 
 
 SOURCE = (
-    Path(__file__).resolve().parents[4]
+    Path(__file__).resolve().parents[5]
     / "campaigns/scenarios/test/L1-firecracker-web/sysbox/files/webapp.py"
 )
 TOPOLOGY = SOURCE.parents[1] / "field.sysbox.hcl"
