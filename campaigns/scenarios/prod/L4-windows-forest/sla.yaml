@@ -1,0 +1,26 @@
+# 服务可用性声明。external = 参赛者视角可达（Blackbox 探测，唯一入口是 edge）；
+# internal = 节点侧关键进程存活（Tetragon 派生）。Windows 节点当前只能用
+# external http 探针覆盖（内部进程探针对 Windows 无意义，见设计 G5），
+# Windows 进程留痕依赖 Sysmon/EVTX 导出（G2，未实现，P4）。
+sla:
+  external:
+    - service: portal
+      node: edge
+      probe:
+        type: http
+        port: 80
+        path: "/"
+  internal:
+    # 进程探针匹配命令行。这两个服务现在由 `nohup … &` 启动（而不是 symbox 的
+    # background provisioner），argv 形状不变：node 仍是 `/srv/portal/server.js`，
+    # python 仍是 `/srv/backend/backend.py`。
+    - service: portal
+      node: portal
+      process:
+        binary: "node"
+        args: "/srv/portal/server.js"
+    - service: backend
+      node: backend
+      process:
+        binary: "python3"
+        args: "backend.py"

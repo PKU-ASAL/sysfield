@@ -47,10 +47,14 @@ def preflight(instance: InstanceContext, *, services: tuple[str, ...] = ()) -> N
             raise ValueError('legacy Sysbox state needs a verified migration; run state preflight')
     if 'access' not in instance.profiles and 'access' not in services and 'sysbox-agent' not in services:
         return
-    if Path('/sys/class/net/cfwg0').exists():
+    # The data plane refuses to reuse an interface another instance owns. Checking
+    # the configured name (not a hardcoded cfwg0) is what lets a second instance
+    # on the same host pick a free one instead of failing after the stack is up.
+    tun = instance.settings.get('SYSFIELD_WG_TUN_NAME') or 'cfwg0'
+    if Path(f'/sys/class/net/{tun}').exists():
         result = run(instance, 'ps', '--status', 'running', '-q', 'access', capture_output=True)
         if not result.stdout.strip():
-            raise ValueError('cfwg0 belongs to an existing data plane; use a dedicated host')
+            raise ValueError(f'{tun} belongs to an existing data plane; use a dedicated host or set SYSFIELD_WG_TUN_NAME to a free interface name')
 
 
 def main():

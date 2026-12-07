@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -19,7 +20,30 @@ type config struct {
 	listenAddr    string // HTTP control address sysfield-match talks to
 	endpoint      string // advertised WireGuard endpoint for peers
 	wgPort        uint16 // UDP port the device binds, taken from the endpoint
+	tunName       string // TUN interface name this deployment owns
 	forwardPolicy forwardPolicy
+}
+
+// defaultTUNName is the interface every deployment used before the name became
+// configurable. A host that already runs its own cfwg0 (another instance, a VPN)
+// picks a free name with SYSFIELD_WG_TUN_NAME instead of colliding.
+const defaultTUNName = "cfwg0"
+
+// tunNamePattern is the kernel's interface-name budget: IFNAMSIZ (16) includes
+// the terminating NUL, so at most 15 characters.
+var tunNamePattern = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9_.-]{0,14}\z`)
+
+// parseTUNName validates SYSFIELD_WG_TUN_NAME. The name reaches `ip link`,
+// iptables rules and the WireGuard device, so a bad value must fail at startup
+// rather than after half the rules are installed.
+func parseTUNName(value string) (string, error) {
+	if value == "" {
+		return defaultTUNName, nil
+	}
+	if !tunNamePattern.MatchString(value) {
+		return "", fmt.Errorf("SYSFIELD_WG_TUN_NAME: %q is not a valid interface name (1-15 characters, letters, digits, '_', '.', '-')", value)
+	}
+	return value, nil
 }
 
 // forwardPolicy controls where the data plane installs its FORWARD accept rule
@@ -98,6 +122,10 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, err
 	}
+	name, err := parseTUNName(os.Getenv("SYSFIELD_WG_TUN_NAME"))
+	if err != nil {
+		return config{}, err
+	}
 
 	return config{
 		controlToken:  token,
@@ -105,6 +133,7 @@ func loadConfig() (config, error) {
 		listenAddr:    getenv("SYSFIELD_WG_LISTEN_ADDR", ":39881"),
 		endpoint:      endpoint,
 		wgPort:        uint16(port),
+		tunName:       name,
 		forwardPolicy: policy,
 	}, nil
 }

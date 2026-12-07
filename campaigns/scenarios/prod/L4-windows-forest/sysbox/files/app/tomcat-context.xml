@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  files/app/tomcat-context.xml —— conf/context.xml 覆盖（CVE-2025-24813 前置条件②）。
+  PersistentManager + FileStore：session 落盘到文件，下次加载时反序列化。
+  这是 partial PUT 写的序列化 session 文件被反序列化的触发点。
+
+  ⚠️ 目录必须与 partial PUT 的 TEMPDIR 一致：DefaultServlet.executePartialPut 把临时文件写成
+  path.replace('/','.') 落到 ServletContext.TEMPDIR（= work/Catalina/localhost/ROOT）。
+  FileStore 若显式指定 directory="sessions" 会落到 work/.../ROOT/sessions 子目录，两者错开，
+  JSESSIONID 就加载不到 —— 所以这里【不写 directory】，用默认目录与 TEMPDIR 对齐。
+-->
+<Context>
+
+  <Manager className="org.apache.catalina.session.PersistentManager"
+           maxIdleSwap="15"
+           saveOnRestart="true">
+    <Store className="org.apache.catalina.session.FileStore" />
+  </Manager>
+
+</Context>

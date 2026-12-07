@@ -44,6 +44,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	tunName = cfg.tunName
 
 	id, generated, err := loadIdentity(cfg.privateKeyHex)
 	if err != nil {

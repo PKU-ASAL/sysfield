@@ -1,0 +1,29 @@
+# 5 面旗：沿并购叙事分布，越深分值越高。name 对应 HCL provisioner 里的
+# secret://input/<name> 变量名；node 是藏旗的 sysbox_node 名；value 是动态分值初始值。
+# flag 与真实凭据「同位不同字段」：旗不冒充凭据、不推进下一段，凭据是独立值。
+canary:
+  flags:
+    - name: portal-flag
+      node: app
+      value: 100
+    - name: crm-flag
+      node: sql
+      value: 200
+    - name: dcsync-flag
+      node: dc01
+      value: 300
+    - name: federated-flag
+      node: border
+      value: 400
+    - name: crownjewel-flag
+      node: dc02
+      value: 600
+# 非 flag 的注入值：platform 只从 secret://input/<name> 取 assignment 级输入，
+# 而可注入的名字由这里声明。域管理员口令如果写进脚本文件，选手在任意 Windows
+# 节点 `type C:\sysbox\*.ps1` 就能拿到域管理员；声明成输入后值只在 apply 时
+# 物化进 provisioner 环境，不落盘。
+# value 为 0 表示不参与计分（它不是一个目标）。
+  inputs:
+    - name: l4-admin-password
+      node: dc01
+      value: 0

@@ -16,6 +16,7 @@ SELECTORS = {
     'SYSFIELD_WEB_PORT', 'SYSFIELD_WEB_HOST_ADDR', 'SYSFIELD_API_HOST_PORT', 'SYSFIELD_API_HOST_ADDR',
     'SYSBOX_HOST_HOME_DIR', 'SYSBOX_HOST_CACHE_DIR', 'SYSBOX_URL',
     'WEB_URL', 'SYSFIELD_AUTH_ORIGIN', 'SYSFIELD_NODE_ROLE', 'SYSFIELD_WORKER_REGISTRY',
+    'SYSFIELD_WG_TUN_NAME',
 }
 # A control node runs the whole stack; a worker node runs only execution-host services.
 NODE_ROLES = ('control', 'worker')

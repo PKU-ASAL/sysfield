@@ -1,0 +1,11 @@
+// portal/public/main.js.map —— sourcemap（故意不删）。还原出 main.js 的原始源码
+// 与变量名，帮助参赛者确认内部 API 路径与 internal 域名（S1 的信息泄露面）。
+{
+  "version": 3,
+  "file": "main.js",
+  "sources": ["webpack://globex-portal/src/index.js"],
+  "sourcesContent": [
+    "// globex-portal/src/index.js\n// 开发遗留：内部地址直接写死在 bundle 里。\nwindow.GLOBEX = {\n  portal: 'portal.globex.local',\n  apiBase: '/api/v1',\n  internal: {\n    svc: 'http://api.internal.globex.local:8080',\n    debug: 'http://debug.globex.local:8080/api/debug',\n    app: 'https://pivot.globex.local:8443/admin/health',\n  },\n  feature: { preview: true, import: true, webhook: true },\n};\nconsole.log('Globex portal bootstrap loaded');\n"
+  ],
+  "mappings": "AAAA;AACA;AACA;AACA;AACA;AACA;AACA;AACA;AACA;AACA;AACA;AACA"
+}

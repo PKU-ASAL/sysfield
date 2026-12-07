@@ -47,13 +47,54 @@ def archive(files: dict[str, tuple[bytes, int, int]]) -> bytes:
     return output.getvalue()
 
 
+CONFIG_ROOT = ROOT / 'deploy' / 'config' / 'sysbox'
+# Operator-owned overrides, loaded when present. They are gitignored on purpose:
+# enabling a VM provider or an exec-host artifact path is a host decision, and
+# editing the tracked template would make every upgrade a merge conflict.
+LOCAL_CONFIG_SUFFIX = '.local.yaml'
+
+
+def merge_config(base: dict, override: dict) -> dict:
+    """Recursively merge operator overrides onto a tracked template.
+
+    Mappings merge key by key; any other value — a scalar, a list, null —
+    replaces the template value outright, so an override can also clear a
+    section. Neither input is modified.
+    """
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge_config(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def load_config(name: str) -> dict:
+    """Load one Sysbox configuration, applying `<name>.local.yaml` if present.
+
+    A malformed override is an error rather than a silent fallback: this path
+    decides which providers run on the host.
+    """
+    document = yaml.safe_load((CONFIG_ROOT / name).read_text())
+    local = CONFIG_ROOT / (Path(name).stem + LOCAL_CONFIG_SUFFIX)
+    if not local.exists():
+        return document
+    if local.is_symlink():
+        raise ValueError(f'{local} must not be a symlink')
+    override = yaml.safe_load(local.read_text())
+    if not isinstance(override, dict) or not all(isinstance(key, str) for key in override):
+        raise ValueError(f'{local} must be a mapping of configuration keys')
+    return merge_config(document, override)
+
+
 def configurations(env: dict[str, str], agent_id: str) -> dict[str, bytes]:
-    api = yaml.safe_load((ROOT / 'deploy/config/sysbox/sysbox.yaml').read_text())
+    api = load_config('sysbox.yaml')
     api['api']['execution_grant']['host_public_key_files'] = {agent_id: '/etc/sysbox-api/host.pub'}
-    host = yaml.safe_load((ROOT / 'deploy/config/sysbox/host.yaml').read_text())
+    host = load_config('host.yaml')
     # The supervisor deliberately clears inherited environment before providers.
     host['state'] = {'backend': env['host_backend']}
-    worker = yaml.safe_load((ROOT / 'deploy/config/sysbox/agent.yaml').read_text())
+    worker = load_config('agent.yaml')
     return {'api/sysbox.yaml': json.dumps(api).encode(),
             'host/sysbox.yaml': json.dumps(host).encode(),
             'worker/agent.yaml': json.dumps(worker).encode()}
