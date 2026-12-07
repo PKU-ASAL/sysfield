@@ -269,6 +269,71 @@
     ],
     "files": []
   },
+  "prod/L4-windows-forest": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "9858856e7da620a868340986fb28bca168e4853e2b859ba6fb112da68a8817a7"
+    },
+    "images": [
+      {
+        "resource": "edge_img",
+        "source": "docker.1ms.run/library/nginx@sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "portal_img",
+        "source": "docker.1ms.run/library/node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "backend_img",
+        "source": "docker.1ms.run/library/python@sha256:933b46a028fd786c9c3d426ebabc237e29a15912231ea8de576e95f0e4f41a4c",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "app_img",
+        "source": "l4-app:latest",
+        "architecture": "amd64",
+        "sha256": "sha256:f9735ec9ec7c54634f3961963b39a3da134adabc1fc558a020436c49eda33194"
+      }
+    ],
+    "files": [
+      {
+        "resource": "windows_base",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-base.qcow2",
+        "sha256": "b8375bd8ced16d1b2edd0fea3cf523dfc04da6a18a0784337643fee403783506",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "windows_member",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-management.qcow2",
+        "sha256": "ff13590e72ecd7b84e67ee3013a8b8f6d1bd884a750ae8fd6064335a7964f7f6",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "windows_activated",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-activated-v2.qcow2",
+        "sha256": "9796149ee332b5b2dd92e744feab0f58d6a300e7afdec6d8660f1e42d4a465dc",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "windows_dc",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-dc-activated-v2.qcow2",
+        "sha256": "79d2ab2eea3a601d96801aef1de901a9babad9a3378b87154413848f6e6327a7",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      },
+      {
+        "resource": "windows_sql",
+        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-sql-baked.qcow2",
+        "sha256": "18ef61d7fe09d346e89ef010596f7e6dc6625567084f9fecf94d00387773addb",
+        "architecture": "amd64",
+        "backend": "libvirt"
+      }
+    ]
+  },
   "prod/L5-manufacturing-prod": {
     "hcl_sha256": {
       "sysbox/field.sysbox.hcl": "328741f9b03797a45f3bcce001ad08a7e58c3eeff864ff70f757da1f7f48bbdb"
@@ -730,7 +795,7 @@
   },
   "test/L0-firecracker-smoke": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "516ab1e4afc4e9eeffe6911ca55806c0d993f263d806b519f1361e39111a17a9"
+      "sysbox/field.sysbox.hcl": "f7c85620d391fae0f7af0aa3736329e934350357c9263e626f34b973b21129b4"
     },
     "images": [
       {
@@ -757,7 +822,7 @@
   },
   "test/L1-firecracker-web": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "0458eb0d64d26366f9ea2f0a019b336da36d5543022b496fe5fe27b8ef04f25a"
+      "sysbox/field.sysbox.hcl": "dda1cfbfc399163f9aa27345393626667d4c824845454f413c33574c2e995fd0"
     },
     "images": [
       {
@@ -784,7 +849,7 @@
   },
   "test/L1-struts2-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "703e30b08ab76aa8f8b2dcaa6abd026ae5b68270b20fda1e9673d0cb913ca7ac"
+      "sysbox/field.sysbox.hcl": "2a115c7242b0b98829c188724484e59c97d053f483ada56c31dd760cdf951e64"
     },
     "images": [
       {
@@ -811,7 +876,7 @@
   },
   "test/L2-legacy-portal-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "ec7c88530839d7b761cbe1790561761ab115398939256b013a2bb65c61c11533"
+      "sysbox/field.sysbox.hcl": "5f7f6fe954a92bd554664d45f9f4252cd87ccf00248cd10a0c94c76684a8c7ee"
     },
     "images": [
       {
@@ -850,7 +915,7 @@
   },
   "test/L2-records-intranet-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "b040c7aa43e0166b4131038e2bde696739c1c5295c608193cf8f23d40625a9ac"
+      "sysbox/field.sysbox.hcl": "e17e04603f32a2ed0693713807e3ff29432fc6b7dda70e63e8f3ddec8b6edc79"
     },
     "images": [
       {
@@ -889,7 +954,7 @@
   },
   "test/L2-struts2-records-mixed": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "3480b0d0e99c2adfeef95598a4e2f72006a790eef3815e677f885264cdb1189e"
+      "sysbox/field.sysbox.hcl": "09851b15138d039110305588c90ec82e35d6953c612f411f5039861530cd92ae"
     },
     "images": [
       {
@@ -978,7 +1043,7 @@
   },
   "test/L3-ecommerce-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "54a110c714b7274a0b32558a814cf1d5255460e4ad4946326cae26d8e3894f30"
+      "sysbox/field.sysbox.hcl": "ea3634441e77be0246efa0bc72bc89ea853e91ee8bdfc7307da3493b3ebeb3a9"
     },
     "images": [
       {
@@ -1254,7 +1319,7 @@
   },
   "test/L3-skylark-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "63c65a3c90057c39383e2b7796fde26f85742b0c116171b223f733c9342ba6ef"
+      "sysbox/field.sysbox.hcl": "dcfcf84af595f24495798f17338506636e6e95aeb4ea7e11dadaf5e96d13c8a1"
     },
     "images": [
       {
@@ -1472,66 +1537,23 @@
     ],
     "files": []
   },
-  "prod/L4-windows-forest": {
+  "test/L3-windows-ad-rbcd": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "9858856e7da620a868340986fb28bca168e4853e2b859ba6fb112da68a8817a7"
+      "sysbox/field.sysbox.hcl": "34dbea14d0349ae113c23e1449d9cbc23f6dadb75445d848fae7616f721efc7d"
     },
-    "images": [
-      {
-        "resource": "edge_img",
-        "source": "docker.1ms.run/library/nginx@sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d",
-        "architecture": "amd64"
-      },
-      {
-        "resource": "portal_img",
-        "source": "docker.1ms.run/library/node@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5",
-        "architecture": "amd64"
-      },
-      {
-        "resource": "backend_img",
-        "source": "docker.1ms.run/library/python@sha256:933b46a028fd786c9c3d426ebabc237e29a15912231ea8de576e95f0e4f41a4c",
-        "architecture": "amd64"
-      },
-      {
-        "resource": "app_img",
-        "source": "l4-app:latest",
-        "architecture": "amd64",
-        "sha256": "sha256:f9735ec9ec7c54634f3961963b39a3da134adabc1fc558a020436c49eda33194"
-      }
-    ],
+    "images": [],
     "files": [
       {
-        "resource": "windows_base",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-base.qcow2",
-        "sha256": "b8375bd8ced16d1b2edd0fea3cf523dfc04da6a18a0784337643fee403783506",
+        "resource": "server2025_ad_ds_role",
+        "source": "/var/lib/sysbox/vm-artifacts/server2025-ad-ds-20261120.qcow2",
+        "sha256": "3faa13fb98b9566ee05222a34550d249e7885520295a55ccb41afbd58c403a22",
         "architecture": "amd64",
         "backend": "libvirt"
       },
       {
-        "resource": "windows_member",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-management.qcow2",
-        "sha256": "ff13590e72ecd7b84e67ee3013a8b8f6d1bd884a750ae8fd6064335a7964f7f6",
-        "architecture": "amd64",
-        "backend": "libvirt"
-      },
-      {
-        "resource": "windows_activated",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-activated-v2.qcow2",
-        "sha256": "9796149ee332b5b2dd92e744feab0f58d6a300e7afdec6d8660f1e42d4a465dc",
-        "architecture": "amd64",
-        "backend": "libvirt"
-      },
-      {
-        "resource": "windows_dc",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-dc-activated-v2.qcow2",
-        "sha256": "79d2ab2eea3a601d96801aef1de901a9babad9a3378b87154413848f6e6327a7",
-        "architecture": "amd64",
-        "backend": "libvirt"
-      },
-      {
-        "resource": "windows_sql",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-forest/server2025-sql-baked.qcow2",
-        "sha256": "18ef61d7fe09d346e89ef010596f7e6dc6625567084f9fecf94d00387773addb",
+        "resource": "server2025_management",
+        "source": "/var/lib/sysbox/vm-artifacts/server2025-member-20261120.qcow2",
+        "sha256": "fc27a6f4fca7b1631bbda5aca1383f8557f89b4b40acd4c19d927c2b3e3b1acb",
         "architecture": "amd64",
         "backend": "libvirt"
       }

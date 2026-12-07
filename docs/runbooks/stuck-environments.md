@@ -49,6 +49,25 @@ description: 环境创建、重置或释放卡住时：时间预算、诊断到�
 
 `error_class` 是唯一的行为依据：`retryable` 可同身份重试、`terminal` 本次结束、`unknown` 只能观察/恢复、`needs_operator` 自动重放会猜测状态。`error_code` 只用于诊断展示。
 
+### worker 健康但旧代永远释放不了的重置
+
+症状：队伍说“重置后一直卡在收敛中，图里显示正在关闭”。运行视图里旧一代的诊断是 `needs_recovery`，最近的错误是 `state_conflict`（或其他 `needs_operator` 类错误），重试次数很多、持续很久；**所在 worker 是健康的、其他环境正常**，所以上一节的“worker 不可达”条件不成立。
+
+典型成因：旧代的 Apply 从未收敛（例如反复 `convergence_deadline_exceeded`），Sysbox 没有为它提交过任何持久状态，于是无法为它出具清理回执，控制面却一直把它当作需要销毁的旧环境重试。见[事故记录](../project/incidents/2026-11-26-unadmitted-topology-blocks-suspend.md)。
+
+处置：
+
+1. **先确认旧环境到底有没有东西**，用**完整拓扑名**（运行视图里每一代都给出）统计该 worker 上带 `sysbox.topology` 标签的容器。不要按拓扑名后缀 grep：后缀只是场景修订的哈希，同一场比赛所有队伍的同一修订共享它，会把别的队伍算进来。也不要把同一队伍**另一个 Assignment** 的拓扑当成这一代的残留：一支队伍在同一场比赛里可以有多个 Assignment。
+2. 确认该代的释放确实连续返回 `needs_operator`（运行视图的 `retries`、`error_class`、`error_code`）。接口会自己再判一次：最近至少 3 次已结束的释放尝试都是 `needs_operator` 且没有成功才放行；只是 `unknown`（例如 `lease_expired`）或仍在正常重试的，一律拒绝（409 `residue_worker_answering`），要等它自己收敛。
+3. 管理员确认残留，带上原因，写明你看到了什么：`POST /v1/assignments/{assignment_id}/generations/{generation}/residue`，请求体 `{"reason": "旧代从未建成（apply 多次收敛超时），worker 上无该拓扑的容器，解封队伍"}`。
+4. 确认之后重置继续，新一代放到别的 worker，旧代保留为已确认残留。
+
+**要知道的：**
+
+- **这不是释放，worker 也没有被绕过。** 接口放行的依据是“运行时已经拒绝猜测”，不是“worker 不应答”。旧代的释放操作仍在日志里并继续重试，子网、接入 peer、隔离仍被持有，只有 worker 自己给出释放证据才会标为已解决。
+- **旧代可能真有东西。** `needs_operator` 也可能来自 `managed resources remain after destroy`、`unfinished action` 这类**确实有残留**的情形。第 1 步统计到容器时，确认残留只会让队伍不再被挡住，旧容器会继续占用资源，要另行在原 worker 上处置（见下面的人工收尾步骤）；不要因为队伍解封了就忘了它。
+- 证据 `residue.probe` 同时记录“worker 仍在应答”和释放卡住的原因，事后能看出当时确认的是什么。
+
 ### worker 不可达时的重置
 
 症状：环境重置停在 `running`，运行视图里旧一代的诊断是 `awaiting_cleanup` 或 `retrying_cleanup`，所在 worker 已经宕机、断网或被撤走；旧代的暂停永远得不到证明，接入 peer 无法在它的网关上注销，重置提交新一代需要的三项条件永远凑不齐。

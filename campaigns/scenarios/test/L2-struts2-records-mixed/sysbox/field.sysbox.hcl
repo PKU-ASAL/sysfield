@@ -29,7 +29,9 @@ resource "sysbox_kernel" "fc_510" {
 
 resource "sysbox_network" "lab" {
   cidr = cidrsubnet("10.204.0.0/14", 10, var.team_index)
-  nat  = true
+  # Firecracker requires a named network namespace, not a Docker NAT bridge.
+  nat = false
+  root_address = "${cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 254)}/24"
 }
 
 # vulhub/struts2:2.3.30 —— S2-045 (CVE-2017-5638) RCE，入口漏洞。
@@ -61,7 +63,6 @@ resource "sysbox_node" "web" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -89,10 +90,9 @@ resource "sysbox_node" "web" {
   }
 
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
-    shell      = "none"
+    program = "systemd-run"
+    args    = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "mvn", "-o", "jetty:run"]
+    shell   = "none"
   }
 }
 

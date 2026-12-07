@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
@@ -35,6 +36,15 @@ type Loop struct {
 	applyExecutor   *ApplyOperationExecutor
 	placer          Placer
 	runtimeInputs   RuntimeInputsProvider
+
+	// failureSeen tracks when an assignment's topology first reported a failed
+	// phase. A rebuild destroys live resources, so a single transient health
+	// scan (a guest agent reconnecting, a momentary drift) must not trigger one;
+	// the loop waits failureGrace before acting.
+	failureMu    sync.Mutex
+	failureSeen  map[string]time.Time
+	lastPhase    map[string]campaign.Phase
+	failureGrace time.Duration
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
@@ -45,7 +55,23 @@ type Loop struct {
 // reproduce it from (masterKey, assignmentID) before it can fill the runtime's
 // sensitive inputs.
 func NewLoop(store AssignmentStore, observer TopologyObserver, clock Clock, masterKey []byte) *Loop {
-	return &Loop{store: store, observer: observer, clock: clock, masterKey: masterKey}
+	return &Loop{store: store, observer: observer, clock: clock, masterKey: masterKey,
+		failureSeen: map[string]time.Time{}, lastPhase: map[string]campaign.Phase{},
+		failureGrace: DefaultFailureGrace}
+}
+
+// DefaultFailureGrace is how long a failed topology observation must persist
+// before the loop rebuilds the generation. Health observations can be
+// transiently false while a Windows guest agent reconnects; a rebuild tears the
+// environment down, so it waits for the failure to be real.
+const DefaultFailureGrace = 90 * time.Second
+
+// WithFailureGrace overrides the transient-failure grace window.
+func (l *Loop) WithFailureGrace(d time.Duration) *Loop {
+	if d > 0 {
+		l.failureGrace = d
+	}
+	return l
 }
 
 func (l *Loop) WithAccessReleaser(releaser AccessReleaser) *Loop {
@@ -145,6 +171,62 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 	return report, errors.Join(errs...)
 }
 
+
+// holdTransientFailure reports whether a failed topology observation should be
+// held for the grace window instead of being acted on immediately.
+//
+// A rebuild destroys a live generation, so a topology that was healthy and then
+// reports failed for a single scan (a Windows guest agent reconnecting, a
+// momentary drift) must be re-observed before the loop tears it down. A
+// topology that has never been observed before is treated as already failed:
+// there is no healthy baseline to protect, and callers that resume a failed
+// generation still need to rebuild it.
+func (l *Loop) holdTransientFailure(id string, observed *campaign.TopologyStatus) bool {
+	failed := observed != nil &&
+		(observed.Phase == campaign.PhaseFailed || observed.Phase == campaign.PhaseDestroyed)
+	grace := l.failureGrace
+	if grace <= 0 {
+		grace = DefaultFailureGrace
+	}
+
+	l.failureMu.Lock()
+	defer l.failureMu.Unlock()
+	if l.failureSeen == nil {
+		l.failureSeen = map[string]time.Time{}
+	}
+	if l.lastPhase == nil {
+		l.lastPhase = map[string]campaign.Phase{}
+	}
+	prev, known := l.lastPhase[id]
+	if observed != nil {
+		l.lastPhase[id] = observed.Phase
+	}
+	if !failed {
+		delete(l.failureSeen, id)
+		return false
+	}
+	now := l.clock.Now()
+	if !known || (prev != campaign.PhaseFailed && prev != campaign.PhaseDestroyed) {
+		if !known {
+			delete(l.failureSeen, id)
+			return false
+		}
+		l.failureSeen[id] = now
+		log.Printf("reconcile assignment=%s holding failed observation for %s", id, grace)
+		return true
+	}
+	first, seen := l.failureSeen[id]
+	if !seen {
+		l.failureSeen[id] = now
+		return true
+	}
+	if now.Sub(first) < grace {
+		return true
+	}
+	delete(l.failureSeen, id)
+	return false
+}
+
 func (l *Loop) reread(ctx context.Context, id string) (AssignmentRecord, bool, error) {
 	return l.store.LoadCandidate(ctx, id)
 }
@@ -190,6 +272,10 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	observed, err := l.observer.Observe(ctx, name)
 	if err != nil {
 		return name, fmt.Errorf("observe: %w", err)
+	}
+
+	if l.holdTransientFailure(record.Assignment.ID, observed) {
+		return name, nil
 	}
 
 	action := campaign.Decide(campaign.DecisionInput{

@@ -30,7 +30,7 @@ var (
 	ErrResidueNotNeeded      = &Rejection{"residue_not_needed", "该代环境没有未证明释放的残留，无需确认", ErrConflict}
 	ErrResidueWrongWorker    = &Rejection{"residue_wrong_worker", "该代环境不在所指的 worker 上", ErrConflict}
 	ErrResidueNoWaitingReset = &Rejection{"residue_no_waiting_reset", "没有正在等待该代清理的重置，无法确认残留", ErrConflict}
-	ErrWorkerAnswering       = &Rejection{"residue_worker_answering", "该 worker 仍在应答，请等待正常清理；只有不可达或已停用的 worker 才能确认残留", ErrConflict}
+	ErrWorkerAnswering       = &Rejection{"residue_worker_answering", "该 worker 仍在应答且释放仍在正常重试，请等待清理；只有 worker 不可达、已停用，或释放连续返回“需要人工”时才能确认残留", ErrConflict}
 	ErrNotAbandonable        = &Rejection{"reset_not_abandonable", "只有正在清理旧代的重置可以放弃等待", ErrConflict}
 	ErrReasonRequired        = &Rejection{"reset_reason_required", "请填写重置原因", ErrInvalidRequest}
 	ErrReasonTooLong         = &Rejection{"reset_reason_too_long", "重置原因过长", ErrInvalidRequest}

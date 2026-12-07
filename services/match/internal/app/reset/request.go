@@ -112,6 +112,9 @@ func (u *UseCase) WithWorkers(names func(context.Context) []string) *UseCase {
 type ResidueStore interface {
 	ResidueTarget(ctx context.Context, assignmentID string, generation int, p identity.Principal) (worker string, err error)
 	AcknowledgeResidue(ctx context.Context, assignmentID string, generation int, p identity.Principal, reason string, evidence ResidueEvidence) error
+	// ReleaseStuck says whether the release of the generation has stopped being something retrying can fix (the
+	// runtime answered needs_operator again and again, see reconcile.ReleaseNeedsOperator), and why. It only reads.
+	ReleaseStuck(ctx context.Context, assignmentID string, generation int) (summary string, stuck bool, err error)
 }
 
 // WithResidue supplies the store and a way to observe a worker: what was seen, and whether it is answering as a
@@ -122,9 +125,11 @@ func (u *UseCase) WithResidue(store ResidueStore, status func(context.Context, s
 }
 
 // AcknowledgeResidue lets an administrator say that generation g of the assignment may still exist on a worker that
-// cannot be reached, so the reset waiting on it can move on to a new generation. The worker is observed first and
-// the acknowledgement is refused if it is answering: a healthy worker must be cleaned up normally. The observation
-// is stored as the evidence. Nothing is marked released.
+// cannot be cleaned up, so the reset waiting on it can move on to a new generation. The worker is observed first.
+// A worker that is answering is cleaned up normally and the acknowledgement is refused, with one exception: a
+// release the runtime has answered needs_operator to again and again (see reconcile.ReleaseNeedsOperator) will not
+// get better by waiting, and the team behind it must not stay blocked. The observation, and for that exception the
+// reason the release is stuck, are stored as the evidence. Nothing is marked released.
 func (u *UseCase) AcknowledgeResidue(ctx context.Context, p identity.Principal, assignmentID string, generation int, reason string) error {
 	if u.residue == nil || u.workerStatus == nil {
 		return ErrUnavailable
@@ -135,7 +140,15 @@ func (u *UseCase) AcknowledgeResidue(ctx context.Context, p identity.Principal, 
 	}
 	observation, answering := u.workerStatus(ctx, worker)
 	if answering {
-		return ErrWorkerAnswering
+		summary, stuck, err := u.residue.ReleaseStuck(ctx, assignmentID, generation)
+		if err != nil {
+			return err
+		}
+		if !stuck {
+			return ErrWorkerAnswering
+		}
+		// Both facts matter to whoever reads this later: the worker was healthy, and the release still could not finish.
+		observation += "; " + summary
 	}
 	return u.residue.AcknowledgeResidue(ctx, assignmentID, generation, p, reason, ResidueEvidence{Worker: worker, Probe: observation})
 }

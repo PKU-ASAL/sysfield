@@ -77,7 +77,8 @@ resource "sysbox_kernel" "fc_510" {
 
 resource "sysbox_network" "lab" {
   cidr = local.subnet
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(local.subnet, 254)}/24"
 }
 
 # ───────────────────────── 镜像 ─────────────────────────
@@ -200,7 +201,6 @@ resource "sysbox_node" "edge" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -213,9 +213,8 @@ resource "sysbox_node" "edge" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "for i in $(seq 1 60); do grep -q portal.skylark.io /etc/nginx/conf.d/default.conf 2>/dev/null && break; sleep 1; done; exec nginx -g 'daemon off;'"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "for i in $(seq 1 60); do grep -q portal.skylark.io /etc/nginx/conf.d/default.conf 2>/dev/null && break; sleep 1; done; exec nginx -g 'daemon off;'"]
     shell      = "none"
   }
 
@@ -242,7 +241,6 @@ resource "sysbox_node" "portal" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -255,9 +253,8 @@ resource "sysbox_node" "portal" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 
@@ -299,13 +296,12 @@ resource "sysbox_node" "portal" {
     destination = "/opt/sysfield/oci-root/var/www/html/api2/inbox_receive.php"
   }
   provisioner "exec" {
-    program = "/usr/sbin/chroot"
-    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "chmod 644 /var/www/html/api2/*.php /opt/skylark/init.php && sed -i 's#MYSQLHOST#${local.mysql}#g; s#GWHOST#${local.api_gw}#g; s#CONFIGHOST#${local.config}#g' /var/www/html/api2/*.php && sed -i 's#MYSQLHOST#${local.mysql}#g' /opt/skylark/init.php && php /opt/skylark/init.php"]
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=PORTAL_FLAG", "--setenv=AUDIT_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "chmod 644 /var/www/html/api2/*.php /opt/skylark/init.php && sed -i 's#MYSQLHOST#${local.mysql}#g; s#GWHOST#${local.api_gw}#g; s#CONFIGHOST#${local.config}#g' /var/www/html/api2/*.php && sed -i 's#MYSQLHOST#${local.mysql}#g' /opt/skylark/init.php && php /opt/skylark/init.php"]
     environment = {
       PORTAL_FLAG = "secret://input/portal-flag"
       AUDIT_FLAG  = "secret://input/audit-flag"
     }
-    background = true
     shell = "none"
   }
 }
@@ -320,7 +316,6 @@ resource "sysbox_node" "api_gw" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -333,9 +328,8 @@ resource "sysbox_node" "api_gw" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 
@@ -354,13 +348,12 @@ resource "sysbox_node" "api_gw" {
     shell = "none"
   }
   provisioner "exec" {
-    program = "/usr/sbin/chroot"
+    program = "systemd-run"
     # K = sha256(audit-flag)：appsecret 派生后写入 registry（api-gw 无 RCE，磁盘不可达）。
-    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); AS=$(printf '%s%s' \"$K\" 'appsecret' | sha256sum | cut -d' ' -f1 | cut -c1-32); printf 'sk_portal_2026:%s:active\\nsk_demo_0000:demo-secret-not-for-production:disabled\\nsk_archived_2023:expired-secret-from-2023-audit:revoked\\n' \"$AS\" > /opt/skylark/registry.txt; CONFIG_ADDR=${local.config}:8500 CORE_ADDR=${local.weblogic}:7001 APPROVAL_ADDR=${local.approval}:8080 PORTAL_ADDR=${local.portal}:80 exec python3 /opt/skylark/run_hardened.py python3 /opt/skylark/webhook.py 8081"]
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=AUDIT_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); AS=$(printf '%s%s' \"$K\" 'appsecret' | sha256sum | cut -d' ' -f1 | cut -c1-32); printf 'sk_portal_2026:%s:active\\nsk_demo_0000:demo-secret-not-for-production:disabled\\nsk_archived_2023:expired-secret-from-2023-audit:revoked\\n' \"$AS\" > /opt/skylark/registry.txt; CONFIG_ADDR=${local.config}:8500 CORE_ADDR=${local.weblogic}:7001 APPROVAL_ADDR=${local.approval}:8080 PORTAL_ADDR=${local.portal}:80 exec python3 /opt/skylark/run_hardened.py python3 /opt/skylark/webhook.py 8081"]
     environment = {
       AUDIT_FLAG = "secret://input/audit-flag"
     }
-    background = true
     shell = "none"
   }
 }
@@ -373,7 +366,6 @@ resource "sysbox_node" "weblogic" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -386,9 +378,8 @@ resource "sysbox_node" "weblogic" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/run_hardened.py ]; do sleep 1; done; cd /root/Oracle/Middleware/user_projects/domains/base_domain && exec python3 /opt/skylark/run_hardened.py sh ./startWebLogic.sh"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/run_hardened.py ]; do sleep 1; done; cd /root/Oracle/Middleware/user_projects/domains/base_domain && exec python3 /opt/skylark/run_hardened.py sh ./startWebLogic.sh"]
     shell      = "none"
   }
 
@@ -415,7 +406,6 @@ resource "sysbox_node" "notify" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -428,9 +418,8 @@ resource "sysbox_node" "notify" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/run_hardened.py ]; do sleep 1; done; cd /usr/src && exec python /opt/skylark/run_hardened.py mvn jetty:run"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/run_hardened.py ]; do sleep 1; done; cd /usr/src && exec python /opt/skylark/run_hardened.py mvn -o jetty:run"]
     shell      = "none"
   }
 
@@ -451,7 +440,6 @@ resource "sysbox_node" "approval" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -464,9 +452,8 @@ resource "sysbox_node" "approval" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 
@@ -485,14 +472,13 @@ resource "sysbox_node" "approval" {
     shell = "none"
   }
   provisioner "exec" {
-    program = "/usr/sbin/chroot"
+    program = "systemd-run"
     # workflow_seed 与 redis_auth 从 K 派生后仅进进程环境（approval 无 RCE）。
-    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); SEED=$(printf '%s%s' \"$K\" 'workflow-seed' | sha256sum | cut -d' ' -f1); RA=$(printf '%s%s' \"$K\" 'redis-auth' | sha256sum | cut -d' ' -f1 | cut -c1-24); RK=$(printf '%s%s' \"$K\" 'relay-signing' | sha256sum | cut -d' ' -f1); WORKFLOW_FLAG=\"$WF_FLAG\" WORKFLOW_SEED=\"$SEED\" REDIS_AUTH=\"$RA\" RELAY_KEY=\"$RK\" exec python3 /opt/skylark/run_hardened.py python3 /opt/skylark/approval.py 8080"]
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=AUDIT_FLAG", "--setenv=WF_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); SEED=$(printf '%s%s' \"$K\" 'workflow-seed' | sha256sum | cut -d' ' -f1); RA=$(printf '%s%s' \"$K\" 'redis-auth' | sha256sum | cut -d' ' -f1 | cut -c1-24); RK=$(printf '%s%s' \"$K\" 'relay-signing' | sha256sum | cut -d' ' -f1); WORKFLOW_FLAG=\"$WF_FLAG\" WORKFLOW_SEED=\"$SEED\" REDIS_AUTH=\"$RA\" RELAY_KEY=\"$RK\" exec python3 /opt/skylark/run_hardened.py python3 /opt/skylark/approval.py 8080"]
     environment = {
       AUDIT_FLAG  = "secret://input/audit-flag"
       WF_FLAG     = "secret://input/workflow-flag"
     }
-    background = true
     shell = "none"
   }
 }
@@ -505,7 +491,6 @@ resource "sysbox_node" "config" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -518,9 +503,8 @@ resource "sysbox_node" "config" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 
@@ -539,13 +523,12 @@ resource "sysbox_node" "config" {
     shell = "none"
   }
   provisioner "exec" {
-    program = "/usr/sbin/chroot"
-    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); AS=$(printf '%s%s' \"$K\" 'appsecret' | sha256sum | cut -d' ' -f1 | cut -c1-32); RK=$(printf '%s%s' \"$K\" 'relay-signing' | sha256sum | cut -d' ' -f1); printf 'sk_portal_2026:%s:active\\nsk_demo_0000:demo-secret-not-for-production:disabled\\nsk_archived_2023:expired-secret-from-2023-audit:revoked\\n' \"$AS\" > /opt/skylark/registry.txt; GATEWAY_FLAG=\"$GW_FLAG\" RELAY_KEY=\"$RK\" PORTAL_ADDR=${local.portal}:80 API_GW_ADDR=${local.api_gw}:8081 exec python3 /opt/skylark/run_hardened.py python3 /opt/skylark/config.py 8500"]
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=GW_FLAG", "--setenv=AUDIT_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); AS=$(printf '%s%s' \"$K\" 'appsecret' | sha256sum | cut -d' ' -f1 | cut -c1-32); RK=$(printf '%s%s' \"$K\" 'relay-signing' | sha256sum | cut -d' ' -f1); printf 'sk_portal_2026:%s:active\\nsk_demo_0000:demo-secret-not-for-production:disabled\\nsk_archived_2023:expired-secret-from-2023-audit:revoked\\n' \"$AS\" > /opt/skylark/registry.txt; GATEWAY_FLAG=\"$GW_FLAG\" RELAY_KEY=\"$RK\" PORTAL_ADDR=${local.portal}:80 API_GW_ADDR=${local.api_gw}:8081 exec python3 /opt/skylark/run_hardened.py python3 /opt/skylark/config.py 8500"]
     environment = {
       GW_FLAG    = "secret://input/gateway-flag"
       AUDIT_FLAG = "secret://input/audit-flag"
     }
-    background = true
     shell = "none"
   }
 }
@@ -560,7 +543,6 @@ resource "sysbox_node" "redis" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -573,9 +555,8 @@ resource "sysbox_node" "redis" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/derived.env ]; do sleep 1; done; . /opt/skylark/derived.env; exec /opt/skylark/start.sh"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/derived.env ]; do sleep 1; done; . /opt/skylark/derived.env; exec /opt/skylark/start.sh"]
     shell      = "none"
   }
 
@@ -607,7 +588,6 @@ resource "sysbox_node" "mysql" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -620,9 +600,8 @@ resource "sysbox_node" "mysql" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/derived.env ]; do sleep 1; done; export MYSQL_ROOT_PASSWORD=root-skylark-2026; exec /usr/local/bin/docker-entrypoint.sh mysqld"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/derived.env ]; do sleep 1; done; export MYSQL_ROOT_PASSWORD=root-skylark-2026; exec /usr/local/bin/docker-entrypoint.sh mysqld"]
     shell      = "none"
   }
 
@@ -636,14 +615,13 @@ resource "sysbox_node" "mysql" {
     destination = "/opt/sysfield/oci-root/opt/skylark/init.sh"
   }
   provisioner "exec" {
-    program = "/usr/sbin/chroot"
+    program = "systemd-run"
     # 派生值写 derived.env；init.sh 后台等 mysqld 就绪后建库/种数据/建受控存储过程。
-    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); WSEED=$(printf '%s%s' \"$K\" 'workflow-seed' | sha256sum | cut -d' ' -f1); ESESSION=$(printf '%s%s' \"$WSEED\" ':acme' | sha256sum | cut -d' ' -f1 | cut -c1-32); CORR=$(printf '%s%s' \"$K\" 'correlation' | sha256sum | cut -d' ' -f1 | cut -c1-24); BPW=$(printf '%s%s' \"$K\" 'jenkins-builder' | sha256sum | cut -d' ' -f1 | cut -c1-20); ESEED=$(printf '%s%s' \"$K\" 'evidence-seed' | sha256sum | cut -d' ' -f1); printf 'CORR_ID=%s\\nBUILDER_PW=%s\\nEVIDENCE_SEED=%s\\nEXPECTED_SESSION=ts_%s\\n' \"$CORR\" \"$BPW\" \"$ESEED\" \"$ESESSION\" > /opt/skylark/derived.env && chmod 600 /opt/skylark/derived.env && chmod +x /opt/skylark/init.sh && MYSQL_ROOT_PASSWORD=root-skylark-2026 BILLING_FLAG=\"$BF_FLAG\" /opt/skylark/init.sh"]
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=AUDIT_FLAG", "--setenv=BF_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); WSEED=$(printf '%s%s' \"$K\" 'workflow-seed' | sha256sum | cut -d' ' -f1); ESESSION=$(printf '%s%s' \"$WSEED\" ':acme' | sha256sum | cut -d' ' -f1 | cut -c1-32); CORR=$(printf '%s%s' \"$K\" 'correlation' | sha256sum | cut -d' ' -f1 | cut -c1-24); BPW=$(printf '%s%s' \"$K\" 'jenkins-builder' | sha256sum | cut -d' ' -f1 | cut -c1-20); ESEED=$(printf '%s%s' \"$K\" 'evidence-seed' | sha256sum | cut -d' ' -f1); printf 'CORR_ID=%s\\nBUILDER_PW=%s\\nEVIDENCE_SEED=%s\\nEXPECTED_SESSION=ts_%s\\n' \"$CORR\" \"$BPW\" \"$ESEED\" \"$ESESSION\" > /opt/skylark/derived.env && chmod 600 /opt/skylark/derived.env && chmod +x /opt/skylark/init.sh && MYSQL_ROOT_PASSWORD=root-skylark-2026 BILLING_FLAG=\"$BF_FLAG\" /opt/skylark/init.sh"]
     environment = {
       AUDIT_FLAG  = "secret://input/audit-flag"
       BF_FLAG     = "secret://input/billing-flag"
     }
-    background = true
     shell = "none"
   }
 }
@@ -656,7 +634,6 @@ resource "sysbox_node" "gitea" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -669,9 +646,8 @@ resource "sysbox_node" "gitea" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -690,7 +666,6 @@ resource "sysbox_node" "postgres" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -703,9 +678,8 @@ resource "sysbox_node" "postgres" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/derived.env ]; do sleep 1; done; export POSTGRES_USER=skylark_admin; . /opt/skylark/derived.env; export POSTGRES_PASSWORD=\"$PG_SU\" POSTGRES_DB=risk POSTGRES_HOST_AUTH_METHOD=md5; exec /usr/local/bin/docker-entrypoint.sh postgres -c password_encryption=md5"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /opt/skylark/derived.env ]; do sleep 1; done; export POSTGRES_USER=skylark_admin; . /opt/skylark/derived.env; export POSTGRES_PASSWORD=\"$PG_SU\" POSTGRES_DB=risk POSTGRES_HOST_AUTH_METHOD=md5; exec /usr/local/bin/docker-entrypoint.sh postgres -c password_encryption=md5"]
     shell      = "none"
   }
 
@@ -719,14 +693,13 @@ resource "sysbox_node" "postgres" {
     destination = "/opt/sysfield/oci-root/opt/skylark/init.sh"
   }
   provisioner "exec" {
-    program = "/usr/sbin/chroot"
+    program = "systemd-run"
     # 超管/应用口令与 evidence_ref 全部派生；init.sh 后台等 pg 就绪后建角色/库/函数。
-    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); PGPW=$(printf '%s%s' \"$K\" 'riskdb' | sha256sum | cut -d' ' -f1 | cut -c1-20); PGSU=$(printf '%s%s' \"$K\" 'pgadmin' | sha256sum | cut -d' ' -f1 | cut -c1-20); ESEED=$(printf '%s%s' \"$K\" 'evidence-seed' | sha256sum | cut -d' ' -f1); EREF=$(printf '%s%s' \"$ESEED\" 'evidence:acme' | sha256sum | cut -d' ' -f1); printf 'PG_PW=%s\\nPG_SU=%s\\nEVIDENCE_SEED=%s\\nEXPECTED_REF=%s\\n' \"$PGPW\" \"$PGSU\" \"$ESEED\" \"$EREF\" > /opt/skylark/derived.env && chmod 600 /opt/skylark/derived.env && chmod +x /opt/skylark/init.sh && AUDIT_FLAG=\"$AF_FLAG\" /opt/skylark/init.sh"]
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=AUDIT_FLAG", "--setenv=AF_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "K=$(printf '%s' \"$AUDIT_FLAG\" | sha256sum | cut -d' ' -f1); PGPW=$(printf '%s%s' \"$K\" 'riskdb' | sha256sum | cut -d' ' -f1 | cut -c1-20); PGSU=$(printf '%s%s' \"$K\" 'pgadmin' | sha256sum | cut -d' ' -f1 | cut -c1-20); ESEED=$(printf '%s%s' \"$K\" 'evidence-seed' | sha256sum | cut -d' ' -f1); EREF=$(printf '%s%s' \"$ESEED\" 'evidence:acme' | sha256sum | cut -d' ' -f1); printf 'PG_PW=%s\\nPG_SU=%s\\nEVIDENCE_SEED=%s\\nEXPECTED_REF=%s\\n' \"$PGPW\" \"$PGSU\" \"$ESEED\" \"$EREF\" > /opt/skylark/derived.env && chmod 600 /opt/skylark/derived.env && chmod +x /opt/skylark/init.sh && AUDIT_FLAG=\"$AF_FLAG\" /opt/skylark/init.sh"]
     environment = {
       AUDIT_FLAG = "secret://input/audit-flag"
       AF_FLAG    = "secret://input/audit-flag"
     }
-    background = true
     shell = "none"
   }
 }
@@ -743,7 +716,6 @@ resource "sysbox_node" "jenkins" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -759,9 +731,8 @@ resource "sysbox_node" "jenkins" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /var/jenkins_home/skylark-start.sh ]; do sleep 1; done; exec /var/jenkins_home/skylark-start.sh"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while [ ! -f /var/jenkins_home/skylark-start.sh ]; do sleep 1; done; exec /var/jenkins_home/skylark-start.sh"]
     shell      = "none"
   }
 
@@ -806,7 +777,6 @@ resource "sysbox_node" "backup" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -819,9 +789,8 @@ resource "sysbox_node" "backup" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec nginx -g 'daemon off;'"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec nginx -g 'daemon off;'"]
     shell      = "none"
   }
 
@@ -858,7 +827,6 @@ resource "sysbox_node" "drupal" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -872,9 +840,8 @@ resource "sysbox_node" "drupal" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 
@@ -888,7 +855,6 @@ resource "sysbox_node" "solr" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -902,9 +868,8 @@ resource "sysbox_node" "solr" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec solr -f -force -p 8983"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec solr -f -force -p 8983"]
     shell      = "none"
   }
 
@@ -918,7 +883,6 @@ resource "sysbox_node" "wiki" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -931,9 +895,8 @@ resource "sysbox_node" "wiki" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 
@@ -947,9 +910,8 @@ resource "sysbox_node" "wiki" {
     shell = "none"
   }
   provisioner "exec" {
-    program = "/usr/sbin/chroot"
-    args    = ["/opt/sysfield/oci-root", "python3", "-m", "http.server", "8090", "--directory", "/srv/wiki"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "python3", "-m", "http.server", "8090", "--directory", "/srv/wiki"]
     shell = "none"
   }
 }
@@ -962,7 +924,6 @@ resource "sysbox_node" "status" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -975,9 +936,8 @@ resource "sysbox_node" "status" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 
@@ -991,9 +951,8 @@ resource "sysbox_node" "status" {
     shell = "none"
   }
   provisioner "exec" {
-    program = "/usr/sbin/chroot"
-    args    = ["/opt/sysfield/oci-root", "python3", "-m", "http.server", "80", "--directory", "/srv/status"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "python3", "-m", "http.server", "80", "--directory", "/srv/status"]
     shell = "none"
   }
 }
@@ -1006,7 +965,6 @@ resource "sysbox_node" "demo_portal" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -1019,9 +977,8 @@ resource "sysbox_node" "demo_portal" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 

@@ -9,6 +9,12 @@ description: 按合入日期记录行为变化、兼容影响、迁移与 PR。
 
 **生产约束：迁移 041–044 在 1120 联测关闭（2026-11-27 15:55 UTC）之前不得上生产。**
 
+## 2026-11-26（未发布）
+
+- **行为（管理端 API）**：`POST /v1/assignments/{id}/generations/{generation}/residue`（确认残留）在 worker **仍在应答**时，若该代的释放**连续返回需要人工**（最近至少 3 次已结束的释放尝试都以 `error_class=needs_operator` 结束，且没有成功）也放行；此前只有 worker 不应答、已停用或不在登记里才放行，健康 worker 上永远释放不了的旧代会让重置一直停在“正在关闭”。仍在正常重试、或只返回 `unknown`/`retryable` 的释放依然被拒绝（409 `residue_worker_answering`，提示文案已更新）。
+- **兼容影响**：只放宽资格，不改请求与响应字段，不新增迁移；旧调用方行为不变。确认仍然不是释放：旧代的子网、接入 peer、隔离继续被持有，释放继续重试，只有 worker 自己的证据才能把残留标为已解决。证据 `residue.probe` 在这种情形下同时记录“worker 仍在应答”和释放卡住的原因。管理端界面尚无该操作入口，只能经 API 调用。
+- **判定**：`reconcile.ReleaseNeedsOperator`（与运行视图的 `needs_recovery` 诊断同源）。详见[事故记录](incidents/2026-11-26-unadmitted-topology-blocks-suspend.md)与[卡住处置](../runbooks/stuck-environments.md#worker-健康但旧代永远释放不了的重置)。
+
 ## 2026-11-24（未发布）
 
 - **行为（CLI）**：`./sysfield detector` 接受 `DETECTOR_COMPOSE_FILES`（`:` 分隔）追加 Compose 文件，供控制面只监听回环的部署把检测与评分服务放到宿主机网络上，不必扩大监听面。

@@ -27,7 +27,8 @@ resource "sysbox_image" "rootfs" {
 resource "sysbox_network" "uplink" {
   # /12 split into /24s: independent CIDR for every persisted team_index.
   cidr = cidrsubnet("10.240.0.0/12", 12, var.team_index)
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(cidrsubnet("10.240.0.0/12", 12, var.team_index), 254)}/24"
 }
 
 resource "sysbox_node" "vm" {
@@ -40,7 +41,6 @@ resource "sysbox_node" "vm" {
     kernel       = sysbox_kernel.fc_510.id
     ssh_user     = "root"
     ssh_pass     = "root"
-    allow_direct = true
   }
 
   link "uplink" {
@@ -54,13 +54,11 @@ resource "sysbox_node" "vm" {
     shell = "none"
   }
 
-  # Use the provider's managed background-exec path. A bare `nohup ... &` runs
-  # under the foreground vsock request and may be reaped when that request ends.
+  # Guest systemd owns the service so the provisioner can return and Apply finish.
   provisioner "exec" {
-    program    = "python3"
-    args       = ["-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/opt/sysfield"]
-    shell      = "none"
-    background = true
+    program = "systemd-run"
+    args    = ["--unit=sysfield-l0-http", "--collect", "--property=Type=exec", "python3", "-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/opt/sysfield"]
+    shell   = "none"
   }
 }
 

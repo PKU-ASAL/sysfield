@@ -50,7 +50,8 @@ resource "sysbox_kernel" "fc_510" {
 
 resource "sysbox_network" "lab" {
   cidr = local.subnet
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(local.subnet, 254)}/24"
 }
 
 # ── 镜像（vulhub 漏洞环境 + library 背景）────────────────────────────────────
@@ -192,7 +193,6 @@ resource "sysbox_node" "edge" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -224,7 +224,6 @@ resource "sysbox_node" "web" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -238,9 +237,8 @@ resource "sysbox_node" "web" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -271,7 +269,6 @@ resource "sysbox_node" "app_api" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -284,9 +281,8 @@ resource "sysbox_node" "app_api" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -300,7 +296,6 @@ resource "sysbox_node" "admin" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -313,9 +308,8 @@ resource "sysbox_node" "admin" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -329,7 +323,6 @@ resource "sysbox_node" "search" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -342,9 +335,8 @@ resource "sysbox_node" "search" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -358,7 +350,6 @@ resource "sysbox_node" "mq" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -371,9 +362,8 @@ resource "sysbox_node" "mq" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -387,7 +377,6 @@ resource "sysbox_node" "redis" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -437,7 +426,6 @@ resource "sysbox_node" "mysql" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   env = {
@@ -501,7 +489,6 @@ resource "sysbox_node" "postgres" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   env = {
@@ -563,7 +550,6 @@ resource "sysbox_node" "mongo" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -576,9 +562,8 @@ resource "sysbox_node" "mongo" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -592,7 +577,6 @@ resource "sysbox_node" "jenkins" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   # 旧 Java 8u181 只认 CPU affinity（不认 CFS quota）：--cpus=1 仍会让进程
@@ -611,9 +595,8 @@ resource "sysbox_node" "jenkins" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -643,7 +626,6 @@ resource "sysbox_node" "grafana" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -656,9 +638,8 @@ resource "sysbox_node" "grafana" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -672,7 +653,6 @@ resource "sysbox_node" "nexus" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -685,9 +665,8 @@ resource "sysbox_node" "nexus" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
@@ -701,7 +680,6 @@ resource "sysbox_node" "log" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
 
@@ -715,9 +693,8 @@ resource "sysbox_node" "log" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 
@@ -731,7 +708,6 @@ resource "sysbox_node" "dns" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
 
@@ -745,9 +721,8 @@ resource "sysbox_node" "dns" {
     destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     shell      = "none"
   }
 

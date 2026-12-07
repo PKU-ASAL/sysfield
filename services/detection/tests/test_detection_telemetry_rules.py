@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from detection.adapter.sqlite import Store
 from detection.core.rules.telemetry_rules import analyze_events
 
 
@@ -152,3 +153,38 @@ def test_scenario_startup_flag_provisioning_is_not_sensitive_access():
 ])
 def test_only_the_exact_startup_commands_are_exempt(command):
     assert analyze_events_from_events([_exec(command, "x")])["rule_counts"] == {"sensitive_access": 1}
+
+
+@pytest.mark.parametrize(("kind", "process_fields", "parent_fields", "expected"), [
+    ("process_exec", {}, {}, {}),
+    ("process_exec", {}, None, {"sensitive_access": 1}),
+    ("process_exec", {"uid": 1000}, {}, {"sensitive_access": 1}),
+    ("process_exec", {}, {"uid": 1000}, {"sensitive_access": 1}),
+    ("process_exec", {}, {"docker": "container-b"}, {"sensitive_access": 1}),
+    ("process_exec", {}, {"exec_id": "different"}, {"sensitive_access": 1}),
+    ("process_exec", {}, {"arguments": "/opt/sysfield/flaglization.sh extra"}, {"sensitive_access": 1}),
+    ("process_exec", {"sysfield_node": "other"}, {}, {"sensitive_access": 1}),
+    ("process_exec", {"arguments": "0777 /flag"}, {}, {"sensitive_access": 1}),
+    ("process_exec", {"arguments": "0444 /flag /etc/passwd"}, {}, {"sensitive_access": 1}),
+    ("process_kprobe", {}, {}, {"sensitive_access": 1}),
+])
+def test_portal_flag_initialization_requires_matching_exec_evidence(tmp_path, kind, process_fields,
+                                                                  parent_fields, expected):
+    event = _exec("/bin/chmod 0444 /flag", "chmod")
+    event["event_id"] = "flag-permissions"
+    payload = event[kind] = event.pop("process_exec")
+    payload["process"].update({"uid": 0, "parent_exec_id": "init", "sysfield_node": "portal"} | process_fields)
+    if parent_fields is not None:
+        payload["parent"] = ({"binary": "/bin/sh", "arguments": "/opt/sysfield/flaglization.sh",
+                             "uid": 0, "docker": "container-a", "exec_id": "init"} | parent_fields)
+
+    assert analyze_events_from_events([event])["rule_counts"] == expected
+
+    store = Store(tmp_path / "state.db", "test-cursor-secret-32-characters!!")
+    try:
+        scope = {"campaign_id": "test", "assignment_id": "portal", "generation": 0}
+        store.consume(scope, [event], "end")
+        alerts = store.query(scope)["alerts"]
+        assert [alert["rule_id"] for alert in alerts] == list(expected)
+    finally:
+        store.close()

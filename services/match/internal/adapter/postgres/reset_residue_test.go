@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -356,4 +357,91 @@ func TestTheAdministratorsViewCanShowWhoAcknowledgedWhatAndWhenItIsResolved(t *t
 	got, err = x.s.ResidueRecords(ctx, x.f.AssignmentID)
 	require.NoError(t, err)
 	require.NotNil(t, got[0].ResolvedAt)
+}
+
+// needsOperator adds one finished release attempt that the runtime answered needs_operator to, in the shape the
+// controller leaves behind: each retry is a new row, and every earlier one gives up the topology as handed_off.
+func (x stranded) needsOperator(t *testing.T, generation, retry int, status string) {
+	t.Helper()
+	key := fmt.Sprintf("op-%s-g%d-r%d", x.f.AssignmentID, generation, retry)
+	_, err := x.pool.Exec(t.Context(), `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent_revision,intent,topology,operation_key,status,attempts,error_class,last_error,retry)
+ SELECT id,$2,suspend_revision,'suspend',$3,$4,$5,2,'needs_operator','state_conflict',$6 FROM assignments WHERE id=$1`,
+		x.f.AssignmentID, generation, x.topology, key, status, retry)
+	require.NoError(t, err)
+}
+
+func TestReleaseStuckReadsTheGenerationsOwnHistory(t *testing.T) {
+	x := strand(t)
+	ctx := t.Context()
+
+	summary, stuck, err := x.s.ReleaseStuck(ctx, x.f.AssignmentID, 0)
+	require.NoError(t, err)
+	require.False(t, stuck, "one release that failed for an ordinary reason is just being retried")
+	require.Empty(t, summary)
+
+	// The runtime answers needs_operator three times; the stranded fixture's own failed row is the oldest.
+	_, err = x.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='handed_off',error_class='needs_operator',last_error='state_conflict' WHERE assignment_id=$1 AND generation=0 AND intent='suspend'`, x.f.AssignmentID)
+	require.NoError(t, err)
+	x.needsOperator(t, 0, 1, "handed_off")
+	_, stuck, err = x.s.ReleaseStuck(ctx, x.f.AssignmentID, 0)
+	require.NoError(t, err)
+	require.False(t, stuck, "two operator answers are not yet a pattern")
+	x.needsOperator(t, 0, 2, "failed")
+	summary, stuck, err = x.s.ReleaseStuck(ctx, x.f.AssignmentID, 0)
+	require.NoError(t, err)
+	require.True(t, stuck)
+	for _, want := range []string{"suspend", "3", "state_conflict", "needs_operator"} {
+		require.Contains(t, summary, want)
+	}
+
+	// Another generation's history is not this generation's: the answer is per generation.
+	otherSummary, otherStuck, err := x.s.ReleaseStuck(ctx, x.f.AssignmentID, 1)
+	require.NoError(t, err)
+	require.False(t, otherStuck)
+	require.Empty(t, otherSummary)
+}
+
+func TestAnAnsweringWorkerWithAStuckReleaseLetsTheResetMoveOn(t *testing.T) {
+	x := strand(t)
+	ctx := t.Context()
+	// The exact situation that blocked a team: the worker is healthy, but its release has been refused again and
+	// again because the runtime cannot prove cleanup for a topology it never finished building.
+	_, err := x.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='handed_off',error_class='needs_operator',last_error='state_conflict' WHERE assignment_id=$1 AND generation=0 AND intent='suspend'`, x.f.AssignmentID)
+	require.NoError(t, err)
+	x.needsOperator(t, 0, 1, "handed_off")
+	x.needsOperator(t, 0, 2, "failed")
+
+	healthy := func(context.Context, string) (string, bool) {
+		return "worker answers as a runtime and accepts work", true
+	}
+	uc := reset.New(x.s, reset.ClockFunc(time.Now), time.Minute).WithResidue(x.s, healthy)
+	require.NoError(t, uc.AcknowledgeResidue(ctx, x.admin, x.f.AssignmentID, 0, "旧代从未建成，解封队伍"))
+
+	for i := 0; i < 3; i++ {
+		x.advance(t)
+	}
+	require.Equal(t, 1, x.generation(t), "the reset no longer waits for a generation the runtime cannot release")
+
+	var probe string
+	require.NoError(t, x.pool.QueryRow(ctx, `SELECT residue_probe FROM assignment_generations WHERE assignment_id=$1 AND generation=0`, x.f.AssignmentID).Scan(&probe))
+	require.Contains(t, probe, "worker answers as a runtime", "the evidence says the worker was healthy")
+	require.Contains(t, probe, "state_conflict", "and why the release is stuck")
+
+	var released bool
+	require.NoError(t, x.pool.QueryRow(ctx, `SELECT `+"EXISTS(SELECT 1 FROM assignment_runtime_operations o WHERE o.assignment_id=g.assignment_id AND o.generation=g.generation AND o.intent IN ('suspend','destroy','archive') AND o.status='succeeded')"+` FROM assignment_generations g WHERE g.assignment_id=$1 AND g.generation=0`, x.f.AssignmentID).Scan(&released))
+	require.False(t, released, "acknowledging is not releasing: the old generation stays unproved")
+}
+
+func TestAnAnsweringWorkerWithAnOrdinaryRetryStillKeepsTheResetWaiting(t *testing.T) {
+	x := strand(t)
+	healthy := func(context.Context, string) (string, bool) {
+		return "worker answers as a runtime and accepts work", true
+	}
+	uc := reset.New(x.s, reset.ClockFunc(time.Now), time.Minute).WithResidue(x.s, healthy)
+	err := uc.AcknowledgeResidue(t.Context(), x.admin, x.f.AssignmentID, 0, "不应通过")
+	require.ErrorIs(t, err, reset.ErrWorkerAnswering, "a release that is merely failing and being retried is cleaned up normally")
+	for i := 0; i < 3; i++ {
+		x.advance(t)
+	}
+	require.Zero(t, x.generation(t))
 }

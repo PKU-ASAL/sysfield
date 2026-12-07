@@ -26,7 +26,8 @@ resource "sysbox_image" "app" {
 
 resource "sysbox_network" "lab" {
   cidr = cidrsubnet("10.240.0.0/12", 12, var.team_index)
-  nat  = true
+  nat = false
+  root_address = "${cidrhost(cidrsubnet("10.240.0.0/12", 12, var.team_index), 254)}/24"
 }
 
 resource "sysbox_node" "web" {
@@ -37,7 +38,6 @@ resource "sysbox_node" "web" {
 
   provider "firecracker" {
     kernel       = sysbox_kernel.fc_510.id
-    allow_direct = true
   }
 
   link "lab" {
@@ -60,9 +60,8 @@ resource "sysbox_node" "web" {
   }
 
   provisioner "exec" {
-    program    = "python3"
-    args       = ["/opt/sysfield/oci-launch.py"]
-    background = true
+    program = "systemd-run"
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "mvn", "-o", "jetty:run"]
     shell      = "none"
   }
 }

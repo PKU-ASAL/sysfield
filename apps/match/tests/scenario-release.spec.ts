@@ -258,3 +258,30 @@ test("polling never silently rebases a stale full rule edit", async ({
     page.getByRole("button", { name: "保存顺序与规则" }),
   ).toBeEnabled();
 });
+
+for (const disclosure of ["mid", "high"]) {
+  test(`empty ${disclosure} task displays the low-level fallback`, async ({
+    page,
+  }) => {
+    await mock(page, "contestant");
+    await page.route("**/v1/campaigns/l1", (route) =>
+      route.fulfill({ json: { ...campaign, disclosure } }),
+    );
+    await page.route("**/v1/contestant/assignments/*/scenario", (route) =>
+      route.fulfill({
+        json: {
+          revision_id: "rev-1",
+          name: "边界门户",
+          description: "General description",
+          task_low: "Low-level fallback task",
+          task_mid: "",
+          task_high: "",
+        },
+      }),
+    );
+    await page.goto("/campaigns/l1/challenges/a1");
+    await expect(
+      page.getByText("Low-level fallback task", { exact: true }),
+    ).toBeVisible();
+  });
+}
