@@ -18,6 +18,7 @@ export function TeamActivation() {
   }, []);
   const [info, setInfo] = useState<Invitation>();
   const [token, setToken] = useState("");
+  const [campaignID, setCampaignID] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
   async function perform(activate: boolean) {
@@ -25,10 +26,12 @@ export function TeamActivation() {
     setError(undefined);
     try {
       if (activate) {
-        const data = await api.post<{ token: string }>("/auth/team/activate", {
-          invitation,
-        });
+        const data = await api.post<{ token: string; campaign_id: string }>(
+          "/auth/team/activate",
+          { invitation },
+        );
         setToken(data.token);
+        setCampaignID(data.campaign_id);
       } else {
         setInfo(
           await api.post<Invitation>("/auth/team/invitation", { invitation }),
@@ -52,15 +55,18 @@ export function TeamActivation() {
           <p>邀请链接不完整，请联系管理员。</p>
         ) : token ? (
           <>
-            <p>
-              账号已激活。请保存
-              Token，关闭页面后无法再次查看；遗失请联系管理员重置。
-            </p>
+            <p>账号已激活，登录会话已建立，无需再次粘贴 Token。</p>
+            <p>请保存 Token，关闭页面后无法再次查看；遗失请联系管理员重置。</p>
             <Input aria-label="队伍登录 Token" value={token} readOnly />
             <Button onClick={() => navigator.clipboard.writeText(token)}>
               复制 Token
             </Button>
-            <Link to="/auth/continue">前往登录</Link>
+            <Link
+              reloadDocument
+              to={`/campaigns/${encodeURIComponent(campaignID)}/challenges`}
+            >
+              进入比赛
+            </Link>
           </>
         ) : info ? (
           <>

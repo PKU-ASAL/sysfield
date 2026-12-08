@@ -3695,7 +3695,7 @@ paths:
   /auth/team/activate:
     post:
       operationId: activateTeamInvitation
-      summary: 确认激活并一次性领取长期 token
+      summary: 确认激活、建立浏览器会话并一次性领取长期 token
       security: []
       requestBody:
         required: true
@@ -3712,16 +3712,24 @@ paths:
                   maxLength: 50
       responses:
         '201':
-          description: 成功，不缓存响应
+          description: 成功；响应设置 HttpOnly 浏览器会话 Cookie，正文中的长期 token 仍只显示一次且不缓存
+          headers:
+            Set-Cookie:
+              description: 绑定本场比赛和队伍、最长八小时的 HttpOnly 浏览器会话
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 type: object
                 required:
+                - campaign_id
                 - team_id
                 - name
                 - token
                 properties:
+                  campaign_id:
+                    type: string
                   team_id:
                     type: string
                   name:

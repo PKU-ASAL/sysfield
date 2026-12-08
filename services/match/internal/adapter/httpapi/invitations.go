@@ -3,9 +3,10 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
 	"net/http"
 	"time"
+
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
 )
 
 func (s *Server) invitationRequest(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -50,10 +51,11 @@ func (s *Server) handleTeamActivate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, token, err := s.invitations.Activate(r.Context(), raw)
+	result, err := s.invitations.Activate(r.Context(), raw)
 	if err != nil {
 		writeError(w, 409, enrollment.ErrInvitation)
 		return
 	}
-	writeJSON(w, 201, map[string]any{"team_id": result.TeamID, "name": result.Name, "token": token})
+	s.setAuthCookie(w, sessionCookie, result.BrowserSession, max(0, int(time.Until(result.SessionExpiresAt).Seconds())))
+	writeJSON(w, 201, map[string]any{"campaign_id": result.CampaignID, "team_id": result.TeamID, "name": result.Name, "token": result.TeamToken})
 }
