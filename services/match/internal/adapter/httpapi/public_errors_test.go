@@ -20,6 +20,7 @@ func TestErrorResponsesContainUserMessages(t *testing.T) {
 		{409, reset.ErrDisabled, "比赛未开放选手重置申请"},
 		{409, reset.ErrQuotaExhausted, "本环境的重置次数已用完"},
 		{409, buildcampaign.ErrTeamLimit, "队伍数量已达上限"},
+		{409, userError("当前赛题环境尚未就绪"), "当前赛题环境尚未就绪"},
 		{400, fmt.Errorf("diagnostic private: %w", buildcampaign.Invalid("比赛结束时间须晚于开始时间")), "比赛结束时间须晚于开始时间"},
 		{400, errors.New("数据库密码错误：private"), "请求内容有误"},
 		{400, errors.New("database password=private"), "请求内容有误"},

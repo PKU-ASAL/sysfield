@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"time"
+
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scoring"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -52,7 +55,8 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	var openAt, closeAt time.Time
 	var campaignID, teamID, matchID, redSeatID, state string
 	var generation int
-	var adminPaused bool
+	var active, adminPaused bool
+	var outcome *string
 	var flags []byte
 	var flag string
 	// Follow lifecycle's campaign → team → assignment lock order. Reading
@@ -64,10 +68,10 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	if err != nil {
 		return scoring.Result{}, securityErr(err)
 	}
-	err = tx.QueryRow(ctx, `SELECT red.team_id,m.id,red.id,a.generation,a.canary_variable,a.admin_paused FROM assignments a
+	err = tx.QueryRow(ctx, `SELECT red.team_id,m.id,red.id,a.generation,a.canary_variable,a.admin_paused,a.active,a.outcome FROM assignments a
  JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
- WHERE a.id=$1 AND a.retired_at IS NULL FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags, &adminPaused)
+	 WHERE a.id=$1 AND a.retired_at IS NULL FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags, &adminPaused, &active, &outcome)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return scoring.Result{}, identity.ErrForbidden
 	}
@@ -118,6 +122,13 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 			return scoring.Result{}, err
 		}
 		return result, tx.Commit(ctx)
+	}
+	if p.TokenID != "" && slices.Contains(p.Scopes, authorization.FlagSubmit) && (!active || outcome == nil || campaign.Outcome(*outcome) != campaign.OutcomeReady) {
+		audited, auditErr := audit(scoring.Result{Status: "denied"}, "")
+		if auditErr != nil {
+			return scoring.Result{}, auditErr
+		}
+		return audited, identity.ErrForbidden
 	}
 	if adminPaused {
 		audited, auditErr := audit(scoring.Result{Status: "denied"}, "")

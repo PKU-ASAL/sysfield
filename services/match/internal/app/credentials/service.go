@@ -14,6 +14,7 @@ import (
 
 var ErrInvalid = identity.ErrUnauthenticated
 var ErrInvalidRequest = errors.New("invalid credential request")
+var ErrNotReady = errors.New("assignment is not active and ready")
 
 type Token struct {
 	ID        string             `json:"id"`

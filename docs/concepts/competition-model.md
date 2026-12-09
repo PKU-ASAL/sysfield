@@ -68,7 +68,7 @@ draft → committed → open → closed → archived
 
 确认**不是释放**：旧代的未完成操作仍在日志里并继续重试，接入 peer 仍然登记、地址仍被占用，子网和隔离仍被持有，管理端运行视图标出“已确认残留”；只有 worker 自己给出释放证据，系统才把残留标为已解决（`resolved_at`）。旧代的 flag 对新一代无效：提交只对照当前代的 flag。重复确认不产生新记录。
 
-队伍登录 token 只用于换取可撤销的浏览器会话。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。浏览器写请求使用 HttpOnly 会话、Origin 与 CSRF 校验。
+队伍登录 token 只用于换取可撤销的浏览器会话。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。红席只有在当前 Assignment `active=true` 且当前 generation 已 `ready` 时才能签发和使用 `flag:submit` 凭据；切换 Assignment 会在同一事务中撤销被停用环境及重新激活目标的旧提交凭据，避免同 generation 的旧 token 恢复有效。蓝席或观察者的历史观测读取、导出凭据不受 active/ready 限制，仍按 Match 绑定、成员关系、比赛窗口和观测授权校验。浏览器写请求使用 HttpOnly 会话、Origin 与 CSRF 校验。
 
 ## 赛题成员关系与历史
 

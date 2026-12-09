@@ -440,7 +440,13 @@ function Task({
             <AgentCredentials
               key={assignment.assignment_id}
               assignmentId={assignment.assignment_id}
-              disabled={!!accessUnavailable}
+              disabled={
+                !!accessUnavailable ||
+                !assignment.active ||
+                assignment.phase !== "ready" ||
+                !!assignment.admin_paused ||
+                !!assignment.suspend_pending
+              }
             />
             {assignment.admin_paused && (
               <p role="status">环境已被管理员暂停，必须由管理员恢复。</p>

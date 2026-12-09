@@ -1,5 +1,26 @@
 import { test, expect } from "@playwright/test";
-import { mock, campaign } from "./fixtures";
+import { mock, campaign, assignments } from "./fixtures";
+
+test("Agent credential cannot be created before assignment is active and ready", async ({
+  page,
+}) => {
+  await mock(page, "contestant");
+  await page.route("**/v1/contestant/me", (route) =>
+    route.fulfill({
+      json: {
+        campaign_id: "l1",
+        team_id: "team-a",
+        name: "第一队",
+        assignments: [
+          { ...assignments[0], active: false, phase: "gone", outcome: null },
+        ],
+      },
+    }),
+  );
+  await page.goto("/campaigns/l1/challenges/a1");
+  await expect(page.getByRole("button", { name: "创建凭据" })).toBeDisabled();
+});
+
 test("Agent credential is displayed once and can be revoked", async ({
   page,
 }) => {

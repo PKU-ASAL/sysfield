@@ -7,7 +7,10 @@ import (
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"git.pku.edu.cn/oslab/sysfield/services/match/migrations"
 	"github.com/stretchr/testify/require"
 )
@@ -21,6 +24,14 @@ func TestActivationRearmsReadyInSameGeneration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	subject := issuer
+	subject.Scopes = []string{authorization.FlagSubmit}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID, Generation: 0}
+	token, _, err := credentials.New(postgres.NewSecurityStore(pool)).Issue(ctx, issuer, credentials.Token{
+		Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(time.Minute),
+	})
+	require.NoError(t, err)
 	second := randomID(t, "asg")
 	_, err = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,'digest',now(),false)`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
 	require.NoError(t, err)
@@ -30,6 +41,9 @@ func TestActivationRearmsReadyInSameGeneration(t *testing.T) {
 	deadline := time.Now().Add(20 * time.Minute)
 	_, err = store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, f.AssignmentID, deadline)
 	require.NoError(t, err)
+	var revoked bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM api_credentials WHERE id=$1`, token.ID).Scan(&revoked))
+	require.True(t, revoked, "reactivation must not revive an Agent credential from the previous run")
 	row, err := store.GetAssignment(ctx, f.AssignmentID)
 	require.NoError(t, err)
 	require.Nil(t, row.Assignment.Outcome, "ready outcome from previous run must not block recreation")
@@ -95,6 +109,16 @@ func TestActivationPersistsRevocationAndInvalidatesPackage(t *testing.T) {
 	})
 	_, err = pool.Exec(ctx, `INSERT INTO provisioned_packages(assignment_id,assignment_version,encrypted_payload,expires_at) VALUES($1,0,'ciphertext',now()+interval '1 hour')`, f.AssignmentID)
 	require.NoError(t, err)
+	_, err = pool.Exec(ctx, "UPDATE assignments SET outcome='ready' WHERE id=$1", f.AssignmentID)
+	require.NoError(t, err)
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	subject := issuer
+	subject.Scopes = []string{authorization.FlagSubmit}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID, Generation: 0}
+	token, _, err := credentials.New(postgres.NewSecurityStore(pool)).Issue(ctx, issuer, credentials.Token{
+		Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(time.Minute),
+	})
+	require.NoError(t, err)
 	_, err = postgres.NewAssignmentRepository(pool).ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Minute))
 	require.NoError(t, err)
 	var revoked, released bool
@@ -104,6 +128,8 @@ func TestActivationPersistsRevocationAndInvalidatesPackage(t *testing.T) {
 	var packages int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM provisioned_packages WHERE assignment_id=$1`, f.AssignmentID).Scan(&packages))
 	require.Zero(t, packages)
+	require.NoError(t, pool.QueryRow(ctx, "SELECT revoked_at IS NOT NULL FROM api_credentials WHERE id=$1", token.ID).Scan(&revoked))
+	require.True(t, revoked, "switch transaction must revoke the suspended assignment's Agent credential")
 }
 
 func TestActivationRejectsUnavailableCampaignAndDestroyedAssignment(t *testing.T) {
