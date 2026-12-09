@@ -26,6 +26,8 @@ func TestAPICredentialLifecycle(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, "UPDATE assignments SET outcome='ready' WHERE id=$1", f.AssignmentID)
+	require.NoError(t, err)
 	store := postgres.NewSecurityStore(pool)
 	service := credentials.New(store)
 	issuer := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
@@ -57,6 +59,36 @@ func TestAPICredentialLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 }
 
+func TestAgentCredentialRequiresActiveReadyAssignment(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	store := postgres.NewSecurityStore(pool)
+	service := credentials.New(store)
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	subject := issuer
+	subject.Scopes = []string{authorization.FlagSubmit}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID, Generation: 0}
+	input := credentials.Token{Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(30 * time.Minute)}
+
+	_, _, err := service.Issue(ctx, issuer, input)
+	require.ErrorIs(t, err, credentials.ErrNotReady)
+
+	_, err = pool.Exec(ctx, "UPDATE assignments SET outcome='ready' WHERE id=$1", f.AssignmentID)
+	require.NoError(t, err)
+	_, raw, err := service.Issue(ctx, issuer, input)
+	require.NoError(t, err)
+	_, err = service.Authenticate(ctx, raw)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, "UPDATE assignments SET active=false WHERE id=$1", f.AssignmentID)
+	require.NoError(t, err)
+	_, err = service.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	_, _, err = service.Issue(ctx, issuer, input)
+	require.ErrorIs(t, err, credentials.ErrNotReady)
+}
+
 func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
@@ -72,6 +104,8 @@ func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
 	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: blue, AssignmentID: f.AssignmentID}
 	service := credentials.New(postgres.NewSecurityStore(pool))
 	_, raw, err := service.Issue(ctx, issuer, credentials.Token{Name: "observer", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET active=false WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	_, err = service.Authenticate(ctx, raw)
 	require.NoError(t, err)
@@ -129,6 +163,8 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
 	s := credentials.New(postgres.NewSecurityStore(pool))
 	p := identity.Principal{Kind: identity.User, SubjectID: userID, CampaignID: f.CampaignID, TeamID: f.TeamID}
 	subject := p
@@ -163,6 +199,8 @@ func TestBearerSubmissionHTTPAndRevocation(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
 	store := postgres.NewSecurityStore(pool)
 	creds := credentials.New(store)
 	p := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}

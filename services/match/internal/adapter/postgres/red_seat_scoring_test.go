@@ -37,7 +37,7 @@ func TestScoringUsesRedSeatInsteadOfEnvironmentTeam(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 	key := []byte("red-seat-test-key")
-	_, err = pool.Exec(ctx, `UPDATE assignments SET canary_variable='[{"name":"flag","value":100}]' WHERE id=$1`, f.AssignmentID)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET canary_variable='[{"name":"flag","value":100}]',outcome='ready' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	value := canary.DeriveValue(key, f.AssignmentID, 0, "flag")
 	_, err = pool.Exec(ctx, `INSERT INTO flag_instances VALUES($1,0,'flag','generation-v1',$2)`, f.AssignmentID, canary.ComputeDigest(key, value))

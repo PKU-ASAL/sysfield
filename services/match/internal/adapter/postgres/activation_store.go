@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/jackc/pgx/v5"
 )
@@ -133,6 +134,11 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	}
 	if deadline.After(closes) {
 		deadline = closes
+	}
+	credentialAssignments := append([]string{id}, suspended...)
+	if _, err = tx.Exec(ctx, `UPDATE api_credentials SET revoked_at=COALESCE(revoked_at,now())
+ WHERE assignment_id=ANY($1) AND revoked_at IS NULL AND scopes @> ARRAY[$2]::text[]`, credentialAssignments, authorization.FlagSubmit); err != nil {
+		return nil, err
 	}
 	// Failed assignments retain their failure and budget; only an explicit
 	// administrator reset can retry them. Ready belongs to the previous run.

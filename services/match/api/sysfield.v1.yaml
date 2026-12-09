@@ -1699,7 +1699,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIError'
         '409':
-          description: Assignment release does not permit credential creation
+          description: Red Agent credentials require the current assignment generation to be active, ready and released
           content:
             application/json:
               schema:

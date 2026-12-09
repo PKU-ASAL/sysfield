@@ -109,6 +109,8 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		}
 		if errors.Is(err, credentials.ErrInvalidRequest) {
 			writeError(w, 400, err)
+		} else if errors.Is(err, credentials.ErrNotReady) {
+			writeError(w, 409, userError("当前赛题环境尚未就绪"))
 		} else {
 			writeSecurityError(w, err)
 		}

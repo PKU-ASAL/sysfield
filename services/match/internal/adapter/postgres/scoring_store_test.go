@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scoring"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
@@ -12,6 +14,33 @@ import (
 	"testing"
 	"time"
 )
+
+func TestAgentSubmissionRejectsAssignmentAfterItBecomesInactive(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	subject := issuer
+	subject.Scopes = []string{authorization.FlagSubmit}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID, Generation: 0}
+	credentialService := credentials.New(postgres.NewSecurityStore(pool))
+	token, raw, err := credentialService.Issue(ctx, issuer, credentials.Token{
+		Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(30 * time.Minute),
+	})
+	require.NoError(t, err)
+	principal, err := credentialService.Authenticate(ctx, raw)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `UPDATE assignments SET active=false WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = scoring.New(postgres.NewScoringStore(pool), []byte("key")).Submit(ctx, principal, f.AssignmentID, "stale")
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	var result string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT result FROM flag_submissions WHERE credential_id=$1 ORDER BY occurred_at DESC LIMIT 1`, token.ID).Scan(&result))
+	require.Equal(t, "denied", result)
+}
 
 func TestFixedScoringConcurrentAndImmutable(t *testing.T) {
 	pool := testPool(t)
