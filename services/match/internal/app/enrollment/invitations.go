@@ -22,8 +22,26 @@ type Invitation struct {
 }
 type InvitationStore interface {
 	Invitation(context.Context, string) (Invitation, error)
-	Activate(context.Context, string, string) (Invitation, error)
+	Activate(context.Context, string, string, string) (ActivationRecord, error)
 	ResetInvitation(context.Context, string, string, string, string) (Invitation, error)
+}
+
+// ActivationRecord is the durable result of consuming an invitation. The
+// store commits the team token and browser session together; raw credentials
+// never cross into persistence.
+type ActivationRecord struct {
+	Invitation
+	SessionExpiresAt time.Time
+}
+
+// Activated contains the two one-time credentials returned to the protocol
+// adapter. BrowserSession is cookie-only; TeamToken is shown once as the
+// team's reusable recovery/login credential.
+type Activated struct {
+	Invitation
+	TeamToken        string
+	BrowserSession   string
+	SessionExpiresAt time.Time
 }
 type TeamInput struct{ CampaignID, Name, Email, InvitationHash, RequestKey, RequestDigest string }
 type TeamResult struct {
@@ -79,19 +97,28 @@ func (s Invitations) Create(ctx context.Context, campaign, name, email, key stri
 	}
 	return out, nil
 }
-func (s Invitations) Activate(ctx context.Context, invitation string) (Invitation, string, error) {
+func (s Invitations) Activate(ctx context.Context, invitation string) (Activated, error) {
 	if len(invitation) != 50 || !strings.HasPrefix(invitation, "invite_") {
-		return Invitation{}, "", ErrInvitation
+		return Activated{}, ErrInvitation
 	}
-	raw, err := secret("cf_team_")
+	teamToken, err := secret("cf_team_")
 	if err != nil {
-		return Invitation{}, "", err
+		return Activated{}, err
 	}
-	result, err := s.Store.Activate(ctx, Digest(invitation), Digest(raw))
+	browserSession, err := secret("")
 	if err != nil {
-		return Invitation{}, "", err
+		return Activated{}, err
 	}
-	return result, raw, nil
+	record, err := s.Store.Activate(ctx, Digest(invitation), Digest(teamToken), Digest(browserSession))
+	if err != nil {
+		return Activated{}, err
+	}
+	return Activated{
+		Invitation:       record.Invitation,
+		TeamToken:        teamToken,
+		BrowserSession:   browserSession,
+		SessionExpiresAt: record.SessionExpiresAt,
+	}, nil
 }
 func (s Invitations) Reset(ctx context.Context, campaign, team, actor string) (Invitation, string, error) {
 	raw, err := secret("invite_")

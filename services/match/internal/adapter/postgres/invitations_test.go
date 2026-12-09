@@ -41,19 +41,19 @@ func TestInvitationActivationIsAtomicScopedAndRevocable(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT t.member_user_id,u.activated_at IS NOT NULL FROM campaign_teams t JOIN users u ON u.id=t.member_user_id WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, created.TeamID).Scan(&uid, &activated))
 	require.False(t, activated)
 	var wg sync.WaitGroup
-	tokens := make(chan string, 12)
+	activations := make(chan enrollment.Activated, 12)
 	errs := make(chan error, 12)
 	for range 12 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, raw, err := service.Activate(ctx, created.Invitation)
-			tokens <- raw
+			activated, err := service.Activate(ctx, created.Invitation)
+			activations <- activated
 			errs <- err
 		}()
 	}
 	wg.Wait()
-	close(tokens)
+	close(activations)
 	close(errs)
 	wins := 0
 	for err := range errs {
@@ -64,19 +64,30 @@ func TestInvitationActivationIsAtomicScopedAndRevocable(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, wins)
-	var token string
-	for raw := range tokens {
-		if raw != "" {
-			token = raw
+	var activation enrollment.Activated
+	for result := range activations {
+		if result.TeamToken != "" {
+			activation = result
 		}
 	}
+	require.NotEmpty(t, activation.TeamToken)
+	require.NotEmpty(t, activation.BrowserSession)
+	require.LessOrEqual(t, time.Until(activation.SessionExpiresAt), 8*time.Hour)
 	// A leaked team token never grants the account's unrelated administrative role.
 	_, err = pool.Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, uid)
 	require.NoError(t, err)
-	login, err := store.RedeemTeamToken(ctx, enrollment.Digest(token), "scoped-"+created.TeamID)
+	identities := postgres.NewIdentityRepository(pool)
+	activationSession, err := identities.Session(ctx, enrollment.Digest(activation.BrowserSession))
+	require.NoError(t, err)
+	require.Equal(t, "contestant", activationSession.User.Role)
+	require.Equal(t, f.CampaignID, activationSession.ScopeCampaignID)
+	activationPrincipal, err := postgres.NewSecurityStore(pool).AuthenticateSession(ctx, "user", enrollment.Digest(activation.BrowserSession))
+	require.NoError(t, err)
+	require.False(t, activationPrincipal.IsAdmin())
+
+	login, err := store.RedeemTeamToken(ctx, enrollment.Digest(activation.TeamToken), "scoped-"+created.TeamID)
 	require.NoError(t, err)
 	require.LessOrEqual(t, time.Until(login.ExpiresAt), 8*time.Hour)
-	identities := postgres.NewIdentityRepository(pool)
 	session, err := identities.Session(ctx, "scoped-"+created.TeamID)
 	require.NoError(t, err)
 	require.Equal(t, "contestant", session.User.Role)
@@ -89,13 +100,16 @@ func TestInvitationActivationIsAtomicScopedAndRevocable(t *testing.T) {
 	_, invite, err := service.Reset(ctx, f.CampaignID, created.TeamID, uid)
 	require.NoError(t, err)
 	require.NotEmpty(t, invite)
-	_, err = store.RedeemTeamToken(ctx, enrollment.Digest(token), "should-fail")
+	_, err = store.RedeemTeamToken(ctx, enrollment.Digest(activation.TeamToken), "should-fail")
 	require.Error(t, err)
 	_, err = identities.Session(ctx, session.TokenHash)
 	require.Error(t, err)
-	_, raw, err := service.Activate(ctx, invite)
+	_, err = identities.Session(ctx, activationSession.TokenHash)
+	require.Error(t, err)
+	reactivated, err := service.Activate(ctx, invite)
 	require.NoError(t, err)
-	require.NotEmpty(t, raw)
+	require.NotEmpty(t, reactivated.TeamToken)
+	require.NotEmpty(t, reactivated.BrowserSession)
 }
 
 func TestInvitationFailureRollsBackActivation(t *testing.T) {
@@ -112,13 +126,16 @@ func TestInvitationFailureRollsBackActivation(t *testing.T) {
 	// Force a token collision after consuming the invitation; all writes must roll back.
 	_, err = pool.Exec(ctx, `INSERT INTO team_tokens(token_hash,campaign_id,team_id,issued_at,expires_at) VALUES($1,$2,$3,now(),now()+interval '1 hour')`, digest, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
-	_, err = postgres.NewTeamEnrollmentStore(pool).Activate(ctx, digest, digest)
+	_, err = postgres.NewTeamEnrollmentStore(pool).Activate(ctx, digest, digest, enrollment.Digest("new-session"))
 	require.Error(t, err)
 	var unused, notActivated bool
 	require.NoError(t, pool.QueryRow(ctx, `SELECT used_at IS NULL FROM team_invitations WHERE digest=$1`, digest).Scan(&unused))
 	require.True(t, unused)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT activated_at IS NULL FROM users WHERE id=$1`, uid).Scan(&notActivated))
 	require.True(t, notActivated)
+	var sessions int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM browser_sessions WHERE user_id=$1`, uid).Scan(&sessions))
+	require.Zero(t, sessions)
 }
 
 // A new activation invitation lives for the configured TTL and never past the campaign's close.
