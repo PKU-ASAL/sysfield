@@ -89,6 +89,75 @@ func TestAgentCredentialRequiresActiveReadyAssignment(t *testing.T) {
 	require.ErrorIs(t, err, credentials.ErrNotReady)
 }
 
+func TestContestantPortalCredentialLifecycle(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	store := postgres.NewSecurityStore(pool)
+	service := credentials.New(store)
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	portal := identity.Principal{
+		Kind:      identity.Team,
+		SubjectID: f.TeamID,
+		Scopes:    append([]string(nil), authorization.ContestantPortalScopes...),
+		Bounds:    identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID},
+	}
+	token, raw, err := service.Issue(ctx, issuer, credentials.Token{Name: "选手门户", Principal: portal, ExpiresAt: time.Now().Add(time.Minute)})
+	require.NoError(t, err)
+	p, err := service.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	require.Equal(t, f.CampaignID, p.CampaignID)
+	require.Equal(t, f.TeamID, p.TeamID)
+	require.Empty(t, p.Bounds.AssignmentID)
+	require.ElementsMatch(t, authorization.ContestantPortalScopes, p.Scopes)
+
+	partial := portal
+	partial.Scopes = []string{authorization.PortalRead}
+	_, _, err = service.Issue(ctx, issuer, credentials.Token{Name: "partial", Principal: partial, ExpiresAt: time.Now().Add(time.Minute)})
+	require.Error(t, err)
+
+	other := issuer
+	other.TeamID = "another-team"
+	_, _, err = service.Issue(ctx, other, credentials.Token{Name: "another", Principal: portal, ExpiresAt: time.Now().Add(time.Minute)})
+	require.Error(t, err)
+
+	// The portal credential may delegate a narrower, single-assignment flag
+	// credential for the same team; it may not widen itself.
+	var generation int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT generation FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&generation))
+	child := identity.Principal{
+		Kind:      p.Kind,
+		SubjectID: p.SubjectID,
+		Scopes:    []string{authorization.FlagSubmit},
+		Bounds:    identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID, Generation: generation},
+	}
+	delegated := credentials.Token{Name: "delegated", Principal: child, ExpiresAt: time.Now().Add(time.Minute)}
+	_, _, err = service.Issue(ctx, p, delegated)
+	require.ErrorIs(t, err, credentials.ErrNotReady, "assignment delegation must wait for active+ready")
+	_, err = pool.Exec(ctx, "UPDATE assignments SET outcome='ready' WHERE id=$1", f.AssignmentID)
+	require.NoError(t, err)
+	_, childRaw, err := service.Issue(ctx, p, delegated)
+	require.NoError(t, err)
+	cp, err := service.Authenticate(ctx, childRaw)
+	require.NoError(t, err)
+	require.Equal(t, f.AssignmentID, cp.Bounds.AssignmentID)
+	require.Equal(t, []string{authorization.FlagSubmit}, cp.Scopes)
+
+	broader := portal
+	_, _, err = service.Issue(ctx, p, credentials.Token{Name: "widen", Principal: broader, ExpiresAt: time.Now().Add(time.Minute)})
+	require.Error(t, err)
+	otherAssignment := child
+	otherAssignment.Bounds.TeamID = "another-team"
+	_, _, err = service.Issue(ctx, p, credentials.Token{Name: "cross-team", Principal: otherAssignment, ExpiresAt: time.Now().Add(time.Minute)})
+	require.Error(t, err)
+
+	require.NoError(t, service.Revoke(ctx, issuer, token.ID))
+	_, err = service.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	_, err = service.Authenticate(ctx, childRaw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated, "revoking the portal credential must revoke its delegated assignment credential")
+}
+
 func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()

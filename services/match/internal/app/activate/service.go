@@ -2,6 +2,7 @@ package activate
 
 import (
 	"context"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
 	"log"
 	"time"
@@ -33,7 +34,14 @@ func (s *Service) Activate(ctx context.Context, p identity.Principal, id string)
 	if p.SubjectID == "" {
 		return identity.ErrUnauthenticated
 	}
-	if (p.Kind != identity.User && p.Kind != identity.Team) || p.TokenID != "" || p.CampaignID == "" || p.TeamID == "" {
+	if p.CampaignID == "" || p.TeamID == "" {
+		return identity.ErrForbidden
+	}
+	if p.TokenID != "" {
+		if err := authorization.Check(p, authorization.EnvironmentActivate, identity.Bounds{CampaignID: p.CampaignID, TeamID: p.TeamID}); err != nil {
+			return err
+		}
+	} else if p.Kind != identity.User && p.Kind != identity.Team {
 		return identity.ErrForbidden
 	}
 	return s.coordinator.Run(ctx, id, func(inner context.Context) error { return s.activate(inner, p, id) })

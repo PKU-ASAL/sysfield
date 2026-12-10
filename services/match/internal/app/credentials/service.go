@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"time"
 )
@@ -23,6 +24,10 @@ type Token struct {
 	ExpiresAt time.Time          `json:"expires_at"`
 	CreatedAt time.Time          `json:"created_at"`
 	RevokedAt *time.Time         `json:"revoked_at,omitempty"`
+	// ParentCredentialID links a delegated assignment credential to the
+	// 选手端操作凭据 that issued it. It is internal: revoking the parent
+	// revokes the child, and the child stops authenticating immediately.
+	ParentCredentialID string `json:"-"`
 }
 type Repository interface {
 	Create(context.Context, identity.Principal, Token, string) error
@@ -42,7 +47,20 @@ func (s *Service) Issue(ctx context.Context, issuer identity.Principal, t Token)
 		return Token{}, "", identity.ErrForbidden
 	}
 	if issuer.TokenID != "" {
-		return Token{}, "", identity.ErrForbidden
+		// A 选手端操作凭据 may delegate only downward: one assignment's
+		// flag:submit credential for the same team. It can never mint another
+		// portal credential, a service credential, or a broader scope.
+		if !authorization.ValidContestantPortalScopes(issuer.Scopes) ||
+			t.Principal.Kind != issuer.Kind || t.Principal.SubjectID != issuer.SubjectID ||
+			len(t.Principal.Scopes) != 1 || t.Principal.Scopes[0] != authorization.FlagSubmit ||
+			t.Principal.Bounds.CampaignID != issuer.Bounds.CampaignID ||
+			t.Principal.Bounds.TeamID != issuer.Bounds.TeamID ||
+			t.Principal.Bounds.AssignmentID == "" {
+			return Token{}, "", identity.ErrForbidden
+		}
+		if !issuer.TokenExpiresAt.IsZero() && t.ExpiresAt.After(issuer.TokenExpiresAt) {
+			t.ExpiresAt = issuer.TokenExpiresAt
+		}
 	}
 	if t.Name == "" || len(t.Name) > 80 || !t.ExpiresAt.After(time.Now()) || t.ExpiresAt.After(time.Now().Add(30*24*time.Hour)) || len(t.Principal.Scopes) == 0 {
 		return Token{}, "", ErrInvalidRequest
@@ -74,6 +92,20 @@ func (s *Service) List(ctx context.Context, p identity.Principal, assignment str
 }
 func (s *Service) Revoke(ctx context.Context, p identity.Principal, id string) error {
 	if p.SubjectID == "" || p.TokenID != "" {
+		return identity.ErrForbidden
+	}
+	return s.store.Revoke(ctx, p, id)
+}
+
+// RevokeIssued is compensation for a credential this server process just
+// created: it admits a 选手端操作凭据 so a failed package save does not leave an
+// orphan delegated flag credential. It is not an HTTP capability; the store
+// still requires the caller to be the credential's issuer.
+func (s *Service) RevokeIssued(ctx context.Context, p identity.Principal, id string) error {
+	if p.SubjectID == "" {
+		return identity.ErrForbidden
+	}
+	if p.TokenID != "" && !authorization.ValidContestantPortalScopes(p.Scopes) {
 		return identity.ErrForbidden
 	}
 	return s.store.Revoke(ctx, p, id)

@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   BookOpen,
   Archive,
+  KeyRound,
 } from "lucide-react";
 import { api } from "../../lib/api";
 import type {
@@ -415,6 +416,12 @@ function Task({
                   icon: BookOpen,
                 },
                 {
+                  name: ".env",
+                  description:
+                    "提交 flag 所需的地址与凭据，仅包含在 ZIP 中",
+                  icon: KeyRound,
+                },
+                {
                   name: "提交 flag skill",
                   description: "提交接口、身份验证与结果处理指引",
                   icon: BookOpen,
@@ -523,7 +530,7 @@ function Task({
             <p className="text-xs text-muted-foreground" role="status">
               {pending
                 ? "正在准备下载，请稍候…"
-                : "首次使用建议下载 ZIP，包含全部配置与文档。请妥善保管接入凭证。"}
+                : "首次使用建议下载 ZIP，包含全部配置、文档和 .env 凭据。请妥善保管接入凭证。"}
             </p>
           </CardFooter>
         </Card>

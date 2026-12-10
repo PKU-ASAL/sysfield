@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/stretchr/testify/require"
@@ -44,7 +45,8 @@ func TestServiceAuthorizesPrincipalAndKeepsCommittedSwitchOnRevokeFailure(t *tes
 	}{
 		{"anonymous", identity.Principal{}, identity.ErrUnauthenticated},
 		{"other team", identity.Principal{SubjectID: "user", Kind: identity.User, CampaignID: "camp", TeamID: "other"}, identity.ErrForbidden},
-		{"agent", identity.Principal{SubjectID: "user", Kind: identity.User, CampaignID: "camp", TeamID: "team", TokenID: "token"}, identity.ErrForbidden},
+		{"agent", identity.Principal{SubjectID: "user", Kind: identity.User, CampaignID: "camp", TeamID: "team", TokenID: "token", Scopes: []string{authorization.FlagSubmit}}, identity.ErrForbidden},
+		{"portal credential", identity.Principal{SubjectID: "user", Kind: identity.User, CampaignID: "camp", TeamID: "team", TokenID: "portal", Scopes: authorization.ContestantPortalScopes, Bounds: identity.Bounds{CampaignID: "camp", TeamID: "team"}}, nil},
 		{"service", identity.Principal{SubjectID: "svc", Kind: identity.Service, CampaignID: "camp", TeamID: "team"}, identity.ErrForbidden},
 		{"contestant", identity.Principal{SubjectID: "user", Kind: identity.User, CampaignID: "camp", TeamID: "team"}, nil},
 	} {

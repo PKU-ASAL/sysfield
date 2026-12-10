@@ -32,9 +32,9 @@ func (s *Server) requireAuthentication(next http.Handler) http.Handler {
 			writeSecurityError(w, err)
 			return
 		}
-		if r.Method == "POST" && (strings.HasSuffix(r.URL.Path, "/submit") || r.URL.Path == "/v1/credentials") {
+		if r.Method == "POST" && (strings.HasSuffix(r.URL.Path, "/submit") || r.URL.Path == "/v1/credentials" || r.URL.Path == "/v1/contestant/portal-package") {
 			limit := 60
-			if r.URL.Path == "/v1/credentials" {
+			if r.URL.Path == "/v1/credentials" || r.URL.Path == "/v1/contestant/portal-package" {
 				limit = 10
 			}
 			key := "credentials:" + p.SubjectID
@@ -126,6 +126,29 @@ func (s *Server) requireContestant(next http.HandlerFunc) http.HandlerFunc {
 		p := authentication.Principal(r.Context())
 		if p.CampaignID == "" || p.TeamID == "" || p.TokenID != "" {
 			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// requirePortal admits the contestant's browser session or a campaign+team
+// scoped 选手端操作凭据 carrying action. A portal credential is bound to one
+// team for the whole campaign, so handlers that act on an assignment still
+// resolve and check that assignment's ownership themselves.
+func (s *Server) requirePortal(action string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := authentication.Principal(r.Context())
+		if p.TokenID == "" {
+			if p.CampaignID == "" || p.TeamID == "" {
+				writeSecurityError(w, identity.ErrForbidden)
+				return
+			}
+			next(w, r)
+			return
+		}
+		if err := authorization.Check(p, action, authorization.Resource{CampaignID: p.CampaignID, TeamID: p.TeamID}); err != nil {
+			writeSecurityError(w, err)
 			return
 		}
 		next(w, r)

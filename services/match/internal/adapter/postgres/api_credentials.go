@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const tokenColumns = `id,name,subject_kind,subject_user_id,subject_external_id,scopes,campaign_id,team_id,assignment_id,generation,created_at,expires_at,revoked_at,COALESCE(source_login_credential,'')`
+const tokenColumns = `id,name,subject_kind,subject_user_id,subject_external_id,scopes,campaign_id,team_id,assignment_id,generation,created_at,expires_at,revoked_at,COALESCE(source_login_credential,''),COALESCE(parent_credential_id,'')`
 
 func principalColumns(p identity.Principal) (any, any) {
 	if p.Kind == identity.User {
@@ -26,7 +26,7 @@ func scanToken(row pgx.Row) (credentials.Token, error) {
 	p := &t.Principal
 	b := &p.Bounds
 	var userID, externalID *string
-	err := row.Scan(&t.ID, &t.Name, &p.Kind, &userID, &externalID, &p.Scopes, &b.CampaignID, &b.TeamID, &b.AssignmentID, &b.Generation, &t.CreatedAt, &t.ExpiresAt, &t.RevokedAt, &p.SourceCredential)
+	err := row.Scan(&t.ID, &t.Name, &p.Kind, &userID, &externalID, &p.Scopes, &b.CampaignID, &b.TeamID, &b.AssignmentID, &b.Generation, &t.CreatedAt, &t.ExpiresAt, &t.RevokedAt, &p.SourceCredential, &t.ParentCredentialID)
 	if err != nil {
 		return t, err
 	}
@@ -36,12 +36,13 @@ func scanToken(row pgx.Row) (credentials.Token, error) {
 		p.SubjectID = *externalID
 	}
 	p.TokenID = t.ID
+	p.TokenExpiresAt = t.ExpiresAt
 	p.CampaignID = b.CampaignID
 	p.TeamID = b.TeamID
 	return t, err
 }
 func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t credentials.Token, hash string) error {
-	if issuer.TokenID != "" || issuer.SubjectID == "" {
+	if issuer.SubjectID == "" {
 		return identity.ErrForbidden
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -51,8 +52,12 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 	defer tx.Rollback(ctx)
 	p := t.Principal
 	b := p.Bounds
+	parentCredentialID := ""
 	// User credentials always inherit their issuer. Only administrators may create services.
 	if p.Kind == identity.Service {
+		if issuer.TokenID != "" {
+			return identity.ErrForbidden
+		}
 		var role, status string
 		if !issuer.IsAdmin() {
 			return identity.ErrForbidden
@@ -81,8 +86,54 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 				return err
 			}
 		}
+	} else if b.AssignmentID == "" {
+		// 选手端操作凭据: campaign+team bound, deliberately not pinned to one
+		// assignment so it can list, switch and download across the team. Only a
+		// browser session issues it; a portal credential may not mint another.
+		if issuer.TokenID != "" {
+			return identity.ErrForbidden
+		}
+		if p.Kind != issuer.Kind || p.SubjectID != issuer.SubjectID || b.Generation != 0 {
+			return identity.ErrForbidden
+		}
+		if !authorization.ValidContestantPortalScopes(p.Scopes) {
+			return identity.ErrForbidden
+		}
+		if b.CampaignID == "" || b.TeamID == "" || issuer.CampaignID != b.CampaignID || issuer.TeamID != b.TeamID {
+			return identity.ErrForbidden
+		}
+		if issuer.ScopeCampaignID != "" && (issuer.ScopeCampaignID != b.CampaignID || issuer.ScopeTeamID != b.TeamID) {
+			return identity.ErrForbidden
+		}
+		userID, _ := principalColumns(p)
+		var valid bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM campaigns c JOIN campaign_teams t ON t.campaign_id=c.id AND t.team_id=$2
+			WHERE c.id=$1 AND c.state='open' AND c.window_close_at>now() AND c.window_close_at>=$3
+			AND (($4='team' AND t.member_user_id IS NULL) OR (t.member_user_id=$5 AND EXISTS(SELECT 1 FROM users u WHERE u.id=$5 AND u.status='approved'))))`,
+			b.CampaignID, b.TeamID, t.ExpiresAt, p.Kind, userID).Scan(&valid); err != nil {
+			return err
+		}
+		if !valid {
+			return credentials.ErrInvalidRequest
+		}
+		if issuer.SourceCredential != "" {
+			var active bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_tokens WHERE token_hash=$1 AND campaign_id=$2 AND team_id=$3 AND revoked_at IS NULL AND expires_at>now())`, issuer.SourceCredential, b.CampaignID, b.TeamID).Scan(&active); err != nil {
+				return err
+			}
+			if !active {
+				return identity.ErrUnauthenticated
+			}
+		}
 	} else {
-		if p.Kind != issuer.Kind || p.SubjectID != issuer.SubjectID || b.AssignmentID == "" {
+		if issuer.TokenID != "" {
+			if err = validateDelegatingPortal(ctx, tx, issuer, t); err != nil {
+				return err
+			}
+			parentCredentialID = issuer.TokenID
+		}
+		if p.Kind != issuer.Kind || p.SubjectID != issuer.SubjectID {
 			return identity.ErrForbidden
 		}
 		if issuer.ScopeCampaignID != "" && (issuer.ScopeCampaignID != b.CampaignID || issuer.ScopeTeamID != b.TeamID) {
@@ -145,7 +196,7 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 	}
 	subjectUserID, subjectExternalID := principalColumns(p)
 	issuerUserID, issuerExternalID := principalColumns(issuer)
-	_, err = tx.Exec(ctx, `INSERT INTO api_credentials(id,name,token_hash,subject_kind,subject_user_id,subject_external_id,issuer_kind,issuer_user_id,issuer_external_id,scopes,campaign_id,team_id,assignment_id,generation,created_at,expires_at,source_login_credential) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULLIF($17,''))`, t.ID, t.Name, hash, p.Kind, subjectUserID, subjectExternalID, issuer.Kind, issuerUserID, issuerExternalID, p.Scopes, b.CampaignID, b.TeamID, b.AssignmentID, b.Generation, t.CreatedAt, t.ExpiresAt, issuer.SourceCredential)
+	_, err = tx.Exec(ctx, `INSERT INTO api_credentials(id,name,token_hash,subject_kind,subject_user_id,subject_external_id,issuer_kind,issuer_user_id,issuer_external_id,scopes,campaign_id,team_id,assignment_id,generation,created_at,expires_at,source_login_credential,parent_credential_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULLIF($17,''),NULLIF($18,''))`, t.ID, t.Name, hash, p.Kind, subjectUserID, subjectExternalID, issuer.Kind, issuerUserID, issuerExternalID, p.Scopes, b.CampaignID, b.TeamID, b.AssignmentID, b.Generation, t.CreatedAt, t.ExpiresAt, issuer.SourceCredential, parentCredentialID)
 	if err != nil {
 		return err
 	}
@@ -154,12 +205,49 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 	}
 	return tx.Commit(ctx)
 }
+
+// validateDelegatingPortal restricts token-to-token issuance to the one case
+// the package manager needs: a live 选手端操作凭据 handing out a strictly
+// narrower, single-assignment flag credential for the same team.
+func validateDelegatingPortal(ctx context.Context, tx pgx.Tx, issuer identity.Principal, t credentials.Token) error {
+	var scopes []string
+	var campaignID, teamID string
+	var revokedAt *time.Time
+	var expiresAt time.Time
+	if err := tx.QueryRow(ctx, `SELECT scopes,campaign_id,team_id,revoked_at,expires_at FROM api_credentials WHERE id=$1 FOR SHARE`, issuer.TokenID).Scan(&scopes, &campaignID, &teamID, &revokedAt, &expiresAt); err != nil {
+		return securityErr(err)
+	}
+	p := t.Principal
+	if revokedAt != nil || !expiresAt.After(time.Now()) ||
+		!authorization.ValidContestantPortalScopes(scopes) ||
+		campaignID != issuer.CampaignID || teamID != issuer.TeamID ||
+		p.Kind != issuer.Kind || p.SubjectID != issuer.SubjectID ||
+		len(p.Scopes) != 1 || p.Scopes[0] != authorization.FlagSubmit ||
+		p.Bounds.CampaignID != campaignID || p.Bounds.TeamID != teamID ||
+		p.Bounds.AssignmentID == "" ||
+		t.ExpiresAt.After(expiresAt) {
+		return identity.ErrForbidden
+	}
+	return nil
+}
+
 func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity.Principal, error) {
 	t, err := scanToken(s.pool.QueryRow(ctx, `SELECT `+tokenColumns+` FROM api_credentials WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()`, hash))
 	if err != nil {
 		return identity.Principal{}, securityErr(err)
 	}
 	p := t.Principal
+	if t.ParentCredentialID != "" {
+		// A delegated assignment credential dies with the 选手端操作凭据 that
+		// issued it, even if the child's own expiry is later.
+		var parentLive bool
+		if err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM api_credentials WHERE id=$1 AND revoked_at IS NULL AND expires_at>now())`, t.ParentCredentialID).Scan(&parentLive); err != nil {
+			return identity.Principal{}, err
+		}
+		if !parentLive {
+			return identity.Principal{}, identity.ErrUnauthenticated
+		}
+	}
 	if p.SourceCredential != "" {
 		var valid bool
 		if err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_tokens WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now())`, p.SourceCredential).Scan(&valid); err != nil {
@@ -180,11 +268,28 @@ func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity
 		}
 		return p, nil
 	}
+	userID, _ := principalColumns(p)
+	if p.Bounds.AssignmentID == "" {
+		// A 选手端操作凭据 stays valid while its campaign is open and the team
+		// still exists. Per-assignment seat checks happen in the handlers.
+		var member bool
+		err = s.pool.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM campaigns c JOIN campaign_teams t ON t.campaign_id=c.id AND t.team_id=$2
+			WHERE c.id=$1 AND c.state='open' AND c.window_close_at>now()
+			AND (($3='team' AND t.member_user_id IS NULL) OR (t.member_user_id=$4 AND EXISTS(SELECT 1 FROM users u WHERE u.id=$4 AND u.status='approved'))))`,
+			p.CampaignID, p.TeamID, p.Kind, userID).Scan(&member)
+		if err != nil {
+			return identity.Principal{}, err
+		}
+		if !member {
+			return identity.Principal{}, identity.ErrUnauthenticated
+		}
+		return p, nil
+	}
 	if err = requireRelease(ctx, s.pool, p.Bounds.AssignmentID); err != nil {
 		return identity.Principal{}, identity.ErrUnauthenticated
 	}
 	var member bool
-	userID, _ := principalColumns(p)
 	requiresReady := slices.Contains(p.Scopes, authorization.FlagSubmit)
 	err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignments a JOIN campaigns c ON c.id=a.campaign_id
 		JOIN campaign_teams t ON t.campaign_id=a.campaign_id AND t.team_id=$3
@@ -247,6 +352,12 @@ func (s *SecurityStore) Revoke(ctx context.Context, p identity.Principal, id str
 	}
 	if tag.RowsAffected() == 0 {
 		return identity.ErrForbidden
+	}
+	// Revoking a 选手端操作凭据 also revokes the assignment credentials it
+	// delegated, so an already-downloaded access package cannot keep submitting
+	// flags after the portal credential is revoked.
+	if _, err = tx.Exec(ctx, `UPDATE api_credentials SET revoked_at=COALESCE(revoked_at,now()) WHERE parent_credential_id=$1 AND revoked_at IS NULL`, id); err != nil {
+		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO security_events(subject_kind,subject_user_id,subject_external_id,credential_id,action) VALUES($1,$2,$3,$4,'credential.revoke')`, p.Kind, userID, externalID, id)
 	if err != nil {

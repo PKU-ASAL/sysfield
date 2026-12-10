@@ -53,6 +53,33 @@ func TestReadIsPureAndProvisionReusesResult(t *testing.T) {
 	require.Equal(t, 2, builds)
 }
 
+func TestStoreTokenAttachesToPreparedPackageWithoutRebuilding(t *testing.T) {
+	m := &memory{}
+	builds := 0
+	s := NewWithReceipt(m, func(context.Context, string) (int64, time.Time, error) {
+		return 1, time.Now().Add(time.Hour), nil
+	}, func(context.Context, string) (Package, Receipt, error) {
+		builds++
+		return Package{WireGuardConfig: "key"}, Receipt{}, nil
+	})
+	first, err := s.Ensure(t.Context(), "a")
+	require.NoError(t, err)
+	require.Empty(t, first.AccessToken)
+	require.Equal(t, 1, builds)
+
+	got, stored, err := s.StoreToken(t.Context(), "a", "cf_new")
+	require.NoError(t, err)
+	require.True(t, stored)
+	require.Equal(t, "cf_new", got.AccessToken)
+	require.Equal(t, "key", got.WireGuardConfig)
+	require.Equal(t, 1, builds, "attaching a token must not mint another profile")
+
+	again, stored, err := s.StoreToken(t.Context(), "a", "cf_other")
+	require.NoError(t, err)
+	require.False(t, stored)
+	require.Equal(t, "cf_new", again.AccessToken)
+}
+
 func TestProvisionCleansGrantWhenVersionChanges(t *testing.T) {
 	m := &memory{}
 	version := int64(1)
