@@ -359,6 +359,16 @@ func (s *SecurityStore) Revoke(ctx context.Context, p identity.Principal, id str
 	if _, err = tx.Exec(ctx, `UPDATE api_credentials SET revoked_at=COALESCE(revoked_at,now()) WHERE parent_credential_id=$1 AND revoked_at IS NULL`, id); err != nil {
 		return err
 	}
+	// The cached package still embeds the plaintext credential. Invalidate it in
+	// the same transaction so re-downloading the package mints a fresh token
+	// instead of returning a revoked one from encrypted storage.
+	if _, err = tx.Exec(ctx, `DELETE FROM provisioned_packages
+ WHERE assignment_id IN (
+   SELECT assignment_id FROM api_credentials
+   WHERE (id=$1 OR parent_credential_id=$1) AND assignment_id <> ''
+ )`, id); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO security_events(subject_kind,subject_user_id,subject_external_id,credential_id,action) VALUES($1,$2,$3,$4,'credential.revoke')`, p.Kind, userID, externalID, id)
 	if err != nil {
 		return err

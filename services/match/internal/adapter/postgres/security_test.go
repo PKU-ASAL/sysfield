@@ -151,11 +151,17 @@ func TestContestantPortalCredentialLifecycle(t *testing.T) {
 	_, _, err = service.Issue(ctx, p, credentials.Token{Name: "cross-team", Principal: otherAssignment, ExpiresAt: time.Now().Add(time.Minute)})
 	require.Error(t, err)
 
+	_, err = pool.Exec(ctx, `INSERT INTO provisioned_packages(assignment_id,assignment_version,encrypted_payload,expires_at) VALUES($1,0,'ciphertext',now()+interval '1 hour')`, f.AssignmentID)
+	require.NoError(t, err)
+
 	require.NoError(t, service.Revoke(ctx, issuer, token.ID))
 	_, err = service.Authenticate(ctx, raw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 	_, err = service.Authenticate(ctx, childRaw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated, "revoking the portal credential must revoke its delegated assignment credential")
+	var packages int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM provisioned_packages WHERE assignment_id=$1`, f.AssignmentID).Scan(&packages))
+	require.Zero(t, packages, "revoking the credential must invalidate the cached package")
 }
 
 func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
