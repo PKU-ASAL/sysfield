@@ -177,6 +177,15 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 				continue
 			}
 		}
+		suspendingCurrent := generation == r.Assignment.Generation && r.SuspendPending
+		if suspendingCurrent {
+			cleanup, err := l.abandonUnadmittedApply(ctx, *op, RuntimeIntentSuspend, r.Assignment.SuspendRevision)
+			if err != nil || cleanup != nil {
+				// Let the next round verify absence for the new suspension
+				// before completing it, without submitting a Destroy.
+				return true, name, err
+			}
+		}
 		if applyWillNotRun(*op) {
 			if l.applyStore == nil {
 				return true, name, ErrApplyAdmissionUnconfirmed
@@ -187,7 +196,7 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 			// replacement was subsequently suspended. Its topology cannot use
 			// the current generation's suspension identity. Archive is handled
 			// before this recovery path by processRecord.
-			if generation == r.Assignment.Generation && r.SuspendPending {
+			if suspendingCurrent {
 				intent = RuntimeIntentSuspend
 				revision = r.Assignment.SuspendRevision
 			}
@@ -195,6 +204,11 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 				cleanup, err := l.applyStore.HandoffFailedApply(ctx, *op, intent, revision)
 				if err != nil {
 					return true, name, err
+				}
+				if suspendingCurrent && op.LastError == "apply_not_admitted" {
+					// Resume a handoff interrupted after the absence check
+					// blocked the Apply, but before the suspension was recorded.
+					return true, name, nil
 				}
 				return true, name, l.stepRuntime(ctx, cleanup)
 			}
