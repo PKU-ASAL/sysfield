@@ -253,8 +253,8 @@ providers:
 
 VM 制品放在 `SYSBOX_VM_ARTIFACT_DIR`（默认 `/var/lib/sysbox/vm-artifacts`），三层 qcow2 的
 backing 链必须指向**宿主上真实存在**的绝对路径：libvirtd 在宿主命名空间里自己解析 backing，
-容器内的路径映射对它无效。挂载时用同路径（`${SYSBOX_VM_ARTIFACT_DIR}:${SYSBOX_VM_ARTIFACT_DIR}`），
-不要映射到 `/var/lib/sysbox/vm-artifacts` 以外的位置。
+容器内的路径映射对它无效。`SYSBOX_VM_ARTIFACT_DIR` 不是默认路径时，在宿主上把
+`/var/lib/sysbox/vm-artifacts` 符号链接到它。
 
 ## 构建要求（镜像）
 
