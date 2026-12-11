@@ -1,0 +1,27 @@
+# Host provider override for the VM overlay. Copy to
+# deploy/config/sysbox/host.local.yaml; scripts/sysbox_setup.py merges it onto
+# the tracked host.yaml and publishes the result as the host supervisor config.
+# Container paths below match the mounts in compose.vm.yml.
+providers:
+  firecracker:
+    enabled: true
+    binary: /opt/sysbox/bin/firecracker
+    # Firecracker runs only under the jailer. compose.vm.yml prepares the
+    # delegated cgroup parent before the host supervisor starts.
+    jailer: /opt/sysbox/bin/jailer
+    jail_root: /var/lib/sysbox/jails
+    cgroup_parent: sysbox/firecracker
+    workdir: /var/lib/sysbox/firecracker
+  libvirt:
+    enabled: true
+    # Host libvirt opens these disks: keep the default SYSBOX_LIBVIRT_HOST_DIR,
+    # which compose.vm.yml mounts at the same path inside the container.
+    workdir: /var/lib/sysfield-libvirt/workdir
+artifacts:
+  roots:
+    - /var/cache/sysbox
+    - /var/lib/sysbox/vm-artifacts
+  policy:
+    cache_mode: on_demand
+    verify: warn
+  registries: []
