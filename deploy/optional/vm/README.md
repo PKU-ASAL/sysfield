@@ -21,7 +21,7 @@ does not move deployed VM artifacts.
 - Linux host with `sudo test -r -w /dev/kvm`.
 - Firecracker and jailer binaries of the version Sysbox pins, with SHA-256
   recorded by the operator, owned by root along with their parent directories.
-- cgroup v2 with `cgroup.kill`. The `vm-cgroups` one-shot service creates the
+- cgroup v2 with `cgroup.kill`. The `sysbox-host` entrypoint creates the
   delegated `sysbox/firecracker` cgroup parent before the host supervisor starts.
 - `ubuntu-24.04.ext4` in `SYSBOX_VM_ARTIFACT_DIR`, verified against a recorded
   SHA-256 before use.
