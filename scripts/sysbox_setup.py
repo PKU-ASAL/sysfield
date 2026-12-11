@@ -3,7 +3,9 @@
 `check` is read-only and reports the persisted initialization stage, missing
 items, conflict categories and the only safe actions. `prepare` and `enroll`
 re-run the same classification under the instance bootstrap lock and publish
-files atomically; an old report is never trusted.
+files atomically; an old report is never trusted. `reconfigure` republishes the
+generated configuration files of a prepared instance while its Sysbox services
+are stopped; it never touches keys, authority or identities.
 
 All secret material stays in the selected instance. Identity contents, keys,
 database credentials and full private configuration are never printed. Docker
@@ -28,6 +30,8 @@ from compose import run
 from instance import ROOT, resolve_instance
 
 REPORT_PREFIX = 'SYSBOX_SETUP_REPORT '
+REPLACED_PREFIX = 'SYSBOX_SETUP_REPLACED '
+SYSBOX_SERVICES = ('sysbox-api', 'sysbox-host', 'sysbox-agent')
 FAULT_EXIT = 75
 
 # AGENT_ID and API_URL are interpolated into a POSIX ERE used by grep. The
@@ -233,6 +237,22 @@ ensure_dir() { # path mode uid gid label
   fi
 }
 
+# Configuration drift is the only conflict reconfigure may resolve; the
+# prepared marker is inaccurate only because of that drift.
+only_config_drift() {
+  drift=0
+  old_ifs=$IFS; IFS=,
+  for c in $conflicts; do
+    case $c in
+      configuration_drift_api|configuration_drift_host|configuration_drift_worker) drift=1 ;;
+      marker_inaccurate) ;;
+      *) IFS=$old_ifs; return 1 ;;
+    esac
+  done
+  IFS=$old_ifs
+  [ "$drift" = 1 ]
+}
+
 identity_valid() { # path
   f=$1
   [ -f "$f" ] || return 1
@@ -379,6 +399,10 @@ classify() {
     fi
   fi
 
+  if [ "$registration_unknown" = 0 ] && [ "$marker_exists" = 1 ] && [ "$prep_missing" -eq 0 ] && only_config_drift; then
+    add_action reconfigure
+  fi
+
   if [ "$registration_unknown" = 1 ]; then
     stage=registration_unknown; blocked=true
   elif [ -n "$conflicts" ]; then
@@ -473,6 +497,39 @@ action_prepare() {
     add_conflict verification_failed; stage=conflict; blocked=true; report; exit 1
   fi
   stage=prepared; idempotent=true; report; exit 0
+}
+
+action_reconfigure() {
+  if [ "$stage" = registration_unknown ]; then report; exit 1; fi
+  if [ "$marker_exists" = 0 ] || [ "$prep_missing" -gt 0 ]; then
+    add_conflict preparation_incomplete; stage=conflict; blocked=true; report; exit 1
+  fi
+  if [ -z "$conflicts" ]; then idempotent=true; report; exit 0; fi
+  if ! only_config_drift; then report; exit 1; fi
+  if [ "$PAYLOAD" != config ]; then
+    add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
+  fi
+  payload_dir=$(mktemp -d)
+  if ! tar -xpf - -C "$payload_dir"; then
+    add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
+  fi
+  for item in api/sysbox.yaml:600:$EXPECTED_API_CONFIG_SHA256 host/sysbox.yaml:600:$EXPECTED_HOST_CONFIG_SHA256 worker/agent.yaml:444:$EXPECTED_AGENT_CONFIG_SHA256; do
+    name=${item%%:*}; rest=${item#*:}; mode=${rest%%:*}; expected=${rest#*:}
+    old=$(sha_of "$SETUP/$name")
+    [ "$old" = "$expected" ] && continue
+    if [ "$(sha_of "$payload_dir/$name")" != "$expected" ]; then
+      add_conflict configuration_payload_missing; stage=conflict; blocked=true; report; exit 1
+    fi
+    publish "$payload_dir/$name" "$SETUP/$name" "$mode" "$OWNER_UID" "$OWNER_GID"
+    printf 'SYSBOX_SETUP_REPLACED %s old=%s new=%s\n' "$name" "$old" "$expected"
+  done
+  rm -rf "$payload_dir"
+  if ! verify_prepare yes; then
+    add_conflict verification_failed; stage=conflict; blocked=true; report; exit 1
+  fi
+  classify; report
+  if [ "$blocked" = true ]; then exit 1; fi
+  exit 0
 }
 
 install_identity_copy() { # source
@@ -587,6 +644,7 @@ case "$ACTION" in
     ;;
   prepare) action_prepare ;;
   enroll) action_enroll ;;
+  reconfigure) action_reconfigure ;;
   *) echo 'unknown setup action' >&2; exit 2 ;;
 esac
 '''
@@ -615,6 +673,21 @@ def parse_report(output: str) -> dict:
                 'conflicts': split_list(fields['conflicts']), 'actions': split_list(fields['actions']),
                 'idempotent': fields['idempotent'] == 'true', 'blocked': fields['blocked'] == 'true'}
     raise ValueError('setup step produced no report')
+
+
+def replaced_configs(output: str) -> list[str]:
+    return [line[len(REPLACED_PREFIX):] for line in output.splitlines() if line.startswith(REPLACED_PREFIX)]
+
+
+def running_sysbox_services(ctx) -> list[str]:
+    running = run(ctx, 'ps', '--status', 'running', '--status', 'restarting', '--services',
+                  capture_output=True).stdout.split()
+    return [service for service in SYSBOX_SERVICES if service in running]
+
+
+def config_payload(settings: dict) -> bytes:
+    return archive({name: (data, 0o444 if name.startswith('worker/') else 0o600, 0)
+                    for name, data in configurations({'host_backend': settings['backend']}, settings['agent_id']).items()})
 
 
 def digest(data: bytes) -> str:
@@ -722,18 +795,21 @@ def run_step(ctx, image: str, action: str, settings: dict, *, payload: bytes = b
             temporary.unlink(missing_ok=True)
     if result is None:
         raise ValueError('Sysbox setup step did not run')
-    report = parse_report(result.stdout.decode('utf-8', 'replace')) if result.stdout else None
+    output = result.stdout.decode('utf-8', 'replace')
+    report = parse_report(output) if output else None
     if report is None:
         raise ValueError('Sysbox setup step did not report a state; preserve existing files')
     if result.returncode not in (0, 1, FAULT_EXIT):
         raise ValueError('Sysbox setup step failed; preserve existing files')
     report['exit_code'] = result.returncode
+    if replaced := replaced_configs(output):
+        report['replaced'] = replaced
     return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'prepare', 'enroll'])
+    parser.add_argument('action', choices=['check', 'prepare', 'enroll', 'reconfigure'])
     parser.add_argument('--env-file', type=Path, default=ROOT / '.env')
     parser.add_argument('--project', help='Compose project override; defaults to the environment file')
     parser.add_argument('--identity', type=Path, help='explicit previously enrolled identity; never rotated')
@@ -756,13 +832,22 @@ def main():
         if args.action == 'prepare':
             if args.identity:
                 raise ValueError('--identity applies to enroll, not prepare')
-            payload = archive({name: (data, 0o444 if name.startswith('worker/') else 0o600, 0)
-                               for name, data in configurations({'host_backend': settings['backend']}, settings['agent_id']).items()})
-            report = run_step(ctx, image, 'prepare', settings, payload=payload, payload_kind='config')
+            report = run_step(ctx, image, 'prepare', settings, payload=config_payload(settings), payload_kind='config')
             print(json.dumps(report, indent=2))
             if report['blocked'] or report['exit_code'] != 0:
                 raise SystemExit(1)
             print('Prepared signed-host configuration; start sysbox-api, then enroll.')
+            return 0
+        if args.action == 'reconfigure':
+            if args.identity:
+                raise ValueError('--identity applies to enroll, not reconfigure')
+            if running := running_sysbox_services(ctx):
+                raise SystemExit(f"Stop {', '.join(running)} before reconfigure; the services read configuration only at start.")
+            report = run_step(ctx, image, 'reconfigure', settings, payload=config_payload(settings), payload_kind='config')
+            print(json.dumps(report, indent=2))
+            if report['blocked'] or report['exit_code'] != 0:
+                raise SystemExit(1)
+            print('Configuration is current; start the stack to apply it.')
             return 0
         source_label = 'explicit identity' if identity else 'host enrollment'
         if identity:

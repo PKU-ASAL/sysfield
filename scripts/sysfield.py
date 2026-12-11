@@ -371,7 +371,8 @@ def main() -> None:
     sysbox_actions = sysbox.add_subparsers(dest='action', required=True)
     for action, description in [('check', '只读检查初始化阶段、缺失项与冲突'),
                                 ('prepare', '生成签名宿主配置，不注册身份'),
-                                ('enroll', '注册并安装宿主身份，不覆盖已存在身份')]:
+                                ('enroll', '注册并安装宿主身份，不覆盖已存在身份'),
+                                ('reconfigure', '停机后重新发布生成的 Sysbox 配置，不动密钥与身份')]:
         item = sysbox_actions.add_parser(action, help=description)
         item.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
         item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
