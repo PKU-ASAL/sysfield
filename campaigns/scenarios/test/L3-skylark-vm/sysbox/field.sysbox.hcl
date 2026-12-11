@@ -214,7 +214,7 @@ resource "sysbox_node" "edge" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "for i in $(seq 1 60); do grep -q portal.skylark.io /etc/nginx/conf.d/default.conf 2>/dev/null && break; sleep 1; done; exec nginx -g 'daemon off;'"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-edge-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "for i in $(seq 1 60); do grep -q portal.skylark.io /etc/nginx/conf.d/default.conf 2>/dev/null && break; sleep 1; done; exec nginx -g 'daemon off;'"]
     shell      = "none"
   }
 
@@ -254,7 +254,10 @@ resource "sysbox_node" "portal" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
+    # The OCI image points its Apache logs at /dev/stdout and /dev/stderr.
+    # Apache reopens those descriptors, which requires files instead of journal sockets.
+    # Access logs go to /dev/null: appended files would grow without bound under scanning.
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-portal-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 
@@ -297,7 +300,8 @@ resource "sysbox_node" "portal" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=PORTAL_FLAG", "--setenv=AUDIT_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "chmod 644 /var/www/html/api2/*.php /opt/skylark/init.php && sed -i 's#MYSQLHOST#${local.mysql}#g; s#GWHOST#${local.api_gw}#g; s#CONFIGHOST#${local.config}#g' /var/www/html/api2/*.php && sed -i 's#MYSQLHOST#${local.mysql}#g' /opt/skylark/init.php && php /opt/skylark/init.php"]
+    # The portal image keeps core utilities in /bin on a split-/usr rootfs.
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "--setenv=PORTAL_FLAG", "--setenv=AUDIT_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "chmod 644 /var/www/html/api2/*.php /opt/skylark/init.php && sed -i 's#MYSQLHOST#${local.mysql}#g; s#GWHOST#${local.api_gw}#g; s#CONFIGHOST#${local.config}#g' /var/www/html/api2/*.php && sed -i 's#MYSQLHOST#${local.mysql}#g' /opt/skylark/init.php && php /opt/skylark/init.php"]
     environment = {
       PORTAL_FLAG = "secret://input/portal-flag"
       AUDIT_FLAG  = "secret://input/audit-flag"
@@ -790,7 +794,7 @@ resource "sysbox_node" "backup" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec nginx -g 'daemon off;'"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-backup-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec nginx -g 'daemon off;'"]
     shell      = "none"
   }
 
@@ -841,7 +845,7 @@ resource "sysbox_node" "drupal" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-drupal-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 
@@ -978,7 +982,7 @@ resource "sysbox_node" "demo_portal" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-demo-portal-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 

@@ -1319,7 +1319,7 @@
   },
   "test/L3-skylark-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "dcfcf84af595f24495798f17338506636e6e95aeb4ea7e11dadaf5e96d13c8a1"
+      "sysbox/field.sysbox.hcl": "b942c561e842a5f6c2d10eba3d90b4fd24c476343ff67569bdc039351405502c"
     },
     "images": [
       {
