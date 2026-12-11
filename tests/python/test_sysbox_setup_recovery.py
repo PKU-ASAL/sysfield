@@ -113,7 +113,7 @@ def instance(tmp_path: Path):
         return base
 
     def run(action: str, *, stdin: bytes = b'', **kwargs) -> subprocess.CompletedProcess:
-        if action == 'prepare':
+        if action in ('prepare', 'reconfigure'):
             stdin = payload
             kwargs['payload_kind'] = 'config'
         return subprocess.run(['sh', '-c', sysbox_setup.STEP_SCRIPT], input=stdin, env=env(action, **kwargs),
@@ -254,6 +254,85 @@ def test_conflicts_are_reported_and_never_overwritten(tmp_path, damage, expected
     after = {path: path.read_bytes() for path in setup.rglob('*') if path.is_file()}
     for path, content in before.items():
         assert after[path] == content
+
+
+def install_stale_host_config(case) -> Path:
+    # A config published before an operator override changed the generated one.
+    config = case['dirs']['setup'] / 'host/sysbox.yaml'
+    config.write_bytes(b'{"providers": {"docker": {"enabled": true}}}')
+    config.chmod(0o600)
+    return config
+
+
+def test_reconfigure_republishes_only_drifted_config(tmp_path):
+    case = instance(tmp_path)
+    prepare(case)
+    enroll(case, allow_register=True)
+    config = install_stale_host_config(case)
+    stale = hashlib.sha256(config.read_bytes()).hexdigest()
+    setup = case['dirs']['setup']
+    kept = {path: path.read_bytes() for path in [*setup.rglob('*'), *case['dirs']['agent'].rglob('*')]
+            if path.is_file() and path != config}
+    observed = case['check']()
+    assert observed['blocked'] and observed['actions'] == ['reconfigure']
+
+    result = case['run']('reconfigure')
+    report = sysbox_setup.parse_report(result.stdout.decode())
+    assert result.returncode == 0, (report, result.stderr.decode())
+    assert report['stage'] == 'enrolled' and not report['blocked']
+    assert config.read_bytes() == case['configs']['host/sysbox.yaml']
+    assert oct(config.stat().st_mode & 0o777) == '0o600'
+    assert sysbox_setup.replaced_configs(result.stdout.decode()) == [
+        f"host/sysbox.yaml old={stale} new={case['expected']['host/sysbox.yaml']}"]
+    for path, content in kept.items():
+        assert path.read_bytes() == content
+    assert len([line for line in invoke_log(case['log']) if 'agent register' in line]) == 1
+    assert not case['check']()['blocked']
+
+
+def test_reconfigure_without_drift_changes_nothing(tmp_path):
+    case = instance(tmp_path)
+    prepare(case)
+    before = {path: path.stat().st_mtime_ns for path in case['dirs']['setup'].rglob('*')
+              if path.is_file() and path.name != '.bootstrap.lock'}
+    result = case['run']('reconfigure')
+    assert result.returncode == 0
+    assert not sysbox_setup.replaced_configs(result.stdout.decode())
+    for path, mtime in before.items():
+        assert path.stat().st_mtime_ns == mtime
+
+
+@pytest.mark.parametrize('damage,expected', [
+    ('derived_mismatch', 'derived_mismatch_api_issuer_key'),
+    ('unprepared', 'preparation_incomplete'),
+])
+def test_reconfigure_refuses_anything_but_config_drift(tmp_path, damage, expected):
+    case = instance(tmp_path)
+    setup = case['dirs']['setup']
+    if damage == 'unprepared':
+        (setup / 'host').mkdir()
+        install_stale_host_config(case)
+    else:
+        prepare(case)
+        install_stale_host_config(case)
+        (setup / 'api/issuer.key').write_text('different-material')
+    before = {path: path.read_bytes() for path in setup.rglob('*') if path.is_file()}
+    result = case['run']('reconfigure')
+    report = sysbox_setup.parse_report(result.stdout.decode())
+    assert result.returncode == 1 and expected in report['conflicts']
+    assert 'reconfigure' not in case['check']()['actions']
+    after = {path: path.read_bytes() for path in setup.rglob('*') if path.is_file()}
+    for path, content in before.items():
+        assert after[path] == content
+
+
+def test_reconfigure_refuses_while_sysbox_services_run(monkeypatch):
+    class Result:
+        stdout = 'sysfield-match\nsysbox-postgres\nsysbox-host\n'
+    calls = []
+    monkeypatch.setattr(sysbox_setup, 'run', lambda ctx, *args, **kwargs: calls.append(args) or Result())
+    assert sysbox_setup.running_sysbox_services(object()) == ['sysbox-host']
+    assert calls == [('ps', '--status', 'running', '--status', 'restarting', '--services')]
 
 
 def test_lost_registration_does_not_trigger_blind_reregistration(tmp_path):
