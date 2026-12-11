@@ -2,18 +2,18 @@ name: l1-firecracker-web
 version: 1
 provider: firecracker
 source:
-  sysfield_archive_sha256: 0efdfcc43eeeab11df1fa6afa35ab5abf0305618894b5415687865e23c6abb1e
-  sysbox_archive_sha256: 381a4ccebc0dd7f8915dfe99a4d401afca384c616d4cb1094d2bd074b8475e0b
+  # Sysbox scripts/prepare-fc-rootfs.sh input; the template is reproducible from it.
+  base_squashfs_sha256: f4fbb71a581c2f4cd204900ceaf280b71b031c58479250cb0430e0b29774ef5c
 guest:
   base_rootfs:
     source: /var/lib/sysbox/vm-artifacts/ubuntu-24.04.ext4
-    sha256: 805817d12bb6b341bec3fd38a9223dcacd71f5a4785a58e951d78ebe655c897f
+    sha256: cf5ddc1f07a61b2e05763f96c18a08579b3a6b12a6d7a63b383ae97afd59187d
     immutable_template: true
   l1_rootfs:
     source: /var/lib/sysbox/vm-artifacts/l1-firecracker-web.ext4
-    sha256: 46b40466f4fe227a30f6869f99dffe0f4952d3fc4505bdb0a0e3ed7471b2c6f9
+    sha256: af88d3d894947076b3a4b5b3ddf807732c45855c8d45807e502d79afe68ec503
     build: build-rootfs.sh
-    build_script_sha256: e10c2c01cabcc2aa62d50edd6231b63defcd6fc43babbbfe29ed2ea96f6ca31a
+    build_script_sha256: 577d608a6ef23792ff180a72179c3cde620d05e06d6dd18bde3a503634faf0f2
     ssh_socket_masked_before_boot: true
     per_assignment_writable_copy: true
   kernel:
@@ -26,11 +26,11 @@ service:
   injected_flag: secret://input/flag
   assignment_stable_flag: true
   files_sha256:
-    webapp.py: 15fde5840196553a6387e0e207d4f92ed0e41fac87219186a702d357a0512780
-    flaglization.sh: 78104a5f1de9f22b24dc0791df559c70db93f3bb157d73b90d8b3041ed6ab864
+    webapp.py: ce274717dd5f1ac5f7ea6024250a7f41c230a1acc39986351f06084bb1a9fa43
+    flaglization.sh: 3e1d25a6a341b841c89019ac7bfa5fe6273a09c7af2f749c45bc505da6641620
     guest-hardening.sh: 3f04211d9576eb8a2a0600a327512c181ecb0f43f5738d1bee8703f389880eac
     readme.txt: 28ec61b7d0be156f66056a9e66b1a5312fec1330a125da494c05965ef083d815
-    field.sysbox.hcl: dda1cfbfc399163f9aa27345393626667d4c824845454f413c33574c2e995fd0
+    field.sysbox.hcl: 50a686c3deea077a61877310f10cd898ddbcbcf158e257412bd5c978f6fd0ff2
 security:
   purpose: isolated_authorized_ctf_challenge
   challenge_path_confined_to_guest_app: true

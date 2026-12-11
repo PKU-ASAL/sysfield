@@ -18,8 +18,8 @@ substrate "libvirt" { alias = "local" }
 resource "sysbox_image" "server2025_management" {
   substrate    = substrate.libvirt.local
   kind         = "qcow2"
-  source       = "http://127.0.0.1:41987/server2025-member-20261120.qcow2"
-  sha256       = "fc27a6f4fca7b1631bbda5aca1383f8557f89b4b40acd4c19d927c2b3e3b1acb"
+  source       = "http://127.0.0.1:41987/server2025-member-20261209.qcow2"
+  sha256       = "6dfba118ff54ebcd8e576c3adfd96e0683224841ec92ebc5f4c9b9039f0c9983"
   architecture = "amd64"
   guest_family = "windows"
 }
@@ -27,8 +27,8 @@ resource "sysbox_image" "server2025_management" {
 resource "sysbox_image" "server2025_ad_ds_role" {
   substrate    = substrate.libvirt.local
   kind         = "qcow2"
-  source       = "http://127.0.0.1:41987/server2025-ad-ds-20261120.qcow2"
-  sha256       = "3faa13fb98b9566ee05222a34550d249e7885520295a55ccb41afbd58c403a22"
+  source       = "http://127.0.0.1:41987/server2025-ad-ds-20261209.qcow2"
+  sha256       = "68561a0d8e61a9ae84b6d321b80f3405025ab6b235575b3784b79f5eb77cd99b"
   architecture = "amd64"
   guest_family = "windows"
 }

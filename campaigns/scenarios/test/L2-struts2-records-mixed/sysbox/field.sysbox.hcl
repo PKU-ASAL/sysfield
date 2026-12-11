@@ -23,7 +23,7 @@ variable "team_index" {
 resource "sysbox_kernel" "fc_510" {
   substrate    = substrate.firecracker.fc
   source       = "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft"
-  sha256       = "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c"
+  sha256       = "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e"
   architecture = "amd64"
 }
 
@@ -39,7 +39,7 @@ resource "sysbox_image" "web" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4"
-  sha256       = "faa63323a4be31e277458a132de7402787ea2c0c4d9c7f198b696c08742505f0"
+  sha256       = "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce"
   architecture = "amd64"
   guest_family = "linux"
 }
