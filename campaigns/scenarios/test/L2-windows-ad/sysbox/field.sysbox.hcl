@@ -18,6 +18,7 @@ resource "sysbox_image" "domain_controller" {
 resource "sysbox_network" "team" {
   cidr = cidrsubnet("10.224.0.0/12", 12, var.team_index)
   nat  = false
+  root_address = "${cidrhost(cidrsubnet("10.224.0.0/12", 12, var.team_index), 2)}/24"
 }
 
 resource "sysbox_node" "dc" {

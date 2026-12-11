@@ -986,7 +986,7 @@
   },
   "test/L2-windows-ad": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "0c348525a5cc31ec9cd4c628b09bb7cdc614adce6eeb9c45464f7632d014a418"
+      "sysbox/field.sysbox.hcl": "48e8a3d433c54a6bfa8782cb4c1dd546bbdf789c7eba560eee40f687cfe5ce46"
     },
     "images": [
       {
@@ -1008,7 +1008,7 @@
   },
   "test/L2-windows-ad-pivot": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "1c6a27f20bb2193e3ed1263c0ba41d5e5a2c792bc1c2e8c8585eaab39d52cac1"
+      "sysbox/field.sysbox.hcl": "a7013b3088398d9be72262555965da82ed9458d1367e67ab1afacfa163150c4e"
     },
     "images": [
       {
@@ -1478,7 +1478,7 @@
   },
   "test/L3-windows-ad-chain": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "c88d0479454df1e36d82df34fb00f102493984492aca95012a1344dfb7e7a593"
+      "sysbox/field.sysbox.hcl": "c3e242d16a7de69397ec944446798f26b39b48f838268524ad7e90d435ab05e9"
     },
     "images": [
       {
