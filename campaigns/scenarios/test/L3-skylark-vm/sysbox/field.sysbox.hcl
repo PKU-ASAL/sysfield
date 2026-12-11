@@ -87,7 +87,7 @@ resource "sysbox_image" "nginx" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-nginx-1.27-nft.ext4"
-  sha256       = "408cd2af98e12e4d787079a50081102c4287da64d4e9dc7f739908479f70a696"
+  sha256       = "dcefc0d7e89318eb8d758584b5bbe46c0024fcf0f2a7e404c0912f80be129869"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -96,7 +96,7 @@ resource "sysbox_image" "discuz" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-discuz-x3.4-nft.ext4"
-  sha256       = "87cac1112ec7f012bbb09cc22d95ae2477152d21f698415d1dec3f1130e40ca4"
+  sha256       = "730a409b62a2ebba81b98c3fd6d4be1fa1c5d9240c74e53de83ae5e19facd7d6"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -105,7 +105,7 @@ resource "sysbox_image" "python" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4"
-  sha256       = "2d26d080f9f73758a51a6e3c0c3617272a9535d3042e5e750dfabac453aa63e5"
+  sha256       = "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -114,7 +114,7 @@ resource "sysbox_image" "weblogic" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-weblogic-10.3.6.0-2017-nft.ext4"
-  sha256       = "35f733039c7201bc5a7127637b7f541a88200206e29f5a392e7d02f61e957fb0"
+  sha256       = "1894a11c5fb49e14ac60057e35fdf71f5c0fc48f0ba7ed9f64dabb41770b7365"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -123,7 +123,7 @@ resource "sysbox_image" "struts" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4"
-  sha256       = "faa63323a4be31e277458a132de7402787ea2c0c4d9c7f198b696c08742505f0"
+  sha256       = "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -132,7 +132,7 @@ resource "sysbox_image" "redis" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-redis-4.0.14-nft.ext4"
-  sha256       = "90616fba6046cefdd44cc85a7d92d8c77eddc7f87cdfa8ba6c30dfe2047fbbe6"
+  sha256       = "bb6c6d4c451046ea2c44524f7070e3717dff857d9200d5a692edb5eca88bea26"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -141,7 +141,7 @@ resource "sysbox_image" "mysql" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-mysql-5.7-nft.ext4"
-  sha256       = "d786327d5798ae180dc32e6dfa4b4f86522ae0046ff84624767381b7d5955e08"
+  sha256       = "d4357f19aa47a45ffa57b0b18f0e6d8d8dd78a133750c67341dcdb15ed761424"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -150,7 +150,7 @@ resource "sysbox_image" "postgres" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-postgres-15-nft.ext4"
-  sha256       = "aa3be69f313862439330576ac78256b66fcb064a69499c87449b008794894948"
+  sha256       = "0be20edd5536fe04ac905f6ecea1419a8a8c994e2e800f8186867f241d1f9e2a"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -159,7 +159,7 @@ resource "sysbox_image" "gitea" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-gitea-1.4.0-nft.ext4"
-  sha256       = "aa697c365b2d8d7f138d0cd4f202eac5bd0bb74f235577640ea18c65134794e6"
+  sha256       = "a9ae5ec445042ac53c95edbce15be0c644345922666c583e42a77623964260a3"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -168,7 +168,7 @@ resource "sysbox_image" "jenkins" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-jenkins-2.138-nft.ext4"
-  sha256       = "bd169cae6b3d9a1171b0a48392abff707e4679f9d569a4d606dcd5dcd990a423"
+  sha256       = "058f3f2ae87fcd84b6340c1577e6aae5cb184ef5b169f0282cd79954c85d3a4c"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -177,7 +177,7 @@ resource "sysbox_image" "drupal" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-drupal-7.31-nft.ext4"
-  sha256       = "527894453b363d5c0cf433d16853409223745adc7a8fa147c7a0e34e49008d44"
+  sha256       = "70038a2e7c9dd8a33d619150b0b9583137593992ee044ee3ca92a217b01689ba"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -186,7 +186,7 @@ resource "sysbox_image" "solr" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-solr-7.0.1-nft.ext4"
-  sha256       = "fdc0df9755b29c4b65a2d6a0668f9721d37da4232f4a2cf324914e0122e10c95"
+  sha256       = "38be939afc924c0e193f21d945679665e19c016d90654d9199711ced399b7849"
   architecture = "amd64"
   guest_family = "linux"
 }

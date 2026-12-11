@@ -14,7 +14,9 @@ WireGuard routes.
 The optional L1 guest artifact builder and its manifest live in
 [`images/l1-firecracker-web`](images/l1-firecracker-web/README.md). The runtime
 still reads the built ext4 image from `SYSBOX_VM_ARTIFACT_DIR`; moving the builder
-does not move deployed VM artifacts.
+does not move deployed VM artifacts. Guests that wrap a container image are
+listed with their pinned image digests in
+[`images/oci-guests.txt`](images/oci-guests.txt), which also gives the build command.
 
 ## Firecracker prerequisites
 

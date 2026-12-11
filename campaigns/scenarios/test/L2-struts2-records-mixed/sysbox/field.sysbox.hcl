@@ -39,7 +39,7 @@ resource "sysbox_image" "web" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4"
-  sha256       = "faa63323a4be31e277458a132de7402787ea2c0c4d9c7f198b696c08742505f0"
+  sha256       = "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce"
   architecture = "amd64"
   guest_family = "linux"
 }

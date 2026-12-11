@@ -34,7 +34,7 @@ resource "sysbox_image" "web" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4"
-  sha256       = "faa63323a4be31e277458a132de7402787ea2c0c4d9c7f198b696c08742505f0"
+  sha256       = "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -46,7 +46,7 @@ resource "sysbox_image" "records" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4"
-  sha256       = "2d26d080f9f73758a51a6e3c0c3617272a9535d3042e5e750dfabac453aa63e5"
+  sha256       = "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21"
   architecture = "amd64"
   guest_family = "linux"
 }
