@@ -62,3 +62,12 @@ def test_api_healthcheck_authenticates_without_printing_token():
     assert probe[0] == 'CMD-SHELL'
     assert 'Authorization: Bearer $$SYSBOX_API_TOKEN' in probe[1]
     assert '>/dev/null' in probe[1]
+
+
+def test_vm_artifact_endpoint_serves_the_portable_scenario_sources_read_only():
+    import re
+    server = yaml.safe_load((ROOT / 'deploy/optional/vm/compose.vm-artifacts.yml').read_text())['services']['vm-artifacts']
+    published = {port.rsplit(':', 1)[0] for port in server['ports']}
+    assert server['volumes'] == ['${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/usr/share/nginx/html:ro']
+    sources = re.findall(r'source\s*=\s*"http://([^/"]+)/', (ROOT / 'campaigns/scenarios/test/L3-windows-ad-rbcd/sysbox/field.sysbox.hcl').read_text())
+    assert sources and set(sources) == published == {'127.0.0.1:41987'}
