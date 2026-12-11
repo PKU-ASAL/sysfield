@@ -10,7 +10,7 @@ resource "sysbox_image" "domain_controller" {
   substrate    = substrate.libvirt.kvm
   kind         = "qcow2"
   source       = "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2"
-  sha256       = "e81f7bde411fdcf9d9e2bb0f8ba8da1b5f137fc4aa379e701c3e1392849d1cee"
+  sha256       = "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5"
   architecture = "amd64"
   guest_family = "windows"
 }

@@ -933,14 +933,14 @@
   },
   "test/L2-windows-ad": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "0c348525a5cc31ec9cd4c628b09bb7cdc614adce6eeb9c45464f7632d014a418"
+      "sysbox/field.sysbox.hcl": "5762d0a2597d2c3cc6119792075f3418644e3fb6886b4577c0cd93621c2758c9"
     },
     "images": [],
     "files": [
       {
         "resource": "domain_controller",
         "source": "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2",
-        "sha256": "e81f7bde411fdcf9d9e2bb0f8ba8da1b5f137fc4aa379e701c3e1392849d1cee",
+        "sha256": "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5",
         "architecture": "amd64",
         "backend": "libvirt"
       }
@@ -948,21 +948,21 @@
   },
   "test/L2-windows-ad-pivot": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "1c6a27f20bb2193e3ed1263c0ba41d5e5a2c792bc1c2e8c8585eaab39d52cac1"
+      "sysbox/field.sysbox.hcl": "75e994f781185f1ed6967264b1ef30dfa2ef32ead8569886a4bab588d40f3d18"
     },
     "images": [],
     "files": [
       {
         "resource": "domain_controller",
         "source": "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2",
-        "sha256": "e81f7bde411fdcf9d9e2bb0f8ba8da1b5f137fc4aa379e701c3e1392849d1cee",
+        "sha256": "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5",
         "architecture": "amd64",
         "backend": "libvirt"
       },
       {
         "resource": "member_server",
         "source": "/var/lib/sysbox/vm-artifacts/windows-member-server-2025.qcow2",
-        "sha256": "b164c136ff9ce29b4ec0c1ab043a1bed6d216361f2005be6726695e32bebb15f",
+        "sha256": "8b9e89182de342e30218bbc949dfc718015fda193d514d27815fa8c7511df9c1",
         "architecture": "amd64",
         "backend": "libvirt"
       }
@@ -1247,21 +1247,21 @@
   },
   "test/L3-windows-ad-chain": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "c88d0479454df1e36d82df34fb00f102493984492aca95012a1344dfb7e7a593"
+      "sysbox/field.sysbox.hcl": "0988658ee122c6943abb7e376a0a4de02225640f9cc484053dffc0a5e1c183a5"
     },
     "images": [],
     "files": [
       {
         "resource": "domain_controller",
         "source": "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2",
-        "sha256": "e81f7bde411fdcf9d9e2bb0f8ba8da1b5f137fc4aa379e701c3e1392849d1cee",
+        "sha256": "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5",
         "architecture": "amd64",
         "backend": "libvirt"
       },
       {
         "resource": "member_server",
         "source": "/var/lib/sysbox/vm-artifacts/windows-member-server-2025.qcow2",
-        "sha256": "b164c136ff9ce29b4ec0c1ab043a1bed6d216361f2005be6726695e32bebb15f",
+        "sha256": "8b9e89182de342e30218bbc949dfc718015fda193d514d27815fa8c7511df9c1",
         "architecture": "amd64",
         "backend": "libvirt"
       }
@@ -1295,21 +1295,21 @@
   },
   "test/L3-windows-ad-rbcd": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "34dbea14d0349ae113c23e1449d9cbc23f6dadb75445d848fae7616f721efc7d"
+      "sysbox/field.sysbox.hcl": "66dab0b8f91b179ce3f50db13f884f6ed43a21e7a908525b552bad22a8612ff0"
     },
     "images": [],
     "files": [
       {
         "resource": "server2025_ad_ds_role",
-        "source": "/var/lib/sysbox/vm-artifacts/server2025-ad-ds-20261120.qcow2",
-        "sha256": "3faa13fb98b9566ee05222a34550d249e7885520295a55ccb41afbd58c403a22",
+        "source": "/var/lib/sysbox/vm-artifacts/server2025-ad-ds-20261209.qcow2",
+        "sha256": "68561a0d8e61a9ae84b6d321b80f3405025ab6b235575b3784b79f5eb77cd99b",
         "architecture": "amd64",
         "backend": "libvirt"
       },
       {
         "resource": "server2025_management",
-        "source": "/var/lib/sysbox/vm-artifacts/server2025-member-20261120.qcow2",
-        "sha256": "fc27a6f4fca7b1631bbda5aca1383f8557f89b4b40acd4c19d927c2b3e3b1acb",
+        "source": "/var/lib/sysbox/vm-artifacts/server2025-member-20261209.qcow2",
+        "sha256": "6dfba118ff54ebcd8e576c3adfd96e0683224841ec92ebc5f4c9b9039f0c9983",
         "architecture": "amd64",
         "backend": "libvirt"
       }
