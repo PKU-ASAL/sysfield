@@ -1,12 +1,37 @@
 # Optional provider mounts for the signed host architecture.
-# Prepare a reviewed private host configuration with matching provider paths
-# before enabling VM execution; the default setup enables Docker only.
+# Enable the providers through deploy/config/sysbox/host.local.yaml (see
+# host.local.example.yaml) before enabling VM execution; the default setup
+# enables Docker only.
 services:
   sysbox-host:
+    # The jailer places each VMM in a child of the host's cgroup parent.
+    cgroup: host
+    depends_on:
+      vm-cgroups:
+        condition: service_completed_successfully
     devices:
       - ${SYSBOX_KVM_DEVICE:-/dev/kvm}:/dev/kvm
     volumes:
       - ${SYSBOX_FIRECRACKER_BINARY:?set SYSBOX_FIRECRACKER_BINARY}:/opt/sysbox/bin/firecracker:ro
+      - ${SYSBOX_JAILER_BINARY:?set SYSBOX_JAILER_BINARY}:/opt/sysbox/bin/jailer:ro
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
       - ${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/var/lib/sysbox/vm-artifacts:ro
       - /var/run/libvirt:/var/run/libvirt
       - ${SYSBOX_LIBVIRT_HOST_DIR:-/var/lib/sysfield-libvirt}:${SYSBOX_LIBVIRT_HOST_DIR:-/var/lib/sysfield-libvirt}
+
+  # Sysbox requires a delegated cgroup parent and never changes ancestor
+  # controllers itself. Recreate it on every start: it does not survive reboot.
+  vm-cgroups:
+    profiles: ["access"]
+    image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
+    network_mode: none
+    cgroup: host
+    privileged: true
+    entrypoint: ["/bin/sh", "-eu", "-c"]
+    command:
+      - |
+        mkdir -p /sys/fs/cgroup/sysbox/firecracker
+        echo '+cpu +memory +pids' > /sys/fs/cgroup/sysbox/cgroup.subtree_control
+        echo '+cpu +memory +pids' > /sys/fs/cgroup/sysbox/firecracker/cgroup.subtree_control
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw

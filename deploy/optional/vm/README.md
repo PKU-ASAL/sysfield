@@ -19,7 +19,10 @@ does not move deployed VM artifacts.
 ## Firecracker prerequisites
 
 - Linux host with `sudo test -r -w /dev/kvm`.
-- A Firecracker binary whose version and SHA-256 were recorded by the operator.
+- Firecracker and jailer binaries of the version Sysbox pins, with SHA-256
+  recorded by the operator, owned by root along with their parent directories.
+- cgroup v2 with `cgroup.kill`. The `vm-cgroups` one-shot service creates the
+  delegated `sysbox/firecracker` cgroup parent before the host supervisor starts.
 - `ubuntu-24.04.ext4` in `SYSBOX_VM_ARTIFACT_DIR`, verified against a recorded
   SHA-256 before use.
 - Sufficient disk space for one independent writable rootfs per assignment.
@@ -35,7 +38,10 @@ does not move deployed VM artifacts.
 
 First complete the [base instance configuration](../../../docs/guides/deploy.md), including the
 absolute data root, database credentials, master key, service identities and
-observation storage. Copy `env.vm.example` to a private `deploy/optional/vm/.env.vm` and
+observation storage. Copy `host.local.example.yaml` to
+`deploy/config/sysbox/host.local.yaml` to enable the providers, then rerun the
+Sysbox setup so the host supervisor receives the merged configuration. Copy
+`env.vm.example` to a private `deploy/optional/vm/.env.vm` and
 review its host paths. This overlay file does not replace the base `.env`.
 Run from the repository root, using the same instance identity in both files:
 
