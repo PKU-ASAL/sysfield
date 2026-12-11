@@ -122,6 +122,11 @@ installs the standalone collector into each guest. It stores ETW data in the
 guest's raw collection directory; sysfield-match does not forward those files into
 Tetragon's observation archive.
 
+Scenarios that Sysbox runs in portable mode, such as `L3-windows-ad-rbcd`,
+fetch their digest-pinned qcow2 sources from `http://127.0.0.1:41987/`. On each
+worker that runs them, add `-f deploy/optional/vm/compose.vm-artifacts.yml`,
+which serves `SYSBOX_VM_ARTIFACT_DIR` read-only on that loopback port.
+
 Combine all three files when checking or running the Windows scenario:
 
 ```sh

@@ -32,8 +32,9 @@ L3 / `libvirt` 题：双节点 Windows Server 2025 域（`arena.test`）。选�
 因此每台 worker 需要同时满足：
 
 1. 两块 qcow2 位于 `/var/lib/sysbox/vm-artifacts/`，SHA-256 与上表一致；
-2. 该目录通过 `127.0.0.1:41987` 对 Sysbox agent 可读（仓库外的运维步骤，参考
-   `serve-vm-artifacts.py`）。端口或路径变化时，HCL 与清单必须一起改。
+2. 该目录通过 `127.0.0.1:41987` 对 Sysbox agent 可读：启动时叠加
+   `deploy/optional/vm/compose.vm-artifacts.yml`（见 [VM 部署说明](../../../../deploy/optional/vm/README.md)）。
+   端口或路径变化时，HCL、清单与该 overlay 必须一起改。
 
 镜像由 Windows 镜像配方线（`feat/ybh-windows-image-recipes`）产出。
 
