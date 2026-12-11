@@ -4,7 +4,7 @@ This directory contains the derived guest-rootfs builder, web challenge fixtures
 
 ## Build and verify the derived rootfs
 
-The build requires `debugfs` and `e2fsck`. `BASE_ROOTFS` must be the immutable Ubuntu 24.04 template described by `manifest.yaml`; `OUTPUT_DIR` should be the configured `SYSBOX_VM_ARTIFACT_DIR`.
+The build requires Docker and the builder image left by Sysbox `scripts/prepare-fc-rootfs.sh`, which also produces `BASE_ROOTFS`, the immutable Ubuntu 24.04 template described by `manifest.yaml`. The output is byte-identical on every host; `OUTPUT_DIR` should be the configured `SYSBOX_VM_ARTIFACT_DIR`.
 
 ```sh
 ./build-rootfs.sh "$BASE_ROOTFS" "$OUTPUT_DIR"
@@ -20,4 +20,4 @@ Run `make test SUITE=e2e-vm` only in an authorized isolated Linux test environme
 
 ## Security boundary
 
-The challenge is confined to the guest application under `/opt/sysfield`; flags are injected per assignment and generation and are not stored in this repository. The derived rootfs disables guest SSH access. The Firecracker provider's direct mode is suitable only for trusted isolated validation and is not a multi-tenant security boundary. Enable VM deployment only through the explicit overlays in `deploy/vm`; the default Docker deployment remains unchanged.
+The challenge is confined to the guest application under `/opt/sysfield`; flags are injected per assignment and generation and are not stored in this repository. The derived rootfs disables guest SSH access. The Firecracker provider's direct mode is suitable only for trusted isolated validation and is not a multi-tenant security boundary. Enable VM deployment only through the explicit overlays in `deploy/optional/vm`; the default Docker deployment remains unchanged.

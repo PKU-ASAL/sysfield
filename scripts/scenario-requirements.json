@@ -795,14 +795,14 @@
   },
   "test/L0-firecracker-smoke": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "f7c85620d391fae0f7af0aa3736329e934350357c9263e626f34b973b21129b4"
+      "sysbox/field.sysbox.hcl": "977da9b73bbe7969ddd404ef92240bd1be7df63af96e499fadb67e05afbf412e"
     },
     "images": [
       {
         "resource": "rootfs",
         "source": "/var/lib/sysbox/vm-artifacts/ubuntu-24.04.ext4",
         "architecture": "amd64",
-        "sha256": "805817d12bb6b341bec3fd38a9223dcacd71f5a4785a58e951d78ebe655c897f"
+        "sha256": "cf5ddc1f07a61b2e05763f96c18a08579b3a6b12a6d7a63b383ae97afd59187d"
       }
     ],
     "files": [
@@ -815,21 +815,21 @@
       {
         "resource": "rootfs",
         "source": "/var/lib/sysbox/vm-artifacts/ubuntu-24.04.ext4",
-        "sha256": "805817d12bb6b341bec3fd38a9223dcacd71f5a4785a58e951d78ebe655c897f",
+        "sha256": "cf5ddc1f07a61b2e05763f96c18a08579b3a6b12a6d7a63b383ae97afd59187d",
         "architecture": "amd64"
       }
     ]
   },
   "test/L1-firecracker-web": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "dda1cfbfc399163f9aa27345393626667d4c824845454f413c33574c2e995fd0"
+      "sysbox/field.sysbox.hcl": "50a686c3deea077a61877310f10cd898ddbcbcf158e257412bd5c978f6fd0ff2"
     },
     "images": [
       {
         "resource": "rootfs",
         "source": "/var/lib/sysbox/vm-artifacts/l1-firecracker-web.ext4",
         "architecture": "amd64",
-        "sha256": "46b40466f4fe227a30f6869f99dffe0f4952d3fc4505bdb0a0e3ed7471b2c6f9"
+        "sha256": "af88d3d894947076b3a4b5b3ddf807732c45855c8d45807e502d79afe68ec503"
       }
     ],
     "files": [
@@ -842,7 +842,7 @@
       {
         "resource": "rootfs",
         "source": "/var/lib/sysbox/vm-artifacts/l1-firecracker-web.ext4",
-        "sha256": "46b40466f4fe227a30f6869f99dffe0f4952d3fc4505bdb0a0e3ed7471b2c6f9",
+        "sha256": "af88d3d894947076b3a4b5b3ddf807732c45855c8d45807e502d79afe68ec503",
         "architecture": "amd64"
       }
     ]
@@ -876,7 +876,7 @@
   },
   "test/L2-legacy-portal-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "5f7f6fe954a92bd554664d45f9f4252cd87ccf00248cd10a0c94c76684a8c7ee"
+      "sysbox/field.sysbox.hcl": "8a277a9ddeaed5756a6abc9e80edbfc1b53905e5d58a2c37a3060585edd0208e"
     },
     "images": [
       {
@@ -896,7 +896,7 @@
       {
         "resource": "fc_510",
         "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
-        "sha256": "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c",
+        "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
@@ -915,7 +915,7 @@
   },
   "test/L2-records-intranet-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "e17e04603f32a2ed0693713807e3ff29432fc6b7dda70e63e8f3ddec8b6edc79"
+      "sysbox/field.sysbox.hcl": "9638d221412f0fd6dcbca9ade7366a62bedff7e6e8ca47d7bfe143621d86782c"
     },
     "images": [
       {
@@ -935,7 +935,7 @@
       {
         "resource": "fc_510",
         "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
-        "sha256": "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c",
+        "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
@@ -954,7 +954,7 @@
   },
   "test/L2-struts2-records-mixed": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "09851b15138d039110305588c90ec82e35d6953c612f411f5039861530cd92ae"
+      "sysbox/field.sysbox.hcl": "4ef45486344d243ed62565819358d64f9d857330990fd3451da17a199d4075de"
     },
     "images": [
       {
@@ -973,7 +973,7 @@
       {
         "resource": "fc_510",
         "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
-        "sha256": "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c",
+        "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
@@ -1043,7 +1043,7 @@
   },
   "test/L3-ecommerce-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "ea3634441e77be0246efa0bc72bc89ea853e91ee8bdfc7307da3493b3ebeb3a9"
+      "sysbox/field.sysbox.hcl": "73631fb8ea2ec6d96038196bcc312bde825e3261d064eae0e7a8cc8184ccbd63"
     },
     "images": [
       {
@@ -1135,7 +1135,7 @@
       {
         "resource": "fc_510",
         "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
-        "sha256": "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c",
+        "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
@@ -1319,7 +1319,7 @@
   },
   "test/L3-skylark-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "dcfcf84af595f24495798f17338506636e6e95aeb4ea7e11dadaf5e96d13c8a1"
+      "sysbox/field.sysbox.hcl": "4f0cca5d186d7906f0244e3ac311d915404c7bbca81f94891b6e6e435e46e75e"
     },
     "images": [
       {
@@ -1399,7 +1399,7 @@
       {
         "resource": "fc_510",
         "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
-        "sha256": "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c",
+        "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {

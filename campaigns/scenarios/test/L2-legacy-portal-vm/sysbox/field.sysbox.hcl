@@ -20,7 +20,7 @@ variable "team_index" {
 resource "sysbox_kernel" "fc_510" {
   substrate    = substrate.firecracker.fc
   source       = "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft"
-  sha256       = "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c"
+  sha256       = "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e"
   architecture = "amd64"
 }
 
