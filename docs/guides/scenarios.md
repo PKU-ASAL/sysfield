@@ -176,6 +176,8 @@ Docker 镜像须预先存在于目标 daemon：核验架构，固定 digest 的�
 
 VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读写的 `/dev/kvm` 字符设备和 `SYSBOX_FIRECRACKER_BINARY` 指定的可执行文件。rootfs / kernel 本地文件流式校验 SHA-256；HTTP(S) 制品来源会实际读取内容并验证摘要（网络校验子进程硬超时 120 秒，网络读取超时 15 秒），不把 HTTP 200 当作内容正确。若宿主、CLI 和容器内路径不同，先提供一致的受控命名空间，不能通过设置 local 绕过事实核对。
 
+签名宿主的 portable 执行只接受 revision 内的相对制品路径或带固定 SHA-256 的 HTTP(S) URL。即使文件已经挂载到 worker，Sysbox 也会在 Apply 计划执行前拒绝宿主绝对路径。`test/` 下由 worker 提供的 VM 制品使用[本地 VM 制品服务](../../deploy/optional/vm/README.md#serve-portable-vm-artifacts)。使用旧 revision 遇到宿主绝对路径错误时，重新导入 bundle，并在建赛时选择新 revision。
+
 预检不启动或删除环境，不触碰生产游标，也不证明 Firecracker 版本兼容、guest 观测覆盖或 Apply 一定成功；检查后缓存 / 文件仍可能变化。远端 Sysbox 缺少制品预检契约，本阶段不支持远端验收；浏览器和直接 API 建赛尚未接入此 CLI 门槛。真实运行验收仍按隔离主机要求执行。
 
 ### Windows AD / libvirt 集成条件

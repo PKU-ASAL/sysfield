@@ -43,7 +43,7 @@ locals {
 
 resource "sysbox_kernel" "fc_510" {
   substrate    = substrate.firecracker.fc
-  source       = "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft"
+  source       = "http://127.0.0.1:41987/vmlinux-5.10.245-nft"
   sha256       = "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e"
   architecture = "amd64"
 }
@@ -60,7 +60,7 @@ resource "sysbox_network" "lab" {
 resource "sysbox_image" "nginx" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-nginx-1.27-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-nginx-1.27-nft.ext4"
   sha256       = "dcefc0d7e89318eb8d758584b5bbe46c0024fcf0f2a7e404c0912f80be129869"
   architecture = "amd64"
   guest_family = "linux"
@@ -69,7 +69,7 @@ resource "sysbox_image" "nginx" {
 resource "sysbox_image" "thinkphp" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-thinkphp-5.0.23-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-thinkphp-5.0.23-nft.ext4"
   sha256       = "f614c2f16cff60b0936e2151e157bbdcb2980c0920facaeeec3774ef8b3dd6a9"
   architecture = "amd64"
   guest_family = "linux"
@@ -78,7 +78,7 @@ resource "sysbox_image" "thinkphp" {
 resource "sysbox_image" "fastjson" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-fastjson-1.2.24-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-fastjson-1.2.24-nft.ext4"
   sha256       = "a11447bdbc2e51aa31a4757cbb394be1cfd783bcacd73b276864d5b35b3df916"
   architecture = "amd64"
   guest_family = "linux"
@@ -87,7 +87,7 @@ resource "sysbox_image" "fastjson" {
 resource "sysbox_image" "tomcat" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-tomcat-8.5.19-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-tomcat-8.5.19-nft.ext4"
   sha256       = "a22195ff1295505049430e20887f7f13b82cad9d698db21981f5e0c4cda709dd"
   architecture = "amd64"
   guest_family = "linux"
@@ -96,7 +96,7 @@ resource "sysbox_image" "tomcat" {
 resource "sysbox_image" "solr" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-solr-7.0.1-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-solr-7.0.1-nft.ext4"
   sha256       = "38be939afc924c0e193f21d945679665e19c016d90654d9199711ced399b7849"
   architecture = "amd64"
   guest_family = "linux"
@@ -105,7 +105,7 @@ resource "sysbox_image" "solr" {
 resource "sysbox_image" "activemq" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-activemq-5.11.1-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-activemq-5.11.1-nft.ext4"
   sha256       = "718b5e81427228c74d90bdc52f789cdfe0ebc40b09cdc196d2877b116cb415c8"
   architecture = "amd64"
   guest_family = "linux"
@@ -114,7 +114,7 @@ resource "sysbox_image" "activemq" {
 resource "sysbox_image" "redis" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-redis-4.0.14-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-redis-4.0.14-nft.ext4"
   sha256       = "bb6c6d4c451046ea2c44524f7070e3717dff857d9200d5a692edb5eca88bea26"
   architecture = "amd64"
   guest_family = "linux"
@@ -123,7 +123,7 @@ resource "sysbox_image" "redis" {
 resource "sysbox_image" "mysql" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-mysql-5.7-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-mysql-5.7-nft.ext4"
   sha256       = "d4357f19aa47a45ffa57b0b18f0e6d8d8dd78a133750c67341dcdb15ed761424"
   architecture = "amd64"
   guest_family = "linux"
@@ -132,7 +132,7 @@ resource "sysbox_image" "mysql" {
 resource "sysbox_image" "postgres" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-postgres-15-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-postgres-15-nft.ext4"
   sha256       = "0be20edd5536fe04ac905f6ecea1419a8a8c994e2e800f8186867f241d1f9e2a"
   architecture = "amd64"
   guest_family = "linux"
@@ -141,7 +141,7 @@ resource "sysbox_image" "postgres" {
 resource "sysbox_image" "mongodb" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-mongo-4.0-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-mongo-4.0-nft.ext4"
   sha256       = "c0e0d2d524ad60dadf6771638f51498566ad7fbcc531cac712581515440cdec5"
   architecture = "amd64"
   guest_family = "linux"
@@ -150,7 +150,7 @@ resource "sysbox_image" "mongodb" {
 resource "sysbox_image" "jenkins" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-jenkins-2.138-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-jenkins-2.138-nft.ext4"
   sha256       = "058f3f2ae87fcd84b6340c1577e6aae5cb184ef5b169f0282cd79954c85d3a4c"
   architecture = "amd64"
   guest_family = "linux"
@@ -159,7 +159,7 @@ resource "sysbox_image" "jenkins" {
 resource "sysbox_image" "grafana" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-grafana-8.2.6-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-grafana-8.2.6-nft.ext4"
   sha256       = "581132fd0142e76467cd3c0c2194afdb92b742ea0bd5cc1262f7797ddec20475"
   architecture = "amd64"
   guest_family = "linux"
@@ -168,7 +168,7 @@ resource "sysbox_image" "grafana" {
 resource "sysbox_image" "nexus" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-nexus-3.14.0-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-nexus-3.14.0-nft.ext4"
   sha256       = "294113e1ddf2814a2bd6eedc2d7ac511d8940bac698334cfcc6fd1eae8a04255"
   architecture = "amd64"
   guest_family = "linux"
@@ -177,7 +177,7 @@ resource "sysbox_image" "nexus" {
 resource "sysbox_image" "python" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4"
+  source       = "http://127.0.0.1:41987/vm-oci-python-3.13-nft.ext4"
   sha256       = "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21"
   architecture = "amd64"
   guest_family = "linux"

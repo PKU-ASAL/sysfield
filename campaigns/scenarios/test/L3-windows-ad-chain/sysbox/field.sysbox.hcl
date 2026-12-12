@@ -9,7 +9,7 @@ variable "team_index" {
 resource "sysbox_image" "domain_controller" {
   substrate    = substrate.libvirt.kvm
   kind         = "qcow2"
-  source       = "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2"
+  source       = "http://127.0.0.1:41987/windows-ad-server-2025.qcow2"
   sha256       = "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5"
   architecture = "amd64"
   guest_family = "windows"
@@ -18,7 +18,7 @@ resource "sysbox_image" "domain_controller" {
 resource "sysbox_image" "member_server" {
   substrate    = substrate.libvirt.kvm
   kind         = "qcow2"
-  source       = "/var/lib/sysbox/vm-artifacts/windows-member-server-2025.qcow2"
+  source       = "http://127.0.0.1:41987/windows-member-server-2025.qcow2"
   sha256       = "8b9e89182de342e30218bbc949dfc718015fda193d514d27815fa8c7511df9c1"
   architecture = "amd64"
   guest_family = "windows"
