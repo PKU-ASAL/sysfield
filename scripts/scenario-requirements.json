@@ -795,7 +795,7 @@
   },
   "test/L0-firecracker-smoke": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "977da9b73bbe7969ddd404ef92240bd1be7df63af96e499fadb67e05afbf412e"
+      "sysbox/field.sysbox.hcl": "210b5f30e32f285f80373aff2da2b8db4f631ef2c66528faeee490196a10565b"
     },
     "images": [],
     "files": [
@@ -807,7 +807,7 @@
       },
       {
         "resource": "rootfs",
-        "source": "/var/lib/sysbox/vm-artifacts/ubuntu-24.04.ext4",
+        "source": "http://127.0.0.1:41987/ubuntu-24.04.ext4",
         "sha256": "cf5ddc1f07a61b2e05763f96c18a08579b3a6b12a6d7a63b383ae97afd59187d",
         "architecture": "amd64"
       }
@@ -815,7 +815,7 @@
   },
   "test/L1-firecracker-web": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "50a686c3deea077a61877310f10cd898ddbcbcf158e257412bd5c978f6fd0ff2"
+      "sysbox/field.sysbox.hcl": "f3bf9afc62bffc72000d9bc82d13a939a225f98c003e5acc2c2ffbdb16f039b4"
     },
     "images": [],
     "files": [
@@ -827,7 +827,7 @@
       },
       {
         "resource": "rootfs",
-        "source": "/var/lib/sysbox/vm-artifacts/l1-firecracker-web.ext4",
+        "source": "http://127.0.0.1:41987/l1-firecracker-web.ext4",
         "sha256": "af88d3d894947076b3a4b5b3ddf807732c45855c8d45807e502d79afe68ec503",
         "architecture": "amd64"
       }
@@ -835,7 +835,7 @@
   },
   "test/L1-struts2-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "48920ae3c8668461eba69bd5f16a85edcfcf6f4e45ff2846d66b2e0d1f29ed6f"
+      "sysbox/field.sysbox.hcl": "f3c63d0031419c3dd03ee0e624b357ba9fc2d2a177195aeea9c6be7dbd13d2be"
     },
     "images": [],
     "files": [
@@ -847,7 +847,7 @@
       },
       {
         "resource": "app",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-test-L1-struts2-rce.ext4",
+        "source": "http://127.0.0.1:41987/vm-test-L1-struts2-rce.ext4",
         "sha256": "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce",
         "architecture": "amd64"
       }
@@ -855,25 +855,25 @@
   },
   "test/L2-legacy-portal-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "a3fc2a244ffd789194e882780f85458614f20adcc8fc964aea1ab5d625a82f9c"
+      "sysbox/field.sysbox.hcl": "b4c505394264c3f1f98fb1442149e798ed3e32385a9102cc98fd5fef40d2a4e2"
     },
     "images": [],
     "files": [
       {
         "resource": "fc_510",
-        "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
+        "source": "http://127.0.0.1:41987/vmlinux-5.10.245-nft",
         "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
         "resource": "python",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-python-3.13-nft.ext4",
         "sha256": "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21",
         "architecture": "amd64"
       },
       {
         "resource": "portal",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-struts2-nft.ext4",
         "sha256": "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce",
         "architecture": "amd64"
       }
@@ -881,25 +881,25 @@
   },
   "test/L2-records-intranet-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "0754843db969108364c8e308ba659c86d222dafccdf23f3fcdefc774e103393a"
+      "sysbox/field.sysbox.hcl": "22dbe3cda35c9d2350bcb4658da054d0852e5bf88537f2ad1764af1fcc9e6fc4"
     },
     "images": [],
     "files": [
       {
         "resource": "fc_510",
-        "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
+        "source": "http://127.0.0.1:41987/vmlinux-5.10.245-nft",
         "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
         "resource": "web",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-struts2-nft.ext4",
         "sha256": "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce",
         "architecture": "amd64"
       },
       {
         "resource": "records",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-python-3.13-nft.ext4",
         "sha256": "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21",
         "architecture": "amd64"
       }
@@ -907,7 +907,7 @@
   },
   "test/L2-struts2-records-mixed": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "659495b7ca4d1b3fa85f07d01b606a1976b6453a8c4b24e17d93da949d7d6d33"
+      "sysbox/field.sysbox.hcl": "4ed2186a3e7b54b3c196e46dfadd5499e1137c3dfc50f9dcd5a45c782cd6c3b4"
     },
     "images": [
       {
@@ -919,13 +919,13 @@
     "files": [
       {
         "resource": "fc_510",
-        "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
+        "source": "http://127.0.0.1:41987/vmlinux-5.10.245-nft",
         "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
         "resource": "web",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-struts2-nft.ext4",
         "sha256": "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce",
         "architecture": "amd64"
       }
@@ -933,13 +933,13 @@
   },
   "test/L2-windows-ad": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "fbb72b6f43dc215899db9a8060d3b76acb51017ec787bf3642f5574b9501c0e7"
+      "sysbox/field.sysbox.hcl": "d68d10b11d3f80123eaa73022ed39000bc1443465b7a2d929bbe2a283ec1c4a0"
     },
     "images": [],
     "files": [
       {
         "resource": "domain_controller",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2",
+        "source": "http://127.0.0.1:41987/windows-ad-server-2025.qcow2",
         "sha256": "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5",
         "architecture": "amd64",
         "backend": "libvirt"
@@ -948,20 +948,20 @@
   },
   "test/L2-windows-ad-pivot": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "ddef4845d01c4132e3b26b4cabe5136b7d2ec094db48c1e5f03196c613a1787b"
+      "sysbox/field.sysbox.hcl": "ea2153b7d5e041f5ddb25565e8b2a46f4b920a1c9eaf007ccde585f48993b0d7"
     },
     "images": [],
     "files": [
       {
         "resource": "domain_controller",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2",
+        "source": "http://127.0.0.1:41987/windows-ad-server-2025.qcow2",
         "sha256": "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5",
         "architecture": "amd64",
         "backend": "libvirt"
       },
       {
         "resource": "member_server",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-member-server-2025.qcow2",
+        "source": "http://127.0.0.1:41987/windows-member-server-2025.qcow2",
         "sha256": "8b9e89182de342e30218bbc949dfc718015fda193d514d27815fa8c7511df9c1",
         "architecture": "amd64",
         "backend": "libvirt"
@@ -970,97 +970,97 @@
   },
   "test/L3-ecommerce-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "2fbf70c866535d5c19c52ff0257678a23bf2bb6314cc760c77702bcac935010b"
+      "sysbox/field.sysbox.hcl": "5c25e3da3772203f399800e507071298ac4ccfa5efe6cddc25c4a61c9fd4a254"
     },
     "images": [],
     "files": [
       {
         "resource": "fc_510",
-        "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
+        "source": "http://127.0.0.1:41987/vmlinux-5.10.245-nft",
         "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
         "resource": "nginx",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-nginx-1.27-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-nginx-1.27-nft.ext4",
         "sha256": "dcefc0d7e89318eb8d758584b5bbe46c0024fcf0f2a7e404c0912f80be129869",
         "architecture": "amd64"
       },
       {
         "resource": "thinkphp",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-thinkphp-5.0.23-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-thinkphp-5.0.23-nft.ext4",
         "sha256": "f614c2f16cff60b0936e2151e157bbdcb2980c0920facaeeec3774ef8b3dd6a9",
         "architecture": "amd64"
       },
       {
         "resource": "fastjson",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-fastjson-1.2.24-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-fastjson-1.2.24-nft.ext4",
         "sha256": "a11447bdbc2e51aa31a4757cbb394be1cfd783bcacd73b276864d5b35b3df916",
         "architecture": "amd64"
       },
       {
         "resource": "tomcat",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-tomcat-8.5.19-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-tomcat-8.5.19-nft.ext4",
         "sha256": "a22195ff1295505049430e20887f7f13b82cad9d698db21981f5e0c4cda709dd",
         "architecture": "amd64"
       },
       {
         "resource": "solr",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-solr-7.0.1-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-solr-7.0.1-nft.ext4",
         "sha256": "38be939afc924c0e193f21d945679665e19c016d90654d9199711ced399b7849",
         "architecture": "amd64"
       },
       {
         "resource": "activemq",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-activemq-5.11.1-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-activemq-5.11.1-nft.ext4",
         "sha256": "718b5e81427228c74d90bdc52f789cdfe0ebc40b09cdc196d2877b116cb415c8",
         "architecture": "amd64"
       },
       {
         "resource": "redis",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-redis-4.0.14-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-redis-4.0.14-nft.ext4",
         "sha256": "bb6c6d4c451046ea2c44524f7070e3717dff857d9200d5a692edb5eca88bea26",
         "architecture": "amd64"
       },
       {
         "resource": "mysql",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-mysql-5.7-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-mysql-5.7-nft.ext4",
         "sha256": "d4357f19aa47a45ffa57b0b18f0e6d8d8dd78a133750c67341dcdb15ed761424",
         "architecture": "amd64"
       },
       {
         "resource": "postgres",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-postgres-15-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-postgres-15-nft.ext4",
         "sha256": "0be20edd5536fe04ac905f6ecea1419a8a8c994e2e800f8186867f241d1f9e2a",
         "architecture": "amd64"
       },
       {
         "resource": "mongodb",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-mongo-4.0-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-mongo-4.0-nft.ext4",
         "sha256": "c0e0d2d524ad60dadf6771638f51498566ad7fbcc531cac712581515440cdec5",
         "architecture": "amd64"
       },
       {
         "resource": "jenkins",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-jenkins-2.138-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-jenkins-2.138-nft.ext4",
         "sha256": "058f3f2ae87fcd84b6340c1577e6aae5cb184ef5b169f0282cd79954c85d3a4c",
         "architecture": "amd64"
       },
       {
         "resource": "grafana",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-grafana-8.2.6-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-grafana-8.2.6-nft.ext4",
         "sha256": "581132fd0142e76467cd3c0c2194afdb92b742ea0bd5cc1262f7797ddec20475",
         "architecture": "amd64"
       },
       {
         "resource": "nexus",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-nexus-3.14.0-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-nexus-3.14.0-nft.ext4",
         "sha256": "294113e1ddf2814a2bd6eedc2d7ac511d8940bac698334cfcc6fd1eae8a04255",
         "architecture": "amd64"
       },
       {
         "resource": "python",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-python-3.13-nft.ext4",
         "sha256": "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21",
         "architecture": "amd64"
       }
@@ -1161,85 +1161,85 @@
   },
   "test/L3-skylark-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "7c0d99e741587a4acf4d203d4998a5c3f1280a60e0f6cab1833ee1255904374c"
+      "sysbox/field.sysbox.hcl": "0f3023410e126cce32858c29334e6c182562b66c4909c2c2bb47bac26db6904c"
     },
     "images": [],
     "files": [
       {
         "resource": "fc_510",
-        "source": "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft",
+        "source": "http://127.0.0.1:41987/vmlinux-5.10.245-nft",
         "sha256": "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e",
         "architecture": "amd64"
       },
       {
         "resource": "nginx",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-nginx-1.27-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-nginx-1.27-nft.ext4",
         "sha256": "dcefc0d7e89318eb8d758584b5bbe46c0024fcf0f2a7e404c0912f80be129869",
         "architecture": "amd64"
       },
       {
         "resource": "discuz",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-discuz-x3.4-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-discuz-x3.4-nft.ext4",
         "sha256": "730a409b62a2ebba81b98c3fd6d4be1fa1c5d9240c74e53de83ae5e19facd7d6",
         "architecture": "amd64"
       },
       {
         "resource": "python",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-python-3.13-nft.ext4",
         "sha256": "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21",
         "architecture": "amd64"
       },
       {
         "resource": "weblogic",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-weblogic-10.3.6.0-2017-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-weblogic-10.3.6.0-2017-nft.ext4",
         "sha256": "1894a11c5fb49e14ac60057e35fdf71f5c0fc48f0ba7ed9f64dabb41770b7365",
         "architecture": "amd64"
       },
       {
         "resource": "struts",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-struts2-nft.ext4",
         "sha256": "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce",
         "architecture": "amd64"
       },
       {
         "resource": "redis",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-redis-4.0.14-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-redis-4.0.14-nft.ext4",
         "sha256": "bb6c6d4c451046ea2c44524f7070e3717dff857d9200d5a692edb5eca88bea26",
         "architecture": "amd64"
       },
       {
         "resource": "mysql",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-mysql-5.7-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-mysql-5.7-nft.ext4",
         "sha256": "d4357f19aa47a45ffa57b0b18f0e6d8d8dd78a133750c67341dcdb15ed761424",
         "architecture": "amd64"
       },
       {
         "resource": "postgres",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-postgres-15-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-postgres-15-nft.ext4",
         "sha256": "0be20edd5536fe04ac905f6ecea1419a8a8c994e2e800f8186867f241d1f9e2a",
         "architecture": "amd64"
       },
       {
         "resource": "gitea",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-gitea-1.4.0-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-gitea-1.4.0-nft.ext4",
         "sha256": "a9ae5ec445042ac53c95edbce15be0c644345922666c583e42a77623964260a3",
         "architecture": "amd64"
       },
       {
         "resource": "jenkins",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-jenkins-2.138-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-jenkins-2.138-nft.ext4",
         "sha256": "058f3f2ae87fcd84b6340c1577e6aae5cb184ef5b169f0282cd79954c85d3a4c",
         "architecture": "amd64"
       },
       {
         "resource": "drupal",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-drupal-7.31-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-drupal-7.31-nft.ext4",
         "sha256": "70038a2e7c9dd8a33d619150b0b9583137593992ee044ee3ca92a217b01689ba",
         "architecture": "amd64"
       },
       {
         "resource": "solr",
-        "source": "/var/lib/sysbox/vm-artifacts/vm-oci-solr-7.0.1-nft.ext4",
+        "source": "http://127.0.0.1:41987/vm-oci-solr-7.0.1-nft.ext4",
         "sha256": "38be939afc924c0e193f21d945679665e19c016d90654d9199711ced399b7849",
         "architecture": "amd64"
       }
@@ -1247,20 +1247,20 @@
   },
   "test/L3-windows-ad-chain": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "b09891af4aa36b6657ea5c2dd0549cb7dfb2f2818ea5bce1475707d2817f9eb4"
+      "sysbox/field.sysbox.hcl": "151db6ec163cbf5fc657931d26586adc1381fc41b3bb350295a8594ee46a48a7"
     },
     "images": [],
     "files": [
       {
         "resource": "domain_controller",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2",
+        "source": "http://127.0.0.1:41987/windows-ad-server-2025.qcow2",
         "sha256": "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5",
         "architecture": "amd64",
         "backend": "libvirt"
       },
       {
         "resource": "member_server",
-        "source": "/var/lib/sysbox/vm-artifacts/windows-member-server-2025.qcow2",
+        "source": "http://127.0.0.1:41987/windows-member-server-2025.qcow2",
         "sha256": "8b9e89182de342e30218bbc949dfc718015fda193d514d27815fa8c7511df9c1",
         "architecture": "amd64",
         "backend": "libvirt"
@@ -1301,14 +1301,14 @@
     "files": [
       {
         "resource": "server2025_ad_ds_role",
-        "source": "/var/lib/sysbox/vm-artifacts/server2025-ad-ds-20261209.qcow2",
+        "source": "http://127.0.0.1:41987/server2025-ad-ds-20261209.qcow2",
         "sha256": "68561a0d8e61a9ae84b6d321b80f3405025ab6b235575b3784b79f5eb77cd99b",
         "architecture": "amd64",
         "backend": "libvirt"
       },
       {
         "resource": "server2025_management",
-        "source": "/var/lib/sysbox/vm-artifacts/server2025-member-20261209.qcow2",
+        "source": "http://127.0.0.1:41987/server2025-member-20261209.qcow2",
         "sha256": "6dfba118ff54ebcd8e576c3adfd96e0683224841ec92ebc5f4c9b9039f0c9983",
         "architecture": "amd64",
         "backend": "libvirt"

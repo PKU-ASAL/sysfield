@@ -1,6 +1,6 @@
 # Optional artifact endpoint for workers that run portable-mode VM scenarios.
 # Sysbox portable mode rejects host paths, so those scenarios pin digest-checked
-# HTTP sources on this loopback port (L3-windows-ad-rbcd). Changing the port
+# HTTP sources on this loopback port. Changing the port
 # requires changing those scenario sources and their catalog entries together.
 services:
   vm-artifacts:
