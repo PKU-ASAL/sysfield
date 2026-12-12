@@ -238,7 +238,7 @@ resource "sysbox_node" "web" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=append:/var/log/sysfield-oci.log", "--property=StandardError=inherit", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 
