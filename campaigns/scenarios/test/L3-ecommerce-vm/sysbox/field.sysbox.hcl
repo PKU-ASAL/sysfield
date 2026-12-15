@@ -43,8 +43,8 @@ locals {
 
 resource "sysbox_kernel" "fc_510" {
   substrate    = substrate.firecracker.fc
-  source       = "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft"
-  sha256       = "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c"
+  source       = "http://127.0.0.1:41987/vmlinux-5.10.245-nft"
+  sha256       = "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e"
   architecture = "amd64"
 }
 
@@ -60,8 +60,8 @@ resource "sysbox_network" "lab" {
 resource "sysbox_image" "nginx" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-nginx-1.27-nft.ext4"
-  sha256       = "408cd2af98e12e4d787079a50081102c4287da64d4e9dc7f739908479f70a696"
+  source       = "http://127.0.0.1:41987/vm-oci-nginx-1.27-nft.ext4"
+  sha256       = "dcefc0d7e89318eb8d758584b5bbe46c0024fcf0f2a7e404c0912f80be129869"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -69,8 +69,8 @@ resource "sysbox_image" "nginx" {
 resource "sysbox_image" "thinkphp" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-thinkphp-5.0.23-nft.ext4"
-  sha256       = "9a761942d02a5d149040a06422d2ddc8f84eb43cf1017e9fa7c822642b94bcac"
+  source       = "http://127.0.0.1:41987/vm-oci-thinkphp-5.0.23-nft.ext4"
+  sha256       = "f614c2f16cff60b0936e2151e157bbdcb2980c0920facaeeec3774ef8b3dd6a9"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -78,8 +78,8 @@ resource "sysbox_image" "thinkphp" {
 resource "sysbox_image" "fastjson" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-fastjson-1.2.24-nft.ext4"
-  sha256       = "e2896a1a35990c4c7bf5ef50039155851d7903bea3faba6103fdd1d2e5b1f11c"
+  source       = "http://127.0.0.1:41987/vm-oci-fastjson-1.2.24-nft.ext4"
+  sha256       = "a11447bdbc2e51aa31a4757cbb394be1cfd783bcacd73b276864d5b35b3df916"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -87,8 +87,8 @@ resource "sysbox_image" "fastjson" {
 resource "sysbox_image" "tomcat" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-tomcat-8.5.19-nft.ext4"
-  sha256       = "38453d164d5fefde85bf1092722bfe4fb4f9be4027c99d21f1d113361e453934"
+  source       = "http://127.0.0.1:41987/vm-oci-tomcat-8.5.19-nft.ext4"
+  sha256       = "a22195ff1295505049430e20887f7f13b82cad9d698db21981f5e0c4cda709dd"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -96,8 +96,8 @@ resource "sysbox_image" "tomcat" {
 resource "sysbox_image" "solr" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-solr-7.0.1-nft.ext4"
-  sha256       = "fdc0df9755b29c4b65a2d6a0668f9721d37da4232f4a2cf324914e0122e10c95"
+  source       = "http://127.0.0.1:41987/vm-oci-solr-7.0.1-nft.ext4"
+  sha256       = "38be939afc924c0e193f21d945679665e19c016d90654d9199711ced399b7849"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -105,8 +105,8 @@ resource "sysbox_image" "solr" {
 resource "sysbox_image" "activemq" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-activemq-5.11.1-nft.ext4"
-  sha256       = "bef9c490b20f2181f073887bcdd3335e20162c9c43d8e3ecbf1752cbe908305e"
+  source       = "http://127.0.0.1:41987/vm-oci-activemq-5.11.1-nft.ext4"
+  sha256       = "718b5e81427228c74d90bdc52f789cdfe0ebc40b09cdc196d2877b116cb415c8"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -114,8 +114,8 @@ resource "sysbox_image" "activemq" {
 resource "sysbox_image" "redis" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-redis-4.0.14-nft.ext4"
-  sha256       = "90616fba6046cefdd44cc85a7d92d8c77eddc7f87cdfa8ba6c30dfe2047fbbe6"
+  source       = "http://127.0.0.1:41987/vm-oci-redis-4.0.14-nft.ext4"
+  sha256       = "bb6c6d4c451046ea2c44524f7070e3717dff857d9200d5a692edb5eca88bea26"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -123,8 +123,8 @@ resource "sysbox_image" "redis" {
 resource "sysbox_image" "mysql" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-mysql-5.7-nft.ext4"
-  sha256       = "d786327d5798ae180dc32e6dfa4b4f86522ae0046ff84624767381b7d5955e08"
+  source       = "http://127.0.0.1:41987/vm-oci-mysql-5.7-nft.ext4"
+  sha256       = "d4357f19aa47a45ffa57b0b18f0e6d8d8dd78a133750c67341dcdb15ed761424"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -132,8 +132,8 @@ resource "sysbox_image" "mysql" {
 resource "sysbox_image" "postgres" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-postgres-15-nft.ext4"
-  sha256       = "aa3be69f313862439330576ac78256b66fcb064a69499c87449b008794894948"
+  source       = "http://127.0.0.1:41987/vm-oci-postgres-15-nft.ext4"
+  sha256       = "0be20edd5536fe04ac905f6ecea1419a8a8c994e2e800f8186867f241d1f9e2a"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -141,8 +141,8 @@ resource "sysbox_image" "postgres" {
 resource "sysbox_image" "mongodb" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-mongo-4.0-nft.ext4"
-  sha256       = "eab4c2398bc3d9d0b7652980fe8fb291728a204e02d8575b5f4ab336faf36bdc"
+  source       = "http://127.0.0.1:41987/vm-oci-mongo-4.0-nft.ext4"
+  sha256       = "c0e0d2d524ad60dadf6771638f51498566ad7fbcc531cac712581515440cdec5"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -150,8 +150,8 @@ resource "sysbox_image" "mongodb" {
 resource "sysbox_image" "jenkins" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-jenkins-2.138-nft.ext4"
-  sha256       = "bd169cae6b3d9a1171b0a48392abff707e4679f9d569a4d606dcd5dcd990a423"
+  source       = "http://127.0.0.1:41987/vm-oci-jenkins-2.138-nft.ext4"
+  sha256       = "058f3f2ae87fcd84b6340c1577e6aae5cb184ef5b169f0282cd79954c85d3a4c"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -159,8 +159,8 @@ resource "sysbox_image" "jenkins" {
 resource "sysbox_image" "grafana" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-grafana-8.2.6-nft.ext4"
-  sha256       = "96739eaf4a035e7b1a4b2ad8d6cf1348cb4a87fd4848ab4e09d96d1396aee1c1"
+  source       = "http://127.0.0.1:41987/vm-oci-grafana-8.2.6-nft.ext4"
+  sha256       = "581132fd0142e76467cd3c0c2194afdb92b742ea0bd5cc1262f7797ddec20475"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -168,8 +168,8 @@ resource "sysbox_image" "grafana" {
 resource "sysbox_image" "nexus" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-nexus-3.14.0-nft.ext4"
-  sha256       = "721f87c5bdb1d58d70e418446d72aef26aa7b7f197658f7060d741b3e3fa6355"
+  source       = "http://127.0.0.1:41987/vm-oci-nexus-3.14.0-nft.ext4"
+  sha256       = "294113e1ddf2814a2bd6eedc2d7ac511d8940bac698334cfcc6fd1eae8a04255"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -177,8 +177,8 @@ resource "sysbox_image" "nexus" {
 resource "sysbox_image" "python" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4"
-  sha256       = "2d26d080f9f73758a51a6e3c0c3617272a9535d3042e5e750dfabac453aa63e5"
+  source       = "http://127.0.0.1:41987/vm-oci-python-3.13-nft.ext4"
+  sha256       = "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -238,7 +238,7 @@ resource "sysbox_node" "web" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=append:/var/log/sysfield-oci.log", "--property=StandardError=inherit", "python3", "/opt/sysfield/oci-launch.py"]
     shell      = "none"
   }
 

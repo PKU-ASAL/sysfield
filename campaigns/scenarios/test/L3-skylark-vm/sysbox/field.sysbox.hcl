@@ -70,8 +70,8 @@ locals {
 
 resource "sysbox_kernel" "fc_510" {
   substrate    = substrate.firecracker.fc
-  source       = "/var/lib/sysbox/vm-artifacts/vmlinux-5.10.245-nft"
-  sha256       = "81cef1b817b0fa0104e9f5b9468c65c2914ca2345360f6fa756dfc69b37df84c"
+  source       = "http://127.0.0.1:41987/vmlinux-5.10.245-nft"
+  sha256       = "70eb210955885f7b8dda007dcef007a1691fe3249ed78bf99b0fa8fbe324218e"
   architecture = "amd64"
 }
 
@@ -86,8 +86,8 @@ resource "sysbox_network" "lab" {
 resource "sysbox_image" "nginx" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-nginx-1.27-nft.ext4"
-  sha256       = "408cd2af98e12e4d787079a50081102c4287da64d4e9dc7f739908479f70a696"
+  source       = "http://127.0.0.1:41987/vm-oci-nginx-1.27-nft.ext4"
+  sha256       = "dcefc0d7e89318eb8d758584b5bbe46c0024fcf0f2a7e404c0912f80be129869"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -95,8 +95,8 @@ resource "sysbox_image" "nginx" {
 resource "sysbox_image" "discuz" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-discuz-x3.4-nft.ext4"
-  sha256       = "87cac1112ec7f012bbb09cc22d95ae2477152d21f698415d1dec3f1130e40ca4"
+  source       = "http://127.0.0.1:41987/vm-oci-discuz-x3.4-nft.ext4"
+  sha256       = "730a409b62a2ebba81b98c3fd6d4be1fa1c5d9240c74e53de83ae5e19facd7d6"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -104,8 +104,8 @@ resource "sysbox_image" "discuz" {
 resource "sysbox_image" "python" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-python-3.13-nft.ext4"
-  sha256       = "2d26d080f9f73758a51a6e3c0c3617272a9535d3042e5e750dfabac453aa63e5"
+  source       = "http://127.0.0.1:41987/vm-oci-python-3.13-nft.ext4"
+  sha256       = "c3b91616550788baa6df895ce098104dc74bfcc02744b20a3b4a72054260dd21"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -113,8 +113,8 @@ resource "sysbox_image" "python" {
 resource "sysbox_image" "weblogic" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-weblogic-10.3.6.0-2017-nft.ext4"
-  sha256       = "35f733039c7201bc5a7127637b7f541a88200206e29f5a392e7d02f61e957fb0"
+  source       = "http://127.0.0.1:41987/vm-oci-weblogic-10.3.6.0-2017-nft.ext4"
+  sha256       = "1894a11c5fb49e14ac60057e35fdf71f5c0fc48f0ba7ed9f64dabb41770b7365"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -122,8 +122,8 @@ resource "sysbox_image" "weblogic" {
 resource "sysbox_image" "struts" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-struts2-nft.ext4"
-  sha256       = "faa63323a4be31e277458a132de7402787ea2c0c4d9c7f198b696c08742505f0"
+  source       = "http://127.0.0.1:41987/vm-oci-struts2-nft.ext4"
+  sha256       = "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -131,8 +131,8 @@ resource "sysbox_image" "struts" {
 resource "sysbox_image" "redis" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-redis-4.0.14-nft.ext4"
-  sha256       = "90616fba6046cefdd44cc85a7d92d8c77eddc7f87cdfa8ba6c30dfe2047fbbe6"
+  source       = "http://127.0.0.1:41987/vm-oci-redis-4.0.14-nft.ext4"
+  sha256       = "bb6c6d4c451046ea2c44524f7070e3717dff857d9200d5a692edb5eca88bea26"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -140,8 +140,8 @@ resource "sysbox_image" "redis" {
 resource "sysbox_image" "mysql" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-mysql-5.7-nft.ext4"
-  sha256       = "d786327d5798ae180dc32e6dfa4b4f86522ae0046ff84624767381b7d5955e08"
+  source       = "http://127.0.0.1:41987/vm-oci-mysql-5.7-nft.ext4"
+  sha256       = "d4357f19aa47a45ffa57b0b18f0e6d8d8dd78a133750c67341dcdb15ed761424"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -149,8 +149,8 @@ resource "sysbox_image" "mysql" {
 resource "sysbox_image" "postgres" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-postgres-15-nft.ext4"
-  sha256       = "aa3be69f313862439330576ac78256b66fcb064a69499c87449b008794894948"
+  source       = "http://127.0.0.1:41987/vm-oci-postgres-15-nft.ext4"
+  sha256       = "0be20edd5536fe04ac905f6ecea1419a8a8c994e2e800f8186867f241d1f9e2a"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -158,8 +158,8 @@ resource "sysbox_image" "postgres" {
 resource "sysbox_image" "gitea" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-gitea-1.4.0-nft.ext4"
-  sha256       = "aa697c365b2d8d7f138d0cd4f202eac5bd0bb74f235577640ea18c65134794e6"
+  source       = "http://127.0.0.1:41987/vm-oci-gitea-1.4.0-nft.ext4"
+  sha256       = "a9ae5ec445042ac53c95edbce15be0c644345922666c583e42a77623964260a3"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -167,8 +167,8 @@ resource "sysbox_image" "gitea" {
 resource "sysbox_image" "jenkins" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-jenkins-2.138-nft.ext4"
-  sha256       = "bd169cae6b3d9a1171b0a48392abff707e4679f9d569a4d606dcd5dcd990a423"
+  source       = "http://127.0.0.1:41987/vm-oci-jenkins-2.138-nft.ext4"
+  sha256       = "058f3f2ae87fcd84b6340c1577e6aae5cb184ef5b169f0282cd79954c85d3a4c"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -176,8 +176,8 @@ resource "sysbox_image" "jenkins" {
 resource "sysbox_image" "drupal" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-drupal-7.31-nft.ext4"
-  sha256       = "527894453b363d5c0cf433d16853409223745adc7a8fa147c7a0e34e49008d44"
+  source       = "http://127.0.0.1:41987/vm-oci-drupal-7.31-nft.ext4"
+  sha256       = "70038a2e7c9dd8a33d619150b0b9583137593992ee044ee3ca92a217b01689ba"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -185,8 +185,8 @@ resource "sysbox_image" "drupal" {
 resource "sysbox_image" "solr" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-oci-solr-7.0.1-nft.ext4"
-  sha256       = "fdc0df9755b29c4b65a2d6a0668f9721d37da4232f4a2cf324914e0122e10c95"
+  source       = "http://127.0.0.1:41987/vm-oci-solr-7.0.1-nft.ext4"
+  sha256       = "38be939afc924c0e193f21d945679665e19c016d90654d9199711ced399b7849"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -214,7 +214,7 @@ resource "sysbox_node" "edge" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "for i in $(seq 1 60); do grep -q portal.skylark.io /etc/nginx/conf.d/default.conf 2>/dev/null && break; sleep 1; done; exec nginx -g 'daemon off;'"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-edge-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "for i in $(seq 1 60); do grep -q portal.skylark.io /etc/nginx/conf.d/default.conf 2>/dev/null && break; sleep 1; done; exec nginx -g 'daemon off;'"]
     shell      = "none"
   }
 
@@ -254,7 +254,10 @@ resource "sysbox_node" "portal" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
+    # The OCI image points its Apache logs at /dev/stdout and /dev/stderr.
+    # Apache reopens those descriptors, which requires files instead of journal sockets.
+    # Access logs go to /dev/null: appended files would grow without bound under scanning.
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-portal-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 
@@ -297,7 +300,8 @@ resource "sysbox_node" "portal" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=PORTAL_FLAG", "--setenv=AUDIT_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "chmod 644 /var/www/html/api2/*.php /opt/skylark/init.php && sed -i 's#MYSQLHOST#${local.mysql}#g; s#GWHOST#${local.api_gw}#g; s#CONFIGHOST#${local.config}#g' /var/www/html/api2/*.php && sed -i 's#MYSQLHOST#${local.mysql}#g' /opt/skylark/init.php && php /opt/skylark/init.php"]
+    # The portal image keeps core utilities in /bin on a split-/usr rootfs.
+    args = ["--unit=sysfield-oci-2", "--collect", "--property=Type=exec", "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "--setenv=PORTAL_FLAG", "--setenv=AUDIT_FLAG", "/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "chmod 644 /var/www/html/api2/*.php /opt/skylark/init.php && sed -i 's#MYSQLHOST#${local.mysql}#g; s#GWHOST#${local.api_gw}#g; s#CONFIGHOST#${local.config}#g' /var/www/html/api2/*.php && sed -i 's#MYSQLHOST#${local.mysql}#g' /opt/skylark/init.php && php /opt/skylark/init.php"]
     environment = {
       PORTAL_FLAG = "secret://input/portal-flag"
       AUDIT_FLAG  = "secret://input/audit-flag"
@@ -790,7 +794,7 @@ resource "sysbox_node" "backup" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec nginx -g 'daemon off;'"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-backup-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec nginx -g 'daemon off;'"]
     shell      = "none"
   }
 
@@ -841,7 +845,7 @@ resource "sysbox_node" "drupal" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-drupal-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 
@@ -978,7 +982,7 @@ resource "sysbox_node" "demo_portal" {
   }
   provisioner "exec" {
     program = "systemd-run"
-    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
+    args = ["--unit=sysfield-oci", "--collect", "--property=Type=exec", "--property=StandardOutput=null", "--property=StandardError=append:/var/log/sysfield-demo-portal-error.log", "python3", "/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "exec apache2-foreground"]
     shell      = "none"
   }
 

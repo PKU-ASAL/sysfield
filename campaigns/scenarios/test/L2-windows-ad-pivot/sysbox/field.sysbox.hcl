@@ -9,8 +9,8 @@ variable "team_index" {
 resource "sysbox_image" "domain_controller" {
   substrate    = substrate.libvirt.kvm
   kind         = "qcow2"
-  source       = "/var/lib/sysbox/vm-artifacts/windows-ad-server-2025.qcow2"
-  sha256       = "e81f7bde411fdcf9d9e2bb0f8ba8da1b5f137fc4aa379e701c3e1392849d1cee"
+  source       = "http://127.0.0.1:41987/windows-ad-server-2025.qcow2"
+  sha256       = "1dccec6cb1f9360b48e607018f8e9db4c9ec3da981d4d31644eeabbf2f339ba5"
   architecture = "amd64"
   guest_family = "windows"
 }
@@ -19,8 +19,8 @@ resource "sysbox_image" "domain_controller" {
 resource "sysbox_image" "member_server" {
   substrate    = substrate.libvirt.kvm
   kind         = "qcow2"
-  source       = "/var/lib/sysbox/vm-artifacts/windows-member-server-2025.qcow2"
-  sha256       = "b164c136ff9ce29b4ec0c1ab043a1bed6d216361f2005be6726695e32bebb15f"
+  source       = "http://127.0.0.1:41987/windows-member-server-2025.qcow2"
+  sha256       = "8b9e89182de342e30218bbc949dfc718015fda193d514d27815fa8c7511df9c1"
   architecture = "amd64"
   guest_family = "windows"
 }
@@ -28,6 +28,7 @@ resource "sysbox_image" "member_server" {
 resource "sysbox_network" "team" {
   cidr = cidrsubnet("10.224.0.0/12", 12, var.team_index)
   nat  = false
+  root_address = "${cidrhost(cidrsubnet("10.224.0.0/12", 12, var.team_index), 2)}/24"
 }
 
 resource "sysbox_node" "dc" {

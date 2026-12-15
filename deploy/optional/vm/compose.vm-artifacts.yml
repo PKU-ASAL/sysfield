@@ -1,0 +1,12 @@
+# Optional artifact endpoint for workers that run portable-mode VM scenarios.
+# Sysbox portable mode rejects host paths, so those scenarios pin digest-checked
+# HTTP sources on this loopback port. Changing the port
+# requires changing those scenario sources and their catalog entries together.
+services:
+  vm-artifacts:
+    image: nginx:1.31-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:41987:80"
+    volumes:
+      - ${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/usr/share/nginx/html:ro

@@ -37,7 +37,7 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 			}
 		}
 		if old != nil {
-			cleanup, err := l.abandonUnadmittedApply(ctx, *old, r.Assignment.IntentRevision)
+			cleanup, err := l.abandonUnadmittedApply(ctx, *old, RuntimeIntentArchive, r.Assignment.IntentRevision)
 			if err != nil {
 				return err
 			}
@@ -99,11 +99,10 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 }
 
 // abandonUnadmittedApply closes an apply that no worker ever admitted when the
-// worker's trusted catalog proves the topology does not exist. Without this,
-// archive would keep resubmitting an Apply that can never produce a Run. A
+// worker's trusted catalog proves the topology does not exist. A
 // recorded external reference always stays on the run-confirmation path; a
 // lone 404 or missing reference is not absence evidence.
-func (l *Loop) abandonUnadmittedApply(ctx context.Context, op RuntimeOperation, revision int64) (*RuntimeOperation, error) {
+func (l *Loop) abandonUnadmittedApply(ctx context.Context, op RuntimeOperation, intent RuntimeOperationIntent, revision int64) (*RuntimeOperation, error) {
 	if op.Intent != RuntimeIntentApply || op.Status != RuntimeStatusPending || op.ExternalRef != "" {
 		return nil, nil
 	}
@@ -124,7 +123,7 @@ func (l *Loop) abandonUnadmittedApply(ctx context.Context, op RuntimeOperation, 
 	if err != nil {
 		return nil, err
 	}
-	cleanup, err := l.applyStore.HandoffFailedApply(ctx, updated, RuntimeIntentArchive, revision)
+	cleanup, err := l.applyStore.HandoffFailedApply(ctx, updated, intent, revision)
 	if err != nil {
 		return nil, err
 	}

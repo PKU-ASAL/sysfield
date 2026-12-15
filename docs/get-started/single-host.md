@@ -60,8 +60,11 @@ API 保留 issuer 私钥，agent 仅持自己的通信身份、session、公钥�
 只有在 `identity.inprogress` 中留下完整、匹配本实例的凭据时才原子提升为
 enrollment 并继续安装。已有明确属于本实例的新协议注册文件，可显式传入
 `enroll --identity /private/identity.json`。不得用此步骤替换仍持有资源的旧 agent：
-先按原版本完成资源清理、离线备份并核对身份，再安排迁移。初始化后修改数据库、
-Agent ID 或 provider 配置需同步私有配置，不能仅修改 `.env`。
+先按原版本完成资源清理、离线备份并核对身份，再安排迁移。初始化后修改数据库或
+provider 配置（含 `deploy/config/sysbox/*.local.yaml`）时，先停止 `sysbox-api`、
+`sysbox-host`、`sysbox-agent`，再执行 `./sysfield sysbox reconfigure`：它只重新发布
+漂移的生成配置并输出新旧摘要，不动密钥、authority 与身份；其他冲突仍阻断。
+修改 Agent ID 涉及身份，不能用它完成。
 
 `check`/`prepare`/`enroll` 的输出只含阶段、路径、权限、摘要和冲突类别，不输出
 身份原文、密钥、数据库口令或完整私有配置。实例锁只协调本工具的初始化进程，

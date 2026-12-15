@@ -22,8 +22,8 @@ L3 / `libvirt` 题：双节点 Windows Server 2025 域（`arena.test`）。选�
 
 | 资源 | 来源 | SHA-256 |
 | --- | --- | --- |
-| `server2025_ad_ds_role` | `http://127.0.0.1:41987/server2025-ad-ds-20261120.qcow2` | `3faa13fb98b9566ee05222a34550d249e7885520295a55ccb41afbd58c403a22` |
-| `server2025_management` | `http://127.0.0.1:41987/server2025-member-20261120.qcow2` | `fc27a6f4fca7b1631bbda5aca1383f8557f89b4b40acd4c19d927c2b3e3b1acb` |
+| `server2025_ad_ds_role` | `http://127.0.0.1:41987/server2025-ad-ds-20261209.qcow2` | `68561a0d8e61a9ae84b6d321b80f3405025ab6b235575b3784b79f5eb77cd99b` |
+| `server2025_management` | `http://127.0.0.1:41987/server2025-member-20261209.qcow2` | `6dfba118ff54ebcd8e576c3adfd96e0683224841ec92ebc5f4c9b9039f0c9983` |
 
 为什么不是本地路径：Sysbox 在可移植（agent/远程）模式下拒绝宿主绝对路径，只接受
 「revision 内相对文件」或「带摘要的 HTTP(S) URL」；bundle 上传上限也放不下 4 GiB 镜像，
@@ -32,8 +32,9 @@ L3 / `libvirt` 题：双节点 Windows Server 2025 域（`arena.test`）。选�
 因此每台 worker 需要同时满足：
 
 1. 两块 qcow2 位于 `/var/lib/sysbox/vm-artifacts/`，SHA-256 与上表一致；
-2. 该目录通过 `127.0.0.1:41987` 对 Sysbox agent 可读（仓库外的运维步骤，参考
-   `serve-vm-artifacts.py`）。端口或路径变化时，HCL 与清单必须一起改。
+2. 该目录通过 `127.0.0.1:41987` 对 Sysbox agent 可读：启动时叠加
+   `deploy/optional/vm/compose.vm-artifacts.yml`（见 [VM 部署说明](../../../../deploy/optional/vm/README.md)）。
+   端口或路径变化时，HCL、清单与该 overlay 必须一起改。
 
 镜像由 Windows 镜像配方线（`feat/ybh-windows-image-recipes`）产出。
 

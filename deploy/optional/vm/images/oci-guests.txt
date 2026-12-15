@@ -1,0 +1,27 @@
+# Firecracker guests that run a pinned container image under oci-launch.py.
+# Each line is "IMAGE@DIGEST OUTPUT"; scenario HCL pins the OUTPUT SHA-256.
+# Build all of them reproducibly with Sysbox, from SYSBOX_VM_ARTIFACT_DIR:
+#   <sysbox>/scripts/prepare-oci-rootfs.sh \
+#     --launcher <sysfield>/campaigns/scenarios/test/L3-skylark-vm/sysbox/files/oci-launch.py \
+#     $(grep -v '^#' <sysfield>/deploy/optional/vm/images/oci-guests.txt)
+# The launcher is baked into every image: changing it requires a rebuild and repin.
+docker.io/vulhub/activemq@sha256:ebdbf7b2960520fc59b345a073732ac66020a4e1a3126f1facc19767aa069a0b vm-oci-activemq-5.11.1-nft.ext4
+docker.io/vulhub/discuz@sha256:ee8ce1db2c71005a41f964d0a66e33b71286ad0674b55ef18b12eecf4c07c3a3 vm-oci-discuz-x3.4-nft.ext4
+docker.io/vulhub/drupal@sha256:00b5125583e38b7a9551ecf24d53898a88d10e52f67022d59d51831e46e4b367 vm-oci-drupal-7.31-nft.ext4
+docker.io/vulhub/fastjson@sha256:4e61ce0bcf003d736b11e94fd9204b05e00827c021b6c09a3de9340856e4f158 vm-oci-fastjson-1.2.24-nft.ext4
+docker.io/vulhub/gitea@sha256:1cf5283b8139c72ac6775602a77e7d61e5f2efa82e085f2734b9f3b3f9388700 vm-oci-gitea-1.4.0-nft.ext4
+docker.io/vulhub/grafana@sha256:53adc5f779b65dfe3ac66033864e66dbadee468d171722a97654f121eafef2d0 vm-oci-grafana-8.2.6-nft.ext4
+docker.io/vulhub/jenkins@sha256:478a4faf228288d3ffcb78c207d71a0c031cfec424fd91398850f899bcec41df vm-oci-jenkins-2.138-nft.ext4
+docker.io/library/mongo@sha256:4ca81c89ad08f4cfa9906005126112bffe8fb363800466ef5e50f6238f6f6af1 vm-oci-mongo-4.0-nft.ext4
+docker.io/library/mysql@sha256:4bc6bc963e6d8443453676cae56536f4b8156d78bae03c0145cbe47c2aad73bb vm-oci-mysql-5.7-nft.ext4
+docker.io/vulhub/nexus@sha256:0d328ce20d7bc18fe9ad9994bfa472c4a3b88d1f061691b699423a120b3bea93 vm-oci-nexus-3.14.0-nft.ext4
+docker.io/library/nginx@sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d vm-oci-nginx-1.27-nft.ext4
+docker.io/library/postgres@sha256:1aac5b49cefd627f02816141ca4ad012d6cc19460dfe02a9b5168a105be3fc53 vm-oci-postgres-15-nft.ext4
+docker.io/library/python@sha256:cc55e4ded9c95f6ce2133b3d096db43f214d280c2a8af65d83e246c8fa7d168c vm-oci-python-3.13-nft.ext4
+docker.io/vulhub/redis@sha256:f7797f03fb3784c8d86588a69fc3e0c8194ccba16f0f8cf9ffe47b60fea84ed4 vm-oci-redis-4.0.14-nft.ext4
+docker.io/vulhub/solr@sha256:0a656541a84f8ae05dbac43b0d436894041aad97afa984712b64ce7e7f0b2981 vm-oci-solr-7.0.1-nft.ext4
+docker.io/vulhub/struts2@sha256:b992e080d8e5ad332bf526ae26124d28f56ca4fc9e0eaa91510dbee9870eb2c8 vm-oci-struts2-nft.ext4
+docker.io/vulhub/thinkphp@sha256:ab1967a4fda3d9aff5a7e9479cb4ac5e19bf4246ae32b726a78d3a14c8a109c4 vm-oci-thinkphp-5.0.23-nft.ext4
+docker.io/vulhub/tomcat@sha256:dc424beb9f2ebc24cade77046b1ee8409f23b26faebf5fe3d1ce8b3ce1211b91 vm-oci-tomcat-8.5.19-nft.ext4
+docker.io/vulhub/weblogic@sha256:275ec19477cfda389dc1c42158033e7e8c650dd4cba9f090ca0ba673902b73c9 vm-oci-weblogic-10.3.6.0-2017-nft.ext4
+docker.io/vulhub/struts2@sha256:b992e080d8e5ad332bf526ae26124d28f56ca4fc9e0eaa91510dbee9870eb2c8 vm-test-L1-struts2-rce.ext4

@@ -1,8 +1,8 @@
-686e6c12737c1be718c010c49d1a545e1a9ba7a85683fc694bfb285e0a5d06cf  ../../../../campaigns/scenarios/L1-firecracker-web/metadata.yaml
-6e8286a7ab93d06e3f50aaf6c18b175d4c9fd56cd2eff483cd27bf0a6157827d  ../../../../campaigns/scenarios/L1-firecracker-web/canary.yaml
-9fea268cf5a175e85c0e4fa517913a8bbb35f531609dc67e80a138483c2ca488  ../../../../campaigns/scenarios/L1-firecracker-web/sla.yaml
-dda1cfbfc399163f9aa27345393626667d4c824845454f413c33574c2e995fd0  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/field.sysbox.hcl
-15fde5840196553a6387e0e207d4f92ed0e41fac87219186a702d357a0512780  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/files/webapp.py
-78104a5f1de9f22b24dc0791df559c70db93f3bb157d73b90d8b3041ed6ab864  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/files/flaglization.sh
-3f04211d9576eb8a2a0600a327512c181ecb0f43f5738d1bee8703f389880eac  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/files/guest-hardening.sh
-28ec61b7d0be156f66056a9e66b1a5312fec1330a125da494c05965ef083d815  ../../../../campaigns/scenarios/L1-firecracker-web/sysbox/files/public/readme.txt
+63629ada77ec368d20303d5302eedea4d551bd6052467108cdb8d853104e52cc  ../../../../../campaigns/scenarios/test/L1-firecracker-web/metadata.yaml
+6e8286a7ab93d06e3f50aaf6c18b175d4c9fd56cd2eff483cd27bf0a6157827d  ../../../../../campaigns/scenarios/test/L1-firecracker-web/canary.yaml
+9fea268cf5a175e85c0e4fa517913a8bbb35f531609dc67e80a138483c2ca488  ../../../../../campaigns/scenarios/test/L1-firecracker-web/sla.yaml
+f3bf9afc62bffc72000d9bc82d13a939a225f98c003e5acc2c2ffbdb16f039b4  ../../../../../campaigns/scenarios/test/L1-firecracker-web/sysbox/field.sysbox.hcl
+ce274717dd5f1ac5f7ea6024250a7f41c230a1acc39986351f06084bb1a9fa43  ../../../../../campaigns/scenarios/test/L1-firecracker-web/sysbox/files/webapp.py
+3e1d25a6a341b841c89019ac7bfa5fe6273a09c7af2f749c45bc505da6641620  ../../../../../campaigns/scenarios/test/L1-firecracker-web/sysbox/files/flaglization.sh
+3f04211d9576eb8a2a0600a327512c181ecb0f43f5738d1bee8703f389880eac  ../../../../../campaigns/scenarios/test/L1-firecracker-web/sysbox/files/guest-hardening.sh
+28ec61b7d0be156f66056a9e66b1a5312fec1330a125da494c05965ef083d815  ../../../../../campaigns/scenarios/test/L1-firecracker-web/sysbox/files/public/readme.txt

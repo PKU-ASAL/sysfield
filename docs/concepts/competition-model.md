@@ -55,6 +55,8 @@ draft → committed → open → closed → archived
 
 重置是持久请求：执行前撤销旧接入，完成资源暂停后切换 generation，直到新环境 ready 才成功。Offensive 红席请求可按额度自动受理；Adversarial 参与席位的请求需要管理员审批。当前 generation 的 flag 才能提交；重置不消除已得分数，同一 objective 跨 generation 只奖励一次。
 
+重置触发暂停时，若旧代 Apply 尚未记录 Run，且 worker 的权威目录确认拓扑不存在，控制面停止重送旧 Apply，记录并完成该次暂停，再推进重置。已有 Run 或缺少明确的不存在证据时，仍按原操作身份确认结果。
+
 环境仍在停止或清理（`suspend_pending=true`）时，重置请求会被拒绝（`reset_suspending`），不会创建一个只能等待失败 suspend 的请求。切换回尚未完成清理的环境也会保留这一状态；应先按运维流程清理旧代，再重置。
 
 正在清理旧代的重置可由管理员**放弃等待**：请求变为 `abandoned`，旧 generation 进入隔离（quarantined），不标记释放，也不再阻塞同队其他 Assignment 的激活；旧代的释放意图继续保留。只有 worker 最终给出释放证据后，隔离才解除。

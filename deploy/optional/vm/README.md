@@ -14,12 +14,17 @@ WireGuard routes.
 The optional L1 guest artifact builder and its manifest live in
 [`images/l1-firecracker-web`](images/l1-firecracker-web/README.md). The runtime
 still reads the built ext4 image from `SYSBOX_VM_ARTIFACT_DIR`; moving the builder
-does not move deployed VM artifacts.
+does not move deployed VM artifacts. Guests that wrap a container image are
+listed with their pinned image digests in
+[`images/oci-guests.txt`](images/oci-guests.txt), which also gives the build command.
 
 ## Firecracker prerequisites
 
 - Linux host with `sudo test -r -w /dev/kvm`.
-- A Firecracker binary whose version and SHA-256 were recorded by the operator.
+- Firecracker and jailer binaries of the version Sysbox pins, with SHA-256
+  recorded by the operator, owned by root along with their parent directories.
+- cgroup v2 with `cgroup.kill`. The `sysbox-host` entrypoint creates the
+  delegated `sysbox/firecracker` cgroup parent before the host supervisor starts.
 - `ubuntu-24.04.ext4` in `SYSBOX_VM_ARTIFACT_DIR`, verified against a recorded
   SHA-256 before use.
 - Sufficient disk space for one independent writable rootfs per assignment.
@@ -35,7 +40,10 @@ does not move deployed VM artifacts.
 
 First complete the [base instance configuration](../../../docs/guides/deploy.md), including the
 absolute data root, database credentials, master key, service identities and
-observation storage. Copy `env.vm.example` to a private `deploy/optional/vm/.env.vm` and
+observation storage. Copy `host.local.example.yaml` to
+`deploy/config/sysbox/host.local.yaml` to enable the providers, then rerun the
+Sysbox setup so the host supervisor receives the merged configuration. Copy
+`env.vm.example` to a private `deploy/optional/vm/.env.vm` and
 review its host paths. This overlay file does not replace the base `.env`.
 Run from the repository root, using the same instance identity in both files:
 
@@ -114,7 +122,8 @@ installs the standalone collector into each guest. It stores ETW data in the
 guest's raw collection directory; sysfield-match does not forward those files into
 Tetragon's observation archive.
 
-Combine all three files when checking or running the Windows scenario:
+Combine these overlays when checking or running the Windows scenario. For
+`L3-windows-ad-rbcd`, include the [artifact service](#serve-portable-vm-artifacts) as well.
 
 ```sh
 docker compose \
@@ -128,3 +137,12 @@ The default VM route pools include both `10.224.0.0/12` (Windows AD) and
 `10.240.0.0/12` (Firecracker). Reserve both ranges on the host before enabling
 scoped WireGuard; override `SYSFIELD_WG_VM_CIDRS` if either overlaps an
 existing network.
+
+## Serve portable VM artifacts
+
+Test VM scenarios fetch worker-provided kernels, ext4 root filesystems, and
+qcow2 images from `http://127.0.0.1:41987/`. For example, `L0-firecracker-smoke`
+fetches `ubuntu-24.04.ext4` from that endpoint. Keep the digest-pinned files in
+`SYSBOX_VM_ARTIFACT_DIR` on each worker that runs these scenarios. Add
+`-f deploy/optional/vm/compose.vm-artifacts.yml` to that worker's Compose command
+to serve the directory read-only on the loopback port.

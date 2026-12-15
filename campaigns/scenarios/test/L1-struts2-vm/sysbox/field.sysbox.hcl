@@ -18,8 +18,8 @@ resource "sysbox_kernel" "fc_510" {
 resource "sysbox_image" "app" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
-  source       = "/var/lib/sysbox/vm-artifacts/vm-test-L1-struts2-rce.ext4"
-  sha256       = "dba4252893e0b2e0ac80e5a4f6dc0d51a78051fda9858bbeb02923e892f4c88d"
+  source       = "http://127.0.0.1:41987/vm-test-L1-struts2-rce.ext4"
+  sha256       = "b3ff77ec9ae0f5b0997e902ea52b4f300d8ca53ff9f9ea6effb4817ef31e0cce"
   architecture = "amd64"
   guest_family = "linux"
 }
