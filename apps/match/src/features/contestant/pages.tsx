@@ -417,8 +417,7 @@ function Task({
                 },
                 {
                   name: ".env",
-                  description:
-                    "提交 flag 所需的地址与凭据，仅包含在 ZIP 中",
+                  description: "提交 flag 所需的地址与凭据，仅包含在 ZIP 中",
                   icon: KeyRound,
                 },
                 {

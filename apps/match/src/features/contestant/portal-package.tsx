@@ -52,7 +52,10 @@ export function ContestantPortalPackage({ me }: { me: ContestantMe }) {
       notify(`已撤销 ${name}`);
       credentials.refresh();
     } catch (error) {
-      notify(error instanceof Error ? error : new Error(String(error)), "error");
+      notify(
+        error instanceof Error ? error : new Error(String(error)),
+        "error",
+      );
     }
   }
   const active = (credentials.data?.credentials ?? []).filter(
@@ -71,8 +74,9 @@ export function ContestantPortalPackage({ me }: { me: ContestantMe }) {
           <CardHeader>
             <CardTitle>下载平台使用 SKILL</CardTitle>
             <CardDescription>
-              包内包含 AGENTS.md、skills/sysfield-portal-ops（操作说明与零依赖脚本）
-              和 .env，Agent 通过 .env 中的选手端操作凭据访问选手门户。
+              包内包含
+              AGENTS.md、skills/sysfield-portal-ops（操作说明与零依赖脚本） 和
+              .env，Agent 通过 .env 中的选手端操作凭据访问选手门户。
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -80,8 +84,8 @@ export function ContestantPortalPackage({ me }: { me: ContestantMe }) {
               <ShieldAlert />
               <AlertTitle>SYSFIELD_PORTAL_TOKEN 不能外泄</AlertTitle>
               <AlertDescription>
-                该凭据可以查看进度、切换赛题、下载接入包（含 WireGuard
-                私钥和 flag 凭据）、提交 flag
+                该凭据可以查看进度、切换赛题、下载接入包（含 WireGuard 私钥和
+                flag 凭据）、提交 flag
                 和申请重置。不要分享、提交到代码仓库、写入日志或放入赛题环境。泄露后立即在下方撤销。
               </AlertDescription>
             </Alert>
@@ -151,7 +155,8 @@ export function ContestantPortalPackage({ me }: { me: ContestantMe }) {
           </CardContent>
           <CardFooter>
             <p className="text-xs text-muted-foreground">
-              凭据只显示在下载的 ZIP 中，网页端不会再次展示原文。丢失后请重新下载。
+              凭据只显示在下载的 ZIP
+              中，网页端不会再次展示原文。丢失后请重新下载。
             </p>
           </CardFooter>
         </Card>

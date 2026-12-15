@@ -40,11 +40,11 @@ type RuntimeOperation struct {
 	// ErrorClass is the runtime's behavior contract for LastError:
 	// retryable, terminal, unknown or needs_operator. Diagnosis reads it; it
 	// never authorizes a retry or a release on its own.
-	ErrorClass           string
+	ErrorClass            string
 	Revision, InputDigest string
-	Deadline                                                         time.Time
-	Generation                                                       int
-	Attempts                                                         int
+	Deadline              time.Time
+	Generation            int
+	Attempts              int
 	// Retry counts earlier attempts of the same release intent that failed on
 	// their worker. Each attempt is its own row with its own operation key.
 	Retry                   int

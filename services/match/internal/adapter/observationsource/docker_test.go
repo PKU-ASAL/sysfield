@@ -41,6 +41,13 @@ func TestVerifiedFullContainerOwnershipSurvivesSensorRestart(t *testing.T) {
 	r := newRouter(t.TempDir())
 	id := strings.Repeat("a", 64)
 	require.NoError(t, r.saveOwnership(ownershipRecord{ContainerID: id, Topology: "cf-test"}))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	original := dockerHTTP
+	dockerHTTP = &http.Client{Transport: routeDockerToTest{server.Client().Transport, server.URL}}
+	defer func() { dockerHTTP = original }()
 	restarted := newRouter(r.base)
 	topology, err := restarted.resolveDocker(id)
 	require.NoError(t, err)

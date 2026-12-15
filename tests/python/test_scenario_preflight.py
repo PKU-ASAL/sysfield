@@ -128,6 +128,7 @@ def test_campaign_checks_all_before_first_publication(tmp_path, monkeypatch):
     monkeypatch.setattr(preflight, 'preflight', check)
     monkeypatch.setattr(lib, 'publish_scenario', lambda *args: pytest.fail('published before complete preflight'))
     monkeypatch.setattr(lib, 'Tee', lambda *args: sys.stdout)
+    monkeypatch.setattr(campaign, 'multi_host_instance', lambda: False)
     with pytest.raises(SystemExit, match='missing artifact'):
         campaign.cmd_up(SimpleNamespace(file=fixture, api_url='http://unused', timeout=1))
     assert checked == ['L1-struts2', 'L2-records-intranet']

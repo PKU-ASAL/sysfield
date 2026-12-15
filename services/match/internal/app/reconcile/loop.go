@@ -171,7 +171,6 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 	return report, errors.Join(errs...)
 }
 
-
 // holdTransientFailure reports whether a failed topology observation should be
 // held for the grace window instead of being acted on immediately.
 //

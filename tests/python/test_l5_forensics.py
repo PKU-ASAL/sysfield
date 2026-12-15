@@ -183,9 +183,9 @@ class Reader(unittest.TestCase):
 
     def test_escape_and_file_count_bounds(self):
         with tempfile.TemporaryDirectory() as d:
-            r = Root(d)
             (Path(d) / "one").touch()
             (Path(d) / "two").touch()
+            r = Root(d)
             try:
                 with self.assertRaises(ValueError):
                     r.open("/../etc/passwd")

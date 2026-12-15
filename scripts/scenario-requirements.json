@@ -970,7 +970,7 @@
   },
   "test/L3-ecommerce-vm": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "5c25e3da3772203f399800e507071298ac4ccfa5efe6cddc25c4a61c9fd4a254"
+      "sysbox/field.sysbox.hcl": "d15e7d20f606d745a52fb8172b198c862463979d5ba47f454c25768159710b55"
     },
     "images": [],
     "files": [

@@ -196,9 +196,9 @@ func (c StorageConfig) Sample() (CapacitySnapshot, error) {
 		snapshot.Reason = StorageUnavailable
 		return snapshot, storageError(StorageUnavailable)
 	}
-	snapshot.TotalBytes = int64(stat.Blocks) * stat.Bsize
-	snapshot.FreeBytes = int64(stat.Bfree) * stat.Bsize
-	snapshot.AvailableBytes = int64(stat.Bavail) * stat.Bsize
+	snapshot.TotalBytes = int64(stat.Blocks) * int64(stat.Bsize)
+	snapshot.FreeBytes = int64(stat.Bfree) * int64(stat.Bsize)
+	snapshot.AvailableBytes = int64(stat.Bavail) * int64(stat.Bsize)
 	if stat.Flags&1 != 0 {
 		snapshot.Reason = "archive_read_only"
 		return snapshot, storageError(snapshot.Reason)

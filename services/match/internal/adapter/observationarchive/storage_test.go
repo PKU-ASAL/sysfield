@@ -59,7 +59,10 @@ func TestStorageRejectsMissingMarkerAndSystemMount(t *testing.T) {
 }
 
 func TestPreflightMarkerAndCapacity(t *testing.T) {
-	base := t.TempDir()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	st, err := os.Stat(base)
 	if err != nil {
 		t.Fatal(err)
@@ -99,9 +102,15 @@ func TestPreflightMarkerAndCapacity(t *testing.T) {
 }
 
 func TestLegacyMarkerIsAcceptedOnlyWhenNewMarkerAbsent(t *testing.T) {
-	base := t.TempDir()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	info := filepath.Join(t.TempDir(), "mountinfo")
-	st, _ := os.Stat(base)
+	st, err := os.Stat(base)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dev := uint64(st.Sys().(*syscall.Stat_t).Dev)
 	major := ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xfffff000)
 	minor := (dev & 0xff) | ((dev >> 12) & 0xffffff00)

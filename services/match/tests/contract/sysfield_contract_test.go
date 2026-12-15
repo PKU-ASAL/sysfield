@@ -247,3 +247,59 @@ func TestSubmissionHistoryContract(t *testing.T) {
 		require.NotContains(t, fields, secret)
 	}
 }
+
+func TestContestantPortalOperationsDeclareApiToken(t *testing.T) {
+	document := loadsysfieldContract(t)
+	paths := document["paths"].(map[string]any)
+	global := securitySchemeNames(t, document["security"])
+
+	for _, operation := range []struct{ path, method string }{
+		{"/v1/contestant/campaigns/{campaign_id}/announcements", "get"},
+		{"/v1/contestant/me", "get"},
+		{"/v1/contestant/scores", "get"},
+		{"/v1/contestant/sla", "get"},
+		{"/v1/contestant/scoreboard/snapshot", "get"},
+		{"/v1/contestant/scoreboard", "get"},
+		{"/v1/contestant/scoreboard/history", "get"},
+		{"/v1/contestant/b-score/snapshot", "get"},
+		{"/v1/contestant/assignments/{assignment_id}/activate", "post"},
+		{"/v1/contestant/assignments/{assignment_id}/package", "get"},
+		{"/v1/contestant/assignments/{assignment_id}/provision", "post"},
+		{"/v1/contestant/assignments/{assignment_id}/submit", "post"},
+		{"/v1/contestant/assignments/{assignment_id}/progress", "get"},
+		{"/v1/contestant/assignments/{assignment_id}/submissions", "get"},
+		{"/v1/assignments/{assignment_id}/reset", "post"},
+	} {
+		item, ok := paths[operation.path].(map[string]any)
+		require.Truef(t, ok, "contract is missing path %s", operation.path)
+		op, ok := item[operation.method].(map[string]any)
+		require.Truef(t, ok, "contract is missing %s %s", operation.method, operation.path)
+		schemes := global
+		if raw, exists := op["security"]; exists {
+			schemes = securitySchemeNames(t, raw)
+		}
+		require.Truef(t, schemes["ApiToken"], "%s %s must allow ApiToken", operation.method, operation.path)
+	}
+
+	item, ok := paths["/v1/contestant/portal-package"].(map[string]any)
+	require.True(t, ok, "contract is missing the portal package path")
+	op, ok := item["post"].(map[string]any)
+	require.True(t, ok, "contract is missing POST /v1/contestant/portal-package")
+	schemes := securitySchemeNames(t, op["security"])
+	require.False(t, schemes["ApiToken"], "a portal credential must not mint another portal credential")
+}
+
+func securitySchemeNames(t *testing.T, raw any) map[string]bool {
+	t.Helper()
+	entries, ok := raw.([]any)
+	require.True(t, ok, "security must be a list")
+	names := map[string]bool{}
+	for _, entry := range entries {
+		values, ok := entry.(map[string]any)
+		require.True(t, ok, "security entry must be an object")
+		for name := range values {
+			names[name] = true
+		}
+	}
+	return names
+}

@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
-	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

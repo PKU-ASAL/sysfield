@@ -84,7 +84,10 @@ def test_a_world_readable_environment_file_is_a_warning(tmp_path):
 
 
 def test_low_disk_and_missing_directories_warn(tmp_path):
-    code, lines = run(instance(tmp_path), usage=lambda path: (100 * doctor.GIB, 95 * doctor.GIB, 5 * doctor.GIB))
+    docker_root = tmp_path / "docker"
+    docker_root.mkdir()
+    code, lines = run(instance(tmp_path), docker_root=docker_root,
+                      usage=lambda path: (100 * doctor.GIB, 95 * doctor.GIB, 5 * doctor.GIB))
     assert code == 0 and len([l for l in levels(lines, "warn") if "GiB free" in l]) == 2
 
 

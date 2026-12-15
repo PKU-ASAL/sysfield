@@ -154,13 +154,13 @@ func TestParseTUNName(t *testing.T) {
 		wantErr bool
 	}{
 		"empty keeps the historical default": {"", defaultTUNName, false},
-		"explicit name":                     {"sfwg0", "sfwg0", false},
-		"dots and digits":                   {"wg-lab01.2", "wg-lab01.2", false},
-		"fifteen characters":                {"abcdefghijklmno", "abcdefghijklmno", false},
-		"too long for IFNAMSIZ":             {"abcdefghijklmnop", "", true},
-		"leading separator":                 {"-wg0", "", true},
-		"slash":                             {"wg/0", "", true},
-		"space":                             {"wg 0", "", true},
+		"explicit name":                      {"sfwg0", "sfwg0", false},
+		"dots and digits":                    {"wg-lab01.2", "wg-lab01.2", false},
+		"fifteen characters":                 {"abcdefghijklmno", "abcdefghijklmno", false},
+		"too long for IFNAMSIZ":              {"abcdefghijklmnop", "", true},
+		"leading separator":                  {"-wg0", "", true},
+		"slash":                              {"wg/0", "", true},
+		"space":                              {"wg 0", "", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := parseTUNName(tc.in)
