@@ -1,7 +1,10 @@
 // Package identity describes callers without depending on HTTP or persistence.
 package identity
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 type Kind string
 
@@ -28,13 +31,17 @@ type Principal struct {
 	SourceCredential string `json:"-"`
 	// SubjectID is the internal user UUID for User principals. Team and Service
 	// principals use their scoped external identifier.
-	SubjectID  string   `json:"subject_id"`
-	Role       string   `json:"-"`
-	CampaignID string   `json:"-"`
-	TeamID     string   `json:"-"`
-	TokenID    string   `json:"-"`
-	Scopes     []string `json:"scopes,omitempty"`
-	Bounds     Bounds   `json:"bounds"`
+	SubjectID  string `json:"subject_id"`
+	Role       string `json:"-"`
+	CampaignID string `json:"-"`
+	TeamID     string `json:"-"`
+	TokenID    string `json:"-"`
+	// TokenExpiresAt is the presenting credential's own expiry. It is not
+	// persisted on the principal; token-to-token delegation uses it to cap a
+	// child credential so it never outlives the credential that issued it.
+	TokenExpiresAt time.Time `json:"-"`
+	Scopes         []string  `json:"scopes,omitempty"`
+	Bounds         Bounds    `json:"bounds"`
 }
 
 func (p Principal) IsAdmin() bool {

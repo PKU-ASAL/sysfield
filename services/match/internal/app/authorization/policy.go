@@ -9,21 +9,56 @@ import (
 )
 
 const (
-	FlagSubmit         = "flag:submit"
-	EnvironmentRead    = "environment:read"
-	ObservationsRead   = "observations:read"
-	ObservationsExport = "observations:export"
-	AccessDownload     = "access:download"
-	EnvironmentReset   = "environment:reset"
-	ScenarioRead       = "scenario:read"
-	SLATargetsRead     = "sla:targets:read"
-	ScenarioPublish    = "scenario:publish"
-	E2ERun             = "e2e:run"
-	PlatformManage     = "platform:manage"
-	CredentialsManage  = "credentials:manage"
-	ScoringRead        = "scoring:read"
-	ScoringWrite       = "scoring:adjustment:write"
+	FlagSubmit          = "flag:submit"
+	EnvironmentRead     = "environment:read"
+	ObservationsRead    = "observations:read"
+	ObservationsExport  = "observations:export"
+	AccessDownload      = "access:download"
+	EnvironmentReset    = "environment:reset"
+	EnvironmentActivate = "environment:activate"
+	PortalRead          = "portal:read"
+	ScenarioRead        = "scenario:read"
+	SLATargetsRead      = "sla:targets:read"
+	ScenarioPublish     = "scenario:publish"
+	E2ERun              = "e2e:run"
+	PlatformManage      = "platform:manage"
+	CredentialsManage   = "credentials:manage"
+	ScoringRead         = "scoring:read"
+	ScoringWrite        = "scoring:adjustment:write"
 )
+
+// ContestantPortalScopes is the fixed permission set of a 选手端操作凭据. It is
+// deliberately enumerated: the credential lets an Agent act as the team across
+// all of its assignments, so a typo or an unknown scope must not widen it.
+var ContestantPortalScopes = []string{
+	PortalRead,
+	EnvironmentRead,
+	EnvironmentActivate,
+	AccessDownload,
+	EnvironmentReset,
+	FlagSubmit,
+}
+
+// ValidContestantPortalScopes reports whether scopes is exactly the enumerated
+// portal set, with no unknown or duplicate entries.
+func ValidContestantPortalScopes(scopes []string) bool {
+	if len(scopes) != len(ContestantPortalScopes) {
+		return false
+	}
+	seen := make(map[string]bool, len(scopes))
+	for _, scope := range scopes {
+		if seen[scope] {
+			return false
+		}
+		seen[scope] = true
+	}
+	for _, scope := range ContestantPortalScopes {
+		if !seen[scope] {
+			return false
+		}
+	}
+	return true
+}
 
 type Resource = identity.Bounds
 
@@ -59,7 +94,7 @@ func Check(p identity.Principal, action string, r Resource) error {
 	if p.IsAdmin() {
 		return nil
 	}
-	if action != FlagSubmit && action != EnvironmentRead && action != ObservationsRead && action != ObservationsExport && action != AccessDownload && action != CredentialsManage {
+	if action != FlagSubmit && action != EnvironmentRead && action != ObservationsRead && action != ObservationsExport && action != AccessDownload && action != CredentialsManage && action != PortalRead && action != EnvironmentActivate && action != EnvironmentReset {
 		return identity.ErrForbidden
 	}
 	if p.CampaignID == "" || p.TeamID == "" || p.CampaignID != r.CampaignID || p.TeamID != r.TeamID {
@@ -110,6 +145,7 @@ func CanReadBScoreSnapshot(p identity.Principal, campaignID string) bool {
 		return false
 	}
 	return p.IsAdmin() && p.TokenID == "" || p.TokenID == "" && p.CampaignID == campaignID && p.TeamID != "" ||
+		p.TokenID != "" && p.CampaignID == campaignID && p.TeamID != "" && slices.Contains(p.Scopes, PortalRead) ||
 		CanReadScoring(p, campaignID)
 }
 

@@ -32,6 +32,67 @@ func TestAssignmentPolicy(t *testing.T) {
 	}
 }
 
+func TestContestantPortalCredentialScopes(t *testing.T) {
+	base := identity.Principal{Kind: identity.Team, SubjectID: "t", CampaignID: "c", TeamID: "t"}
+	portal := func(mutate func(*identity.Principal)) identity.Principal {
+		p := base
+		p.TokenID = "portal"
+		p.Scopes = append([]string(nil), ContestantPortalScopes...)
+		p.Bounds = identity.Bounds{CampaignID: "c", TeamID: "t"}
+		mutate(&p)
+		return p
+	}
+	resource := Resource{CampaignID: "c", TeamID: "t", AssignmentID: "a", Generation: 2}
+	for _, action := range ContestantPortalScopes {
+		if err := Check(portal(func(*identity.Principal) {}), action, resource); err != nil {
+			t.Fatalf("%s denied: %v", action, err)
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		p      identity.Principal
+		action string
+	}{
+		{"another campaign", portal(func(p *identity.Principal) { p.Bounds.CampaignID = "other" }), PortalRead},
+		{"another team", portal(func(p *identity.Principal) { p.Bounds.TeamID = "other" }), EnvironmentActivate},
+		{"missing scope", portal(func(p *identity.Principal) { p.Scopes = []string{PortalRead} }), EnvironmentActivate},
+		{"credential minting", portal(func(*identity.Principal) {}), CredentialsManage},
+	} {
+		if err := Check(tc.p, tc.action, resource); err == nil {
+			t.Fatalf("%s: allowed", tc.name)
+		}
+	}
+}
+
+func TestContestantPortalScopeSetIsExact(t *testing.T) {
+	if !ValidContestantPortalScopes(append([]string(nil), ContestantPortalScopes...)) {
+		t.Fatal("canonical set rejected")
+	}
+	if ValidContestantPortalScopes([]string{PortalRead, EnvironmentActivate}) {
+		t.Fatal("partial set accepted")
+	}
+	if ValidContestantPortalScopes(append(append([]string(nil), ContestantPortalScopes...), PortalRead)) {
+		t.Fatal("duplicate accepted")
+	}
+	if ValidContestantPortalScopes(append(append([]string(nil), ContestantPortalScopes...), "platform:manage")) {
+		t.Fatal("unknown scope accepted")
+	}
+}
+
+func portalPrincipal(mutate func(*identity.Principal)) identity.Principal {
+	p := identity.Principal{
+		Kind:       identity.Team,
+		SubjectID:  "t",
+		CampaignID: "c",
+		TeamID:     "t",
+		TokenID:    "portal",
+		Scopes:     append([]string(nil), ContestantPortalScopes...),
+		Bounds:     identity.Bounds{CampaignID: "c", TeamID: "t"},
+	}
+	mutate(&p)
+	return p
+}
+
 func TestServiceRequiresExplicitScope(t *testing.T) {
 	p := identity.Principal{Kind: identity.Service, SubjectID: "sampler", TokenID: "internal:sampler", Scopes: []string{"scenario:read"}}
 	if err := Check(p, ScenarioRead, Resource{}); err != nil {
@@ -118,6 +179,7 @@ func TestBScoreReadMatrix(t *testing.T) {
 		{"campaign write only", service([]string{"scoring:adjustment:write"}, campaignWide), false, "", false, false},
 		{"team write own seat", service([]string{"scoring:adjustment:write"}, team), true, "blue", false, false},
 		{"team session", teamSession, false, "", true, false},
+		{"portal credential", portalPrincipal(func(*identity.Principal) {}), false, "", true, false},
 		{"no principal", identity.Principal{}, false, "", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

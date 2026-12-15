@@ -49,7 +49,7 @@ Detection 通过比赛分析凭据读取规范归档，拥有独立 SQLite 状�
 1. **意图**：Campaign 进入 `open` 后，红队激活 Assignment。Match、席位、generation、flag 与计分规则由[比赛模型](competition-model.md)定义，管理员流程见[运行一场比赛](../guides/run-a-competition.md)。
 2. **放置**：控制面在第一次 apply 前选定 worker，写入 `runtime_placements`（先向各候选 worker 的 Sysbox 做只读准入问询，再选）。此后该拓扑的所有操作只发往这台 worker；不迁移、不拆分。见[worker 与环境放置](workers-and-placement.md)。
 3. **收敛**：控制面把不可变 revision、拓扑、幂等键、截止时间和输入摘要交给 Sysbox 的 Apply；未知受理时只重用原 key。Run 以终态、错误类别和清理回执结束。
-4. **就绪与访问**：环境 active 且 ready 之后才发放接入包和红队 Agent 提交凭据；切换 Assignment 时原子更新活跃槽位、撤销旧租约、使旧接入包失效并撤销旧提交凭据，数据面注销异步完成。
+4. **就绪与访问**：环境 active 且 ready 之后才发放接入包和红队 Agent 提交凭据；切换 Assignment 时原子更新活跃槽位、撤销旧租约、使旧接入包失效并撤销旧提交凭据，数据面注销异步完成。红席还可签发绑定比赛和队伍的选手端操作凭据，用于查看、切换、下载接入包和提交 flag；它不绑定单个 Assignment，随比赛结束失效，提交时仍按目标 Assignment 的 active/ready 校验。
 5. **证据**：Tetragon 是规范归档的唯一 writer；蓝队和观察者按当前 Assignment/generation 授权读取与导出。见[观测与证据](observation.md)。
 6. **释放**：销毁、暂停、重置与归档先写持久 journal，再由 Sysbox 执行。只有“Run 完成 + 权威库存为空”证明释放；失败按意图层重试，诊断见[卡住处置合同](../runbooks/stuck-environments.md#卡住处置合同)。
 

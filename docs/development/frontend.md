@@ -50,6 +50,10 @@ pnpm --filter @sysfield/match test:browser
 
 路线图的进度读取每轮最多 4 个并发，并随当前选手 Match 身份与 Assignment generation 隔离，15 秒刷新。屏幕窄时图在自身区域内横向滚动，详情面板移到图下方；节点支持键盘方向键及 Home/End 导航。发布状态语义与前置完成定义见[比赛管理](../guides/run-a-competition.md#完成的精确定义)。
 
+## 平台使用 SKILL
+
+选手导航在红席队伍下新增「平台使用 SKILL」页。页面说明 `SYSFIELD_PORTAL_TOKEN` 的能力与泄露风险，提供「下载平台使用 SKILL」按钮，并列出当前账号签发的有效操作凭据及其撤销入口。下载是 `POST /v1/contestant/portal-package`：每次签发新凭据并返回 ZIP（`AGENTS.md`、单个 `skills/sysfield-portal-ops` skill、`.env`），旧凭据不自动撤销；网页端不再次展示原文。加载、无凭据和失败状态分开；ZIP 只存在于下载结果中，不写入页面状态或日志。
+
 ## 成绩榜单视图
 
 管理员的队伍进度默认展示检查点矩阵。从排名进入指定队伍时打开紧凑表格并展开该队详情。两种视图共享搜索、快照和游标分页。每页可选 10、25 或 50 队，分页栏显示当前页码与本页队伍数，导出沿用当前页的筛选和条数。本页环境与检查点统计按 Assignment 去重，蓝席与观察者看到对应红席的进度。

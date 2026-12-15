@@ -56,6 +56,7 @@ var sysfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/contestant/me", "get"},
 	{"/v1/contestant/assignments/{assignment_id}/provision", "post"},
 	{"/v1/contestant/assignments/{assignment_id}/package", "get"},
+	{"/v1/contestant/portal-package", "post"},
 	{"/v1/contestant/scores", "get"},
 	{"/v1/contestant/sla", "get"},
 }

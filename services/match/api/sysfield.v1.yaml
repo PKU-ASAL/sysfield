@@ -1066,12 +1066,14 @@ paths:
     post:
       operationId: contestantActivate
       summary: Activate a team assignment
-      description: Current team browser session, Origin and X-CSRF-Token required. Selects this assignment
+      description: Current team browser session (Origin and X-CSRF-Token for writes), or a
+        选手端操作凭据 with environment:activate, required. Selects this assignment
         and suspends other assignments in the team; old access is revoked. Assignment must belong to the
         selected campaign/team.
       security:
       - OAuthSession: []
       - TeamSession: []
+      - ApiToken: []
       parameters:
       - name: assignment_id
         in: path
@@ -1108,11 +1110,13 @@ paths:
     get:
       operationId: contestantScoreboard
       summary: Read current campaign scoreboard
-      description: Current team browser session required. Campaign is derived from the authenticated membership;
-        caller-supplied campaign filters do not select another campaign.
+      description: Current team browser session, or a 选手端操作凭据 with portal:read, required.
+        Campaign is derived from the authenticated membership; caller-supplied campaign filters
+        do not select another campaign.
       security:
       - OAuthSession: []
       - TeamSession: []
+      - ApiToken: []
       responses:
         '200':
           description: Read current campaign scoreboard
@@ -1134,11 +1138,13 @@ paths:
     get:
       operationId: contestantScoreboardHistory
       summary: Read current campaign score history
-      description: Current team browser session required. Campaign is derived from the authenticated membership;
-        caller-supplied campaign filters do not select another campaign.
+      description: Current team browser session, or a 选手端操作凭据 with portal:read, required.
+        Campaign is derived from the authenticated membership; caller-supplied campaign filters
+        do not select another campaign.
       security:
       - OAuthSession: []
       - TeamSession: []
+      - ApiToken: []
       responses:
         '200':
           description: Read current campaign score history
@@ -2872,7 +2878,7 @@ paths:
       operationId: resetAssignment
       summary: Admit a durable reset request
       description: >-
-        Browser session required. Offensive red may self-reset if reset_max is positive.
+        Browser session or 选手端操作凭据 with environment:reset required. Offensive red may self-reset if reset_max is positive.
         Adversarial red or blue requires administrator approval. Administrator requests
         bypass player quota but follow the same lifecycle and cleanup barriers.
         The same key and reason return the original request; different payloads conflict.
@@ -3351,7 +3357,7 @@ paths:
     get:
       operationId: contestantMe
       summary: 选手自己的信息与作业列表
-      description: 需 OAuth session。返回该队身份与所有 assignment。
+      description: 需浏览器会话，或带 portal:read 的选手端操作凭据。返回该队身份与所有 assignment。
       responses:
         '200':
           description: 选手身份 + 作业
@@ -3368,7 +3374,7 @@ paths:
     get:
       operationId: contestantReadPackage
       summary: 只读下载已准备的接入包
-      description: Finalized red-seat browser session (OAuth or team) required. Bearer agent credentials cannot download packages.
+      description: Finalized red-seat browser session (OAuth or team), or a campaign+team bound 选手端操作凭据 with access:download, is required. An assignment-bound Agent credential cannot download packages.
       parameters:
       - name: assignment_id
         in: path
@@ -3384,12 +3390,40 @@ paths:
               schema:
                 $ref: '#/components/schemas/ContestantPackage'
         '401':
+          description: Browser session or 选手端操作凭据 required
+        '403':
+          description: Red-seat membership or access:download scope required
+        '409':
+          description: Package not prepared, inactive assignment or campaign outside
+            access window
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      - ApiToken: []
+  /v1/contestant/portal-package:
+    post:
+      operationId: contestantCreatePortalPackage
+      summary: 签发选手端操作凭据并下载平台使用 SKILL 包
+      description: Browser session of a team with a red seat required. Issues a
+        campaign+team bound 选手端操作凭据 carrying portal:read, environment:read,
+        environment:activate, access:download, environment:reset and flag:submit,
+        then returns a ZIP with AGENTS.md, one skills/sysfield-portal-ops skill
+        (reference guidance and zero-dependency scripts) and .env. A portal
+        credential cannot mint another portal credential.
+      responses:
+        '200':
+          description: Portal kit with bundle_zip_base64 and credential metadata
+            (the plaintext token appears only inside the ZIP's .env)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalPackage'
+        '401':
           description: Browser session required
         '403':
           description: Red-seat membership required
         '409':
-          description: Package not prepared, inactive assignment or campaign outside
-            access window
+          description: Campaign outside the access window
       security:
       - OAuthSession: []
       - TeamSession: []
@@ -3397,7 +3431,7 @@ paths:
     get:
       operationId: contestantScores
       summary: 选手自己的积分
-      description: 需 OAuth session；返回该队的名次与得分（无解题时 0 分）。
+      description: 需浏览器会话或带 portal:read 的选手端操作凭据；返回该队的名次与得分（无解题时 0 分）。
       responses:
         '200':
           description: 该队积分
@@ -3414,7 +3448,7 @@ paths:
     get:
       operationId: contestantSla
       summary: 选手自己环境的服务可用性
-      description: 需 OAuth session；返回该队所有环境的 external 可达性（Uptime Bar 数据）。
+      description: 需浏览器会话或带 portal:read 的选手端操作凭据；返回该队所有环境的 external 可达性（Uptime Bar 数据）。
       parameters:
       - name: window
         in: query
@@ -3465,7 +3499,9 @@ paths:
     post:
       operationId: contestantProvision
       summary: 显式准备接入包（幂等）
-      description: Finalized red-seat browser session (OAuth or team) required. Same-origin Origin and X-CSRF-Token are checked; bearer agent credentials cannot provision packages.
+      description: Finalized red-seat browser session (OAuth or team), or a 选手端操作凭据
+        with access:download, required. Same-origin Origin and X-CSRF-Token are checked for
+        cookie sessions; an assignment-bound Agent credential cannot provision packages.
       parameters:
       - name: assignment_id
         in: path
@@ -3490,6 +3526,7 @@ paths:
       security:
       - OAuthSession: []
       - TeamSession: []
+      - ApiToken: []
   /auth/session:
     get:
       operationId: authSession
@@ -5677,6 +5714,16 @@ components:
           type: string
         bundle_zip_base64:
           type: string
+    PortalPackage:
+      type: object
+      required:
+      - bundle_zip_base64
+      - credential
+      properties:
+        bundle_zip_base64:
+          type: string
+        credential:
+          $ref: '#/components/schemas/Credential'
   securitySchemes:
     ArchiveExportToken:
       type: http
@@ -5686,6 +5733,9 @@ components:
       type: http
       scheme: bearer
       description: Opaque cf_ credential; server-side scopes and resource bounds apply.
+        A 选手端操作凭据 is bound to one campaign and team (no assignment) and
+        carries portal:read, environment:read, environment:activate,
+        access:download, environment:reset and flag:submit.
     TeamSession:
       type: apiKey
       in: cookie

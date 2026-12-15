@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/jackc/pgx/v5"
@@ -30,8 +31,13 @@ func resetActor(ctx context.Context, tx pgx.Tx, id string, p identity.Principal)
 	if p.SubjectID == "" {
 		return false, "", "", identity.ErrUnauthenticated
 	}
-	if p.TokenID != "" || (p.Kind != identity.User && p.Kind != identity.Team) {
+	if p.Kind != identity.User && p.Kind != identity.Team {
 		return false, "", "", identity.ErrForbidden
+	}
+	if p.TokenID != "" {
+		if err = authorization.Check(p, authorization.EnvironmentReset, identity.Bounds{CampaignID: p.CampaignID, TeamID: p.TeamID, AssignmentID: id}); err != nil {
+			return false, "", "", err
+		}
 	}
 	if p.Kind == identity.User {
 		var stored string

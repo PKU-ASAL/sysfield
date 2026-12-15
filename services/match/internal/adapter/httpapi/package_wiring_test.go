@@ -160,7 +160,7 @@ func TestProductionPackageWiringCompletesAndCompensates(t *testing.T) {
 				}
 				request := httptest.NewRequest(http.MethodGet, "/v1/contestant/assignments/assignment/package", nil)
 				request = request.WithContext(ctx)
-				read, err := srv.packageOperation(request, a.ID)
+				read, err := srv.packageOperation(request, a.ID, false)
 				if err != nil || read.TeamID != "red-team" {
 					t.Fatalf("read package team = %q, err = %v; want red seat", read.TeamID, err)
 				}

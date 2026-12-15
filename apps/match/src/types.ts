@@ -322,6 +322,28 @@ export interface ContestantScore {
   score: number;
 }
 
+export interface ApiCredential {
+  id: string;
+  name: string;
+  expires_at: string;
+  revoked_at?: string;
+  principal?: {
+    kind?: string;
+    scopes?: string[];
+    bounds?: {
+      campaign_id?: string;
+      team_id?: string;
+      assignment_id?: string;
+      generation?: number;
+    };
+  };
+}
+
+export interface PortalPackageResult {
+  bundle_zip_base64?: string;
+  credential?: ApiCredential;
+}
+
 export interface ContestantPackage {
   assignment_id: string;
   team_id: string;

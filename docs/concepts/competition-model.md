@@ -70,7 +70,9 @@ draft → committed → open → closed → archived
 
 确认**不是释放**：旧代的未完成操作仍在日志里并继续重试，接入 peer 仍然登记、地址仍被占用，子网和隔离仍被持有，管理端运行视图标出“已确认残留”；只有 worker 自己给出释放证据，系统才把残留标为已解决（`resolved_at`）。旧代的 flag 对新一代无效：提交只对照当前代的 flag。重复确认不产生新记录。
 
-队伍登录 token 只用于换取可撤销的浏览器会话。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。红席只有在当前 Assignment `active=true` 且当前 generation 已 `ready` 时才能签发和使用 `flag:submit` 凭据；切换 Assignment 会在同一事务中撤销被停用环境及重新激活目标的旧提交凭据，避免同 generation 的旧 token 恢复有效。蓝席或观察者的历史观测读取、导出凭据不受 active/ready 限制，仍按 Match 绑定、成员关系、比赛窗口和观测授权校验。浏览器写请求使用 HttpOnly 会话、Origin 与 CSRF 校验。
+队伍登录 token 只用于换取可撤销的浏览器会话。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口。浏览器创建的 Agent 凭据原文只显示一次；接入包内的 Agent 凭据随加密的接入包保存，只允许提交 flag。红席只有在当前 Assignment `active=true` 且当前 generation 已 `ready` 时才能签发和使用 Assignment 绑定的 `flag:submit` 凭据；切换 Assignment 会在同一事务中撤销被停用环境及重新激活目标的旧提交凭据，避免同 generation 的旧 token 恢复有效。蓝席或观察者的历史观测读取、导出凭据不受 active/ready 限制，仍按 Match 绑定、成员关系、比赛窗口和观测授权校验。浏览器写请求使用 HttpOnly 会话、Origin 与 CSRF 校验。
+
+**选手端操作凭据**（`SYSFIELD_PORTAL_TOKEN`）是另一类 bearer：绑定比赛和队伍，不绑定单个 Assignment，scope 固定为 `portal:read`、`environment:read`、`environment:activate`、`access:download`、`environment:reset` 和 `flag:submit`。它只能由拥有红席的队伍的浏览器会话签发；签发不要求当前环境 ready，以便在环境准备、失败或切换期间查看进度、切换赛题和下载接入包。它可以提交 flag，但每次提交仍在计分事务中按目标 Assignment 的 active/ready 校验，不满足时记为 `denied`。它不能创建或撤销凭据，也不能签发另一个操作凭据。原文只写入下载的平台使用 SKILL 包（单个 `sysfield-portal-ops` skill，含操作说明与零依赖脚本），网页端不再次展示；比赛关闭即失效，可随时撤销。由它代为签发的接入包 flag 凭据记录父凭据，随操作凭据一起撤销。重置前 Agent 必须取得用户明确同意。
 
 ## 赛题成员关系与历史
 

@@ -20,7 +20,11 @@ type Package struct {
 	AgentsMarkdown     string `json:"agents_md"`
 	WireGuardSkill     string `json:"wireguard_skill_md"`
 	FlagSkill          string `json:"flag_skill_md"`
-	BundleZipBase64    string `json:"bundle_zip_base64"`
+	// AccessToken is the assignment+generation bound Agent credential bundled
+	// into the package's .env. It is stored only inside the encrypted package
+	// payload and never returned as a top-level response field.
+	AccessToken     string `json:"access_token,omitempty"`
+	BundleZipBase64 string `json:"bundle_zip_base64"`
 }
 type Record struct {
 	Version   int64
@@ -70,6 +74,38 @@ func (s *Service) Ensure(ctx context.Context, id string) (result Package, result
 		return resultErr
 	})
 	return result, err
+}
+
+// StoreToken attaches the package's Agent credential to an already prepared
+// package, without minting a second WireGuard peer. An administrator may have
+// prepared the profile first; the contestant flow adds the .env token in place.
+// The bool is false when another caller already stored one, so the caller can
+// revoke the credential it just issued.
+func (s *Service) StoreToken(ctx context.Context, id, token string) (result Package, stored bool, resultErr error) {
+	err := s.coordinator.Run(ctx, id, func(runCtx context.Context) error {
+		version, _, err := s.validate(runCtx, id)
+		if err != nil {
+			return err
+		}
+		r, err := s.repo.ReadPackage(runCtx, id)
+		if err != nil {
+			return err
+		}
+		if r.Version != version || !time.Now().Before(r.ExpiresAt) {
+			return ErrNotPrepared
+		}
+		if r.Payload.AccessToken != "" {
+			result, stored = r.Payload, false
+			return nil
+		}
+		r.Payload.AccessToken = token
+		if err := s.repo.SavePackage(runCtx, id, r); err != nil {
+			return err
+		}
+		result, stored = r.Payload, true
+		return nil
+	})
+	return result, stored, err
 }
 
 func (s *Service) ensure(ctx context.Context, id string) (result Package, resultErr error) {

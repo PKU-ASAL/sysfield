@@ -12,7 +12,7 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
-import { BookOpen, Trophy, Activity, Bell } from "lucide-react";
+import { BookOpen, Trophy, Activity, Bell, Package } from "lucide-react";
 import { Brand } from "../components/brand";
 import { ThemeToggle } from "../components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import {
   ContestantTask,
 } from "../features/contestant/pages";
 import { BlueObservationRoute } from "../features/contestant/observations";
+import { ContestantPortalPackage } from "../features/contestant/portal-package";
 import { ScoreboardView, SlaView } from "../components/dashboard-views";
 
 export default function ContestantApp() {
@@ -99,6 +100,11 @@ function ContestantShell({ logout }: { logout: () => void }) {
                         path: "availability",
                         label: "服务状态",
                         icon: Activity,
+                      },
+                      {
+                        path: "portal",
+                        label: "平台使用 SKILL",
+                        icon: Package,
                       },
                     ]
                   : []),
@@ -202,6 +208,16 @@ function ContestantShell({ logout }: { logout: () => void }) {
                         campaignId={me.campaign_id}
                       />
                     </Page>
+                  }
+                />
+                <Route
+                  path="campaigns/:id/portal"
+                  element={
+                    hasRedSeat ? (
+                      <ContestantPortalPackage me={me} />
+                    ) : (
+                      <Navigate replace to={`${base}/challenges`} />
+                    )
                   }
                 />
                 <Route
