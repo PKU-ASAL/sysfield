@@ -93,6 +93,26 @@ backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环�
 		printf '数据库备份：%s\n' "$$backup_file"; \
 	else rm -f "$$backup_file"; exit 1; fi
 
+mirror: ## 把 main 与指向它的发布 tag 推送到 GitHub 镜像；只推 main + tag，不推 dev
+	@set -eu; \
+	git remote get-url github >/dev/null 2>&1 || { \
+		printf 'github 远端未配置。先运行：\n  git remote add github git@github.com:PKU-ASAL/sysfield.git\n' >&2; exit 2; }; \
+	main_sha=$$(git rev-parse main); \
+	if git rev-parse --verify --quiet origin/main >/dev/null; then \
+		if [ "$$main_sha" != "$$(git rev-parse origin/main)" ]; then \
+			printf 'main (%s) 与 origin/main (%s) 不一致；先同步本地 main 再镜像。\n' \
+				"$$(git rev-parse --short main)" "$$(git rev-parse --short origin/main)" >&2; exit 2; \
+		fi; \
+	fi; \
+	tags=$$(git tag --points-at "$$main_sha"); \
+	if [ -z "$$tags" ]; then \
+		printf '警告：main (%s) 上没有 tag，本次只同步 main。\n' "$$(git rev-parse --short main)" >&2; \
+	fi; \
+	git push github "refs/heads/main:refs/heads/main"; \
+	for tag in $$tags; do git push github "refs/tags/$$tag"; done; \
+	printf '已镜像 main -> %s\n' "$$(git rev-parse --short main)"; \
+	for tag in $$tags; do printf '        tag  -> %s\n' "$$tag"; done
+
 # 旧 clean 会删除全部数据卷；不再提供这个易误用入口。
 clean:
 	@echo 'clean 已移除：停服务用 make down；归档比赛并释放环境用 make reset（保留历史和数据卷）。'
