@@ -5,10 +5,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def make_env(*drop):
+    """Environment for a make subprocess.
+
+    A non-zero MAKELEVEL (or MAKEFLAGS/MFLAGS) makes the child a sub-make,
+    which turns on --print-directory and adds "Entering/Leaving directory"
+    lines to its stdout. These tests assert on that stdout, so those variables
+    must not leak in from the make run that started pytest.
+    """
+    excluded = {'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'MAKE', *drop}
+    return {k: v for k, v in os.environ.items() if k not in excluded}
+
+
 def dry(tmp_path, content, *args):
     config = tmp_path / 'instance.env'
     config.write_text(content)
-    env = {k: v for k, v in os.environ.items() if k not in ('PROJECT', 'PROFILES', 'COMPOSE_PROJECT_NAME', 'SYSFIELD_COMPOSE_PROJECT')}
+    env = make_env('PROJECT', 'PROFILES', 'COMPOSE_PROJECT_NAME', 'SYSFIELD_COMPOSE_PROJECT')
     return subprocess.run(['make', '-n', 'status', f'ENV_FILE={config}', *args], cwd=ROOT, env=env, text=True, capture_output=True)
 
 
@@ -50,7 +62,7 @@ def test_disposable_db_project_does_not_require_deployment_env(tmp_path):
                      'test-db:\n\t@printf "%s\\n" "$(TEST_PROJECT_PREFIX)"\n')
     result = subprocess.run(['make', '-f', str(probe), 'test-db',
                              f'ENV_FILE={tmp_path / "missing.env"}'],
-                            cwd=ROOT, text=True, capture_output=True)
+                            cwd=ROOT, env=make_env(), text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == 'sysfield-test'
     recipe = (ROOT / 'Makefile').read_text().split('test-db:')[1].split('test-module:')[0]
@@ -61,7 +73,7 @@ def test_build_defaults_to_images_without_starting_services(tmp_path):
     config = tmp_path / 'instance.env'
     config.write_text('COMPOSE_PROJECT_NAME=sysfield-build\nPROFILES=access observe\n')
     result = subprocess.run(['make', '-n', 'build', f'ENV_FILE={config}'],
-                            cwd=ROOT, text=True, capture_output=True)
+                            cwd=ROOT, env=make_env(), text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert '--profiles access observe -- build' in result.stdout
     assert 'go build' not in result.stdout
